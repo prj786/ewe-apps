@@ -14,6 +14,7 @@ import type {
   DeviceResult,
   EepActivity,
   EepAdded,
+  EepRemoved,
   FileClipboard,
   FsPlace,
   Launch,
@@ -103,8 +104,11 @@ export const api = {
   eepActivity: () => invoke<EepActivity[]>('eep_activity'),
   /** a card before its app is installed: the app, and what eep says it takes */
   eepCard: (path: string) => invoke<CardInfo>('eep_card', { path }),
-  /** Install: the card moves into Applications and its app is fetched (`eep-add`) */
+  /** Install: the card goes into Applications and its app is fetched (`eep-add`) */
   eepAdd: (path: string, id: number) => invoke<null>('eep_add', { path, id }),
+  /** Delete on installed apps' folders: one `eep remove`, answered when eep is done
+   *  (it asks for an administrator's password itself) */
+  eepRemove: (ids: string[]) => invoke<EepRemoved>('eep_remove', { ids }),
   /** Komble, where apps come from */
   openStore: () => invoke<null>('open_store'),
   eweSync: (

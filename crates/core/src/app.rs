@@ -185,11 +185,13 @@ fn boot_script(
     let server = app.try_state::<crate::server::MediaServerInfo>();
     let identity = app.try_state::<AppIdentity>();
     // which of the launch's paths are folders: ewe Files opens a folder as a tab and
-    // a file as its folder with the file selected, and no longer has to ask first
+    // a file as its folder with the file selected, and no longer has to ask first (an
+    // installed app's folder is the app, never a folder to open)
     let dirs: Option<Vec<bool>> = launch.map(|l| {
         l.paths
             .iter()
-            .map(|p| std::path::Path::new(p).is_dir())
+            .map(std::path::Path::new)
+            .map(|p| p.is_dir() && !crate::eep::is_app_folder(p))
             .collect()
     });
     let boot = serde_json::json!({

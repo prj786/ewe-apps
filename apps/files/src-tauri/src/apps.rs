@@ -1,7 +1,9 @@
 //! eep's side of ewe Files (`eep/docs/CARD.md`): what eep is installing right now (its
 //! activity file, followed), what a card is before its app is installed (`eep card`),
-//! and Install (`eep add`: the card moves into Applications and its app is fetched).
-//! Starting an app is [`crate::misc::eep_open`].
+//! Install (`eep add`: the card goes into Applications and its app is fetched) and
+//! Remove (`eep remove`: an installed app's folder is root's, eep takes it out — with
+//! its links and the libraries nothing else needs — after an administrator's
+//! password). Starting an app is [`crate::misc::eep_open`].
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -141,9 +143,11 @@ pub fn added(line: &str) -> Added {
     }
 }
 
-/// `eep add <card>` (eep/docs/CARD.md): the card moves into Applications when it is
-/// elsewhere, and its app is installed — not started. `done` gets eep's answer when
-/// the install ends; how far it is comes through the activity file meanwhile.
+/// `eep add <card>` (eep/docs/CARD.md): the card goes into Applications when it is
+/// elsewhere, and its app is installed — not started; for an app that lives in
+/// `/Applications` eep asks for an administrator's password on the way. `done` gets
+/// eep's answer when the install ends; how far it is comes through the activity file
+/// meanwhile.
 pub fn add(card: &Path, done: impl FnOnce(Added) + Send + 'static) -> Result<(), String> {
     if !card.is_file() {
         return Err("It no longer exists".into());
@@ -194,24 +198,185 @@ fn add_with(
     Ok(())
 }
 
+/// eep's words when the person closed the password dialog (its helper's `Declined`):
+/// they said no, there is nothing to tell them.
+const DECLINED: &str = "the password dialog was closed";
+
+/// An app eep did not remove, and why (pacman kept it, its folder could not go…).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Kept {
+    pub id: String,
+    pub why: String,
+}
+
+/// What `eep remove` answered.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    pub ok: bool,
+    /// eep's words when nothing was removed
+    pub error: Option<String>,
+    /// the person closed the password dialog: nothing changed, and nothing is to be said
+    pub declined: bool,
+    /// the apps that are gone
+    pub removed: Vec<String>,
+    pub kept: Vec<Kept>,
+}
+
+/// eep's one line → [`Removed`]: one app answers as an object of its own, several
+/// as `apps`; no JSON at all is a failure (eep was killed).
+pub fn removed(line: &str) -> Removed {
+    let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap_or_default();
+    if v["ok"] != true {
+        let error =
+            crate::misc::eep_error(line).unwrap_or_else(|| "The app was not removed".into());
+        return Removed {
+            ok: false,
+            declined: error.contains(DECLINED),
+            error: Some(error),
+            removed: Vec::new(),
+            kept: Vec::new(),
+        };
+    }
+    let apps = match v["apps"].as_array() {
+        Some(list) => list.clone(),
+        None => vec![v.clone()],
+    };
+    let (mut gone, mut kept) = (Vec::new(), Vec::new());
+    for a in apps {
+        let Some(id) = a["id"].as_str() else { continue };
+        match (a["kept"].as_str(), a["removed"].as_bool()) {
+            (Some(why), _) => kept.push(Kept {
+                id: id.into(),
+                why: why.into(),
+            }),
+            (None, Some(false)) => kept.push(Kept {
+                id: id.into(),
+                why: "eep did not remove it".into(),
+            }),
+            _ => gone.push(id.into()),
+        }
+    }
+    Removed {
+        ok: true,
+        error: None,
+        declined: false,
+        removed: gone,
+        kept,
+    }
+}
+
+/// An app id as eep takes one (`a-z 0-9 -`, never a leading `-`): nothing else reaches
+/// its command line.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// `eep remove <id>…` (eep/docs/CARD.md): what Delete is for an installed app's folder.
+/// eep asks for an administrator's password itself (polkit) and answers when it is
+/// done, so this waits — never on the UI thread.
+pub fn remove(ids: &[String]) -> Result<Removed, String> {
+    let eep = crate::places::tool_path("eep").ok_or("eep is not installed")?;
+    remove_with(&eep, ids)
+}
+
+fn remove_with(eep: &Path, ids: &[String]) -> Result<Removed, String> {
+    if ids.is_empty() || !ids.iter().all(|id| plain_id(id)) {
+        return Err("Not an app".into());
+    }
+    let out = Command::new(eep)
+        .arg("remove")
+        .args(ids)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(removed(
+        text.lines().find(|l| !l.trim().is_empty()).unwrap_or(""),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
     #[test]
+    fn eeps_answer_to_remove() {
+        // one app, its folder gone
+        let one = removed(
+            r#"{"ok":true,"id":"gimp","launchers":[],"shims":[],"icons":[],"roots":[],"card":"/Applications/GIMP.eep","bundle":true,"removed":true}"#,
+        );
+        assert!(one.ok && !one.declined && one.error.is_none());
+        assert_eq!(one.removed, vec!["gimp".to_string()]);
+        // several: one pacman kept
+        let two = removed(
+            r#"{"ok":true,"apps":[{"id":"gimp","bundle":true,"removed":true},{"id":"zen","bundle":true,"removed":false,"kept":"pacman: zen is needed by something"}]}"#,
+        );
+        assert_eq!(two.removed, vec!["gimp".to_string()]);
+        assert_eq!(
+            two.kept,
+            vec![Kept {
+                id: "zen".into(),
+                why: "pacman: zen is needed by something".into()
+            }]
+        );
+        // the person closed the password dialog: nothing to say
+        let no = removed(
+            r#"{"ok":false,"error":"it was not allowed (the password dialog was closed)"}"#,
+        );
+        assert!(!no.ok && no.declined && no.removed.is_empty());
+        // any other no is said in eep's words
+        let failed = removed(r#"{"ok":false,"error":"gimp is not an app in /Applications"}"#);
+        assert!(!failed.ok && !failed.declined);
+        assert_eq!(
+            failed.error.as_deref(),
+            Some("gimp is not an app in /Applications")
+        );
+        let killed = removed("");
+        assert!(!killed.ok && !killed.declined && killed.error.is_some());
+    }
+
+    #[test]
+    fn remove_hands_eep_the_ids_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = dir.path().join("args");
+        let eep = fake_eep(
+            dir.path(),
+            &format!(
+                r#"printf '%s\n' "$@" > '{}'; printf '{{"ok":true,"apps":[{{"id":"%s"}},{{"id":"%s"}}]}}\n' "$2" "$3""#,
+                args.display()
+            ),
+        );
+        let ids = vec!["gimp".to_string(), "zen-browser".to_string()];
+        let got = remove_with(&eep, &ids).unwrap();
+        assert_eq!(got.removed, ids);
+        assert_eq!(
+            std::fs::read_to_string(&args).unwrap(),
+            "remove\ngimp\nzen-browser\n",
+            "one `eep remove` for all of them"
+        );
+        for bad in ["", "-rf", "../gimp", "GIMP", "a b"] {
+            assert!(remove_with(&eep, &[bad.to_string()]).is_err(), "{bad:?}");
+        }
+        assert!(remove_with(&eep, &[]).is_err());
+    }
+
+    #[test]
     fn eeps_answer_to_add() {
         let ok = added(
-            r#"{"ok":true,"id":"blender","name":"Blender","card":"/home/you/Applications/Blender.eep","moved":true}"#,
+            r#"{"ok":true,"id":"blender","name":"Blender","card":"/Applications/Blender.eep","moved":true}"#,
         );
         assert!(ok.ok && ok.error.is_none());
         assert_eq!(ok.app_id.as_deref(), Some("blender"));
-        assert_eq!(
-            ok.card.as_deref(),
-            Some("/home/you/Applications/Blender.eep")
-        );
+        assert_eq!(ok.card.as_deref(), Some("/Applications/Blender.eep"));
         let failed = added(
-            r#"{"ok":false,"error":"No connection to the app server. Check the internet and try again.","id":"blender","card":"/home/you/Applications/Blender.eep"}"#,
+            r#"{"ok":false,"error":"No connection to the app server. Check the internet and try again.","id":"blender","card":"/Applications/Blender.eep"}"#,
         );
         assert!(!failed.ok);
         assert!(

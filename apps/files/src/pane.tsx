@@ -731,10 +731,14 @@ export function Pane(props: PaneProps): JSX.Element {
     // A memo: every reload hands this slot a new object for the same file, and the
     // state must only start over when the FILE changes. It used to reset to
     // "loading" on each reload while the <img> (same src) never fired `load` again:
-    // the tile lost its frame and an app's icon showed the glyph behind it.
+    // the tile lost its frame and an app's icon showed the glyph behind it. A card
+    // dropped into Applications that became its app's folder (the same name) is
+    // another file: its icon is the installed card's.
     const entryPath = createMemo(() => p.entry.path)
+    const entryKey = createMemo(() => `${entryPath()}${p.entry.app?.bundle === true ? '/' : ''}`)
     createEffect(
-      on(entryPath, (path) => {
+      on(entryKey, () => {
+        const path = entryPath()
         setThumb('loading')
         setPdf(null)
         if (fileKind(p.entry) === 'pdf' && p.grid)

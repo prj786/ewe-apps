@@ -1,4 +1,4 @@
-//! The places panel: Home, Applications (eep's `~/Applications`), the XDG folders,
+//! The places panel: Home, Applications (eep's `/Applications`), the XDG folders,
 //! Nextcloud / Google Drive through the
 //! `ewe-files` / `ewe-drive` brokers, ewe-sync's synced folders
 //! (`$XDG_STATE_HOME/ewe/sync-folders.json`), GTK bookmarks, `/run/media`, GVFS
@@ -56,24 +56,36 @@ pub struct PlacesEnv {
     pub cloud: HashMap<&'static str, CloudStatus>,
 }
 
-/// eep's apps folder: `$EEP_APPS_DIR` (absolute) or `~/Applications` (eep/docs/CARD.md).
-/// A card dropped in is installed, a card taken out uninstalled, by `eep watch`.
-pub fn apps_dir(home: &Path, env_override: Option<&std::ffi::OsStr>) -> PathBuf {
+/// Where eep keeps the apps of the whole computer (eep 0.5): root's, sticky, anyone may
+/// put a file in. The eep package makes it.
+pub const SYSTEM_APPS: &str = "/Applications";
+
+/// eep's apps folder (eep/docs/CARD.md): `$EEP_APPS_DIR` (absolute), else `system`
+/// (`/Applications`) when it is a folder, else `~/Applications` — where an eep that was
+/// not installed from its package keeps them. A card or an AppImage dropped in is
+/// installed by `eep watch`; an app's folder goes with `eep remove`.
+pub fn apps_dir(home: &Path, env_override: Option<&std::ffi::OsStr>, system: &Path) -> PathBuf {
     match env_override.map(Path::new) {
         Some(p) if p.is_absolute() => crate::fs::normalize(p),
+        _ if system.is_dir() => system.to_path_buf(),
         _ => home.join("Applications"),
     }
 }
 
 /// The apps folder of this session.
 pub fn system_apps_dir(home: &Path) -> PathBuf {
-    apps_dir(home, std::env::var_os("EEP_APPS_DIR").as_deref())
+    apps_dir(
+        home,
+        std::env::var_os("EEP_APPS_DIR").as_deref(),
+        Path::new(SYSTEM_APPS),
+    )
 }
 
-/// The Applications place is listed before its folder exists: opening it makes it.
-/// Any other missing path stays missing (the pane says so).
+/// The Applications place is listed before its folder exists: opening it makes it — in
+/// the home only (`/Applications` is the eep package's to make, and root's). Any other
+/// missing path stays missing (the pane says so).
 pub fn ensure_apps_dir(path: &Path, apps: &Path) {
-    if path == apps && !crate::fs::exists(path) {
+    if path == apps && path != Path::new(SYSTEM_APPS) && !crate::fs::exists(path) {
         let _ = std::fs::create_dir_all(path);
     }
 }
@@ -378,8 +390,8 @@ pub fn compute(env: &PlacesEnv) -> Vec<Place> {
     }];
     let dirs = parse_user_dirs(&read(&env.config_home.join("user-dirs.dirs")), &env.home);
     let mut seen = vec![env.home.clone()];
-    // right under Home, like a Mac's Applications; listed before it exists (opening it
-    // creates it, see `list_dir`)
+    // right under Home, like a Mac's Applications; listed before it exists (opening
+    // `~/Applications` creates it, see `list_dir`)
     if env.apps != env.home {
         seen.push(env.apps.clone());
         places.push(Place {
@@ -738,13 +750,29 @@ mod tests {
     #[test]
     fn apps_dir_follows_eep() {
         let home = Path::new("/home/me");
-        assert_eq!(apps_dir(home, None), PathBuf::from("/home/me/Applications"));
+        let sys = tempfile::tempdir().unwrap();
+        let system = sys.path().join("Applications");
+        // no /Applications: an eep that was not installed from its package
         assert_eq!(
-            apps_dir(home, Some(std::ffi::OsStr::new("/data/apps/"))),
+            apps_dir(home, None, &system),
+            PathBuf::from("/home/me/Applications")
+        );
+        // the package made it: every user's apps are there
+        std::fs::create_dir(&system).unwrap();
+        assert_eq!(apps_dir(home, None, &system), system);
+        assert_eq!(
+            apps_dir(home, Some(std::ffi::OsStr::new("/data/apps/")), &system),
             PathBuf::from("/data/apps")
         );
         assert_eq!(
-            apps_dir(home, Some(std::ffi::OsStr::new("relative"))),
+            apps_dir(home, Some(std::ffi::OsStr::new("relative")), &system),
+            system
+        );
+        // a file of that name is no apps folder
+        let not_a_dir = sys.path().join("Apps-file");
+        std::fs::write(&not_a_dir, "").unwrap();
+        assert_eq!(
+            apps_dir(home, None, &not_a_dir),
             PathBuf::from("/home/me/Applications")
         );
     }
@@ -780,7 +808,7 @@ mod tests {
         )
         .unwrap();
         let env = PlacesEnv {
-            apps: apps_dir(&home, None),
+            apps: apps_dir(&home, None, &dir.path().join("no-system-apps")),
             home: home.clone(),
             user: "me".into(),
             uid: 424242,

@@ -15,7 +15,8 @@ pub struct Entry {
     pub path: String,
     /// `dir` | `file` | `link` | `other`
     pub kind: &'static str,
-    /// a folder, through a symlink too
+    /// a folder to go into, through a symlink too — never an installed app's folder
+    /// (eep 0.5): that is the app, listed as its card
     pub dir: bool,
     pub size: u64,
     /// modified, ms since the epoch
@@ -25,7 +26,8 @@ pub struct Entry {
     pub target: Option<String>,
     /// the permission bits (`0o755`), for the executable glyph and Properties
     pub mode: u32,
-    /// an eep card (`<Name>.eep`): the app it is, shown instead of the file
+    /// an eep card (`<Name>.eep`, a file or an app's folder): the app it is, shown
+    /// instead of the file
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<ewe_app_core::eep::AppCard>,
 }
@@ -74,14 +76,20 @@ pub fn error_message(error: &io::Error) -> String {
 }
 
 pub fn entry_for(path: &Path) -> Option<Entry> {
+    entry_owned(path, ewe_app_core::eep::BUNDLE_OWNER)
+}
+
+/// [`entry_for`] with the owner of app folders given (a test makes no folder of root's).
+fn entry_owned(path: &Path, owner: u32) -> Option<Entry> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     let meta = std::fs::symlink_metadata(path).ok()?;
     let is_link = meta.file_type().is_symlink();
-    let (mut dir, mut size, mut target, mut mode) = (
+    let (mut dir, mut size, mut target, mut mode, mut mtime) = (
         meta.is_dir(),
         meta.len(),
         None,
         meta.permissions().mode() & 0o7777,
+        ms(meta.modified()),
     );
     if is_link {
         match std::fs::metadata(path) {
@@ -93,28 +101,36 @@ pub fn entry_for(path: &Path) -> Option<Entry> {
             Err(_) => target = Some("broken".to_string()),
         }
     }
+    // only names that end in .eep are read (cached per path + mtime): a card file, or
+    // an installed app's folder of root's — which is listed as its card, one thing,
+    // the app (its size, mode and date are the card's; the folder is never walked)
+    let app = ewe_app_core::eep::card_in(path, &ewe_app_core::eep::roots_dir(), owner);
+    let mut file = meta.is_file();
+    if app.as_ref().is_some_and(|a| a.bundle)
+        && let Ok(card) = std::fs::metadata(path.join(ewe_app_core::eep::BUNDLE_CARD))
+    {
+        (dir, file) = (false, true);
+        size = card.len();
+        mode = card.permissions().mode() & 0o7777;
+        mtime = ms(card.modified());
+    }
     Some(Entry {
         kind: if is_link {
             "link"
         } else if dir {
             "dir"
-        } else if meta.is_file() {
+        } else if file {
             "file"
         } else {
             "other"
         },
         dir,
         size,
-        mtime: ms(meta.modified()),
+        mtime,
         hidden: name.starts_with('.'),
         target,
         mode,
-        // only names that end in .eep are read (cached per path + mtime)
-        app: if dir {
-            None
-        } else {
-            ewe_app_core::eep::card(path)
-        },
+        app,
         path: path.to_string_lossy().into_owned(),
         name,
     })
@@ -419,6 +435,29 @@ mod tests {
         assert!(by("notes.txt").app.is_none());
         let json = serde_json::to_value(by("notes.txt")).unwrap();
         assert!(json.get("app").is_none(), "no app, no key");
+    }
+
+    #[test]
+    fn an_apps_folder_lists_as_one_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("GIMP.eep");
+        std::fs::create_dir_all(app.join("usr/bin")).unwrap();
+        std::fs::write(app.join("usr/bin/gimp"), "#!/bin/sh\n").unwrap();
+        std::fs::write(app.join("card.toml"), "id = \"gimp\"\nname = \"GIMP\"\n").unwrap();
+        // (a test makes no folder of root's: the owner is whoever runs it)
+        let root = std::fs::metadata(&app).unwrap().uid();
+        let row = entry_owned(&app, root).unwrap();
+        let a = row.app.as_ref().unwrap();
+        assert_eq!(a.name, "GIMP");
+        assert!(a.bundle && a.ready);
+        // one thing, the app: never a folder to go into, sized and dated as its card
+        assert!(!row.dir && row.kind == "file");
+        let card = std::fs::metadata(app.join("card.toml")).unwrap();
+        assert_eq!(row.size, card.len());
+        assert_eq!(row.mode, card.permissions().mode() & 0o7777);
+        // anybody else's folder of that name is a folder like any other
+        let other = entry_owned(&app, root + 1).unwrap();
+        assert!(other.app.is_none() && other.dir && other.kind == "dir");
     }
 
     #[test]

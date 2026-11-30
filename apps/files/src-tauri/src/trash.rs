@@ -202,7 +202,7 @@ pub fn trash(env: &TrashEnv, path: &Path, now: chrono::NaiveDateTime) -> io::Res
             Err(e) => return Err(e),
         }
     };
-    if let Err(e) = std::fs::rename(path, &files) {
+    if let Err(e) = move_across(path, &files) {
         let _ = std::fs::remove_file(&info);
         return Err(e);
     }
@@ -326,9 +326,39 @@ pub fn restore(trashed: &Path) -> io::Result<PathBuf> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let dest = crate::fs::unique_path(parent, &name);
-    std::fs::rename(trashed, &dest)?;
+    move_across(trashed, &dest)?;
     let _ = std::fs::remove_file(info);
     Ok(dest)
+}
+
+/// A rename — or, from another file system than the trash's (a found app's card in
+/// `/Applications` with the home on its own partition or btrfs subvolume, where no
+/// `$top/.Trash` can be made), a copy and then the original removed. Only a file or a
+/// link goes that way; a folder across file systems stays an error, as it was.
+fn move_across(from: &Path, to: &Path) -> io::Result<()> {
+    let err = match std::fs::rename(from, to) {
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => e,
+        done => return done,
+    };
+    let meta = std::fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
+    } else if meta.is_file() {
+        std::fs::copy(from, to)?;
+        if let Ok(m) = meta.modified() {
+            let _ = std::fs::File::options()
+                .write(true)
+                .open(to)
+                .and_then(|f| f.set_times(std::fs::FileTimes::new().set_modified(m)));
+        }
+    } else {
+        return Err(err);
+    }
+    if let Err(e) = std::fs::remove_file(from) {
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
 }
 
 pub fn delete_forever(trashed: &Path) -> io::Result<()> {
@@ -368,6 +398,45 @@ mod tests {
             uid: 1000,
             mounts: vec![],
         }
+    }
+
+    #[test]
+    fn a_card_from_another_file_system_goes_to_the_home_trash_and_back() {
+        // /Applications and the home trash are often on two file systems; a rename
+        // between them fails (EXDEV). Two tmpfs mounts stand in for them when there are.
+        let Ok(apps) = tempfile::tempdir_in("/dev/shm") else {
+            return;
+        };
+        let home = tempfile::tempdir().unwrap();
+        let dev = |p: &Path| std::fs::metadata(p).unwrap().dev();
+        if dev(apps.path()) == dev(home.path()) {
+            return;
+        }
+        let env = env(home.path());
+        let card = apps.path().join("Kitty.eep");
+        std::fs::write(
+            &card,
+            "id = \"sys-kitty\"\nname = \"Kitty\"\nsource = \"system\"\n",
+        )
+        .unwrap();
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 11, 30)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        let t = trash(&env, &card, now).unwrap();
+        assert!(!card.exists(), "it left Applications: the app is hidden");
+        assert!(t.path.starts_with(&*env.home_trash.to_string_lossy()));
+        let listed = list(&env);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].app.as_ref().unwrap().name, "Kitty");
+        let back = restore(Path::new(&t.path)).unwrap();
+        assert_eq!(back, card, "restored where it was: the app shows again");
+        assert!(
+            std::fs::read_to_string(&card)
+                .unwrap()
+                .contains("sys-kitty")
+        );
+        assert!(list(&env).is_empty());
     }
 
     #[test]

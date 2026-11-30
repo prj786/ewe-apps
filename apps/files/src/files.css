@@ -2240,6 +2240,15 @@
   margin-top: var(--space-xs);
 }
 
+/* an app that lives in /Applications: eep asks for an administrator's password */
+.install-note {
+  max-width: var(--panel-sm);
+  margin: 0;
+  font-size: var(--font-size-s);
+  line-height: var(--line-height-s);
+  color: var(--text-muted);
+}
+
 .install-error {
   max-width: 100%;
   margin: 0;

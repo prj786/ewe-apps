@@ -43,9 +43,10 @@ fn icon_file(icon: &gio::Icon) -> Option<String> {
 }
 
 /// The content type of a path: directory, or sniffed from the name and the first 4 KiB.
+/// An installed app's folder (eep 0.5) is its card's type: it is an app, not a folder.
 pub fn content_type(path: &Path) -> MimeInfo {
     let text = path.to_string_lossy().into_owned();
-    if path.is_dir() {
+    if path.is_dir() && !crate::eep::is_app_folder(path) {
         return MimeInfo {
             path: text,
             content_type: "inode/directory".into(),

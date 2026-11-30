@@ -7,7 +7,8 @@
 //! answers the file's text as UTF-8 whatever it was written in ([`crate::text`]), with
 //! `X-Ewe-Encoding` / `X-Ewe-Encoding-Confident` / `X-Ewe-Truncated`;
 //! `/picture/<name>?path=&t=` answers a JPEG of a HEIC/HEIF ([`crate::picture`]);
-//! `/app-icon?path=&t=` the icon embedded in an eep card ([`crate::eep`]).
+//! `/app-icon?path=&t=` the icon embedded in an eep card or an app's folder
+//! ([`crate::eep`]).
 //! Every route needs the per-run token
 //! or it is 403; only regular files are served. The port is random, the token is
 //! 32 random bytes in hex, both handed to the webview through `media_server`.
@@ -439,9 +440,10 @@ async fn picture(
     }
 }
 
-/// The icon an eep card (`<Name>.eep`) carries, as it is: a PNG or an SVG. Read and
-/// decoded per request (a card is at most 256 KB); the ETag (size + mtime) turns every
-/// later request for an unchanged card into a 304 without opening it.
+/// The icon an eep card (`<Name>.eep`, or an app's folder with its `card.toml`)
+/// carries, as it is: a PNG or an SVG. Read and decoded per request (a card is at most
+/// 256 KB); the ETag (the card's size + mtime) turns every later request for an
+/// unchanged card into a 304 without opening it.
 async fn app_icon(
     State(shared): State<Arc<Shared>>,
     Query(q): Query<HashMap<String, String>>,
@@ -451,7 +453,10 @@ async fn app_icon(
         Ok(p) => p,
         Err(code) => return code.into_response(),
     };
-    let meta = match tokio::fs::metadata(&path).await {
+    let Some(card) = crate::eep::card_file(&path, crate::eep::BUNDLE_OWNER) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let meta = match tokio::fs::metadata(&card).await {
         Ok(m) if m.is_file() => m,
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
@@ -841,6 +846,12 @@ mod tests {
         std::fs::write(&bare, "id = \"ripgrep\"\nname = \"ripgrep\"\n").unwrap();
         let other = dir.path().join("Firefox.txt");
         std::fs::copy(&card, &other).unwrap();
+        // a folder named like an app that is not root's is no app: nothing comes out of it
+        let foreign = dir.path().join("Foreign.eep");
+        std::fs::create_dir(&foreign).unwrap();
+        std::fs::copy(&card, foreign.join(crate::eep::BUNDLE_CARD)).unwrap();
+        let foreign_is_roots =
+            std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&foreign).unwrap()) == 0;
         let (addr, _h) = serve_on(Thumbs::new(dir.path().join("cache")), "t".into())
             .await
             .unwrap();
@@ -862,7 +873,10 @@ mod tests {
             .to_string();
         let (head, _) = http(addr, get(&card, &format!("If-None-Match: {etag}\r\n"))).await;
         assert!(head.starts_with("http/1.1 304"), "{head}");
-        for p in [&bare, &other] {
+        for p in [&bare, &other, &foreign] {
+            if p == &foreign && foreign_is_roots {
+                continue;
+            }
             let (head, _) = http(addr, get(p, "")).await;
             assert!(head.starts_with("http/1.1 404"), "{}: {head}", p.display());
         }

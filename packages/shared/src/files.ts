@@ -2,7 +2,9 @@ export type FsEntryKind = 'dir' | 'file' | 'link' | 'other'
 
 /**
  * An eep card (`<Name>.eep`, eep/docs/CARD.md) is an app: the row shows the app's
- * `name`, never the file name, and the icon embedded in the card.
+ * `name`, never the file name, and the icon embedded in the card. Since eep 0.5 an
+ * installed app is a FOLDER of that name in `/Applications` (root's, its card inside):
+ * the same one row, never a folder to go into.
  */
 export interface AppCard {
   name: string
@@ -21,6 +23,9 @@ export interface AppCard {
   /** the app can start now; an eep app whose card just arrived in Applications is
    *  not ready until eep has fetched it */
   ready: boolean
+  /** an installed app's folder in Applications (root's): it goes with `eep remove`,
+   *  never as a file */
+  bundle: boolean
 }
 
 export interface FsEntry {

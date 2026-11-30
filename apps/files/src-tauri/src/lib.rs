@@ -250,6 +250,7 @@ pub fn run() {
             eep_activity,
             eep_card,
             eep_add,
+            eep_remove,
             ewe_sync,
             tools,
             clipboard_set,
@@ -305,6 +306,10 @@ fn window_closed(window: tauri::Window, state: State<'_, FilesState>) {
 async fn list_dir(path: String, hidden: bool) -> Result<fs::Listing, String> {
     let p = expand(&path);
     tauri::async_runtime::spawn_blocking(move || {
+        // an installed app's folder is the app: what it holds is never listed
+        if ewe_app_core::eep::is_app_folder(&p) {
+            return Err("This is an app, not a folder".into());
+        }
         places::ensure_apps_dir(&p, &places::system_apps_dir(&home()));
         fs::list(&p, hidden).map_err(io)
     })
@@ -693,7 +698,7 @@ async fn eep_card(path: String) -> Result<apps::CardInfo, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// `eep add <card>`, detached: the card moves into Applications and its app is
+/// `eep add <card>`, detached: the card goes into Applications and its app is
 /// installed. `eep-add {window, id, ok, error, card, appId}` when it is done.
 #[tauri::command]
 fn eep_add(
@@ -713,6 +718,15 @@ fn eep_add(
             }),
         );
     })
+}
+
+/// Delete on installed apps' folders: one `eep remove <id>…` for all of them (eep asks
+/// for an administrator's password). Answers when eep is done.
+#[tauri::command]
+async fn eep_remove(ids: Vec<String>) -> Result<apps::Removed, String> {
+    tauri::async_runtime::spawn_blocking(move || apps::remove(&ids))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Komble, where apps come from ("Get apps…" in Applications).

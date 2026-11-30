@@ -27,12 +27,16 @@ import {
   baseName,
   comboKey,
   cardFileName,
+  deletePlan,
   deviceRoots,
   displayName,
+  eepSentence,
   fileKind,
+  isAppFolder,
   isAppImage,
   isExecutable,
   isFileName,
+  isInstallRequest,
   parentOf,
   pictureUrl,
   rawUrl,
@@ -45,6 +49,7 @@ import {
   type AppEntry,
   type CompressFormat,
   type Device,
+  type EepActivity,
   type FsEntry,
   type FsPlace,
   type Launch,
@@ -371,11 +376,12 @@ export function App(): JSX.Element {
 
   const startOp = (kind: OpKind, sources: string[], dest: string | null) => {
     if (sources.length === 0 && kind !== 'empty-trash') return
-    // cards that land in Applications are apps being installed: the copy is over in
-    // an instant, the install is what takes time — and Applications shows it
+    // cards (and AppImages) that land in Applications are apps being installed: the
+    // copy is over in an instant, the install is what takes time — and Applications
+    // shows it
     const cards =
       (kind === 'copy' || kind === 'move') && dest !== null && dest === appsDir()
-        ? sources.filter((p) => /\.eep$/i.test(p)).length
+        ? sources.filter((p) => isInstallRequest(p)).length
         : 0
     void api.opStart(kind, sources, dest).then(() => {
       refreshOps()
@@ -389,10 +395,23 @@ export function App(): JSX.Element {
     })
   }
 
+  /** the row of `path`: in `pane`, else in whichever pane shows it */
+  const rowAt = (path: string, pane: PaneHandle | null = activePane()): Row | undefined => {
+    for (const p of [pane, ...panes.values()]) {
+      const row = p?.rows().find((r) => r.path === path)
+      if (row !== undefined) return row
+    }
+    return undefined
+  }
   /** what a row is called where the user sees it: an eep card by its app's name */
   const nameOf = (path: string, pane: PaneHandle | null = activePane()): string => {
-    const row = pane?.rows().find((r) => r.path === path)
+    const row = rowAt(path, pane)
     return row === undefined ? baseName(path) : displayName(row)
+  }
+  /** an installed app's folder in Applications (root's: the app, never a folder) */
+  const appFolderAt = (path: string): boolean => {
+    const row = rowAt(path)
+    return row !== undefined && isAppFolder(row)
   }
 
   // ---- apps ---------------------------------------------------------------------------
@@ -410,7 +429,11 @@ export function App(): JSX.Element {
     rows.length > 0 && rows.every((r) => r.app !== undefined && inApps(r.path))
 
   const activity = useEepActivity()
-  const liveOf = (entry: FsEntry) => activity().find((a) => a.id === entry.app?.id)
+  // What the tiles are drawn with. When the set of apps eep works on changes (an
+  // install ended, or began), the folder is read again first: a card that became its
+  // app's folder must not show its last moment as a card ("Waiting…") in between.
+  const [tileActivity, setTileActivity] = createSignal<EepActivity[]>([])
+  const liveOf = (entry: FsEntry) => tileActivity().find((a) => a.id === entry.app?.id)
   /** how an app's card in Applications stands when it is not simply ready */
   const appState = (entry: FsEntry): AppState | null => {
     const app = entry.app
@@ -418,31 +441,34 @@ export function App(): JSX.Element {
     const live = liveOf(entry)
     const standing = appStanding(app, live)
     if (standing === 'ready') return null
+    // why it failed, in eep's words (the person closed the password dialog, or more)
+    const error = standing === 'failed' ? (live?.error ?? null) : null
     return {
       standing,
       label: standingLabel(standing, live),
       fraction: activityFraction(live),
-      error: standing === 'failed' ? (live?.error ?? null) : null,
+      error: error === null ? null : eepSentence(error),
     }
   }
-  // An install that ends (or fails) changes what a card is without touching the card:
-  // the folder is read again whenever the set of apps eep works on changes.
+  // An install that ends (or fails) changes what a card is (an app's folder takes the
+  // dropped card's place): the folder is read again whenever the set of apps eep works
+  // on changes, and the tiles follow once it is in.
   let lastLive = ''
   createEffect(
-    on(
-      activity,
-      (list) => {
-        const now = list
-          .map((a) => `${a.id}${a.state === 'failed' ? '!' : ''}`)
-          .sort()
-          .join(' ')
-        if (now === lastLive) return
-        lastLive = now
-        const dir = appsDir()
-        for (const pane of panes.values()) if (pane.path() === dir) void pane.reload()
-      },
-      { defer: true },
-    ),
+    on(activity, (list) => {
+      const now = list
+        .map((a) => `${a.id}${a.state === 'failed' ? '!' : ''}`)
+        .sort()
+        .join(' ')
+      if (now === lastLive) {
+        setTileActivity(list)
+        return
+      }
+      lastLive = now
+      const dir = appsDir()
+      const reloads = [...panes.values()].filter((p) => p.path() === dir).map((p) => p.reload())
+      void Promise.all(reloads).then(() => setTileActivity(activity()))
+    }),
   )
   /** what the Applications place says beside its name while apps install */
   const installing = createMemo<string | null>(() => {
@@ -453,12 +479,59 @@ export function App(): JSX.Element {
     return busy.length > 1 ? String(busy.length) : f === null ? '…' : `${Math.floor(f * 100)}%`
   })
 
-  const trashSelected = (pane: PaneHandle, paths: string[]) => {
-    if (paths.length === 0) return
+  /** Delete on installed apps' folders: they are root's, eep removes the apps (with
+   *  their links and the libraries nothing else needs) after an administrator's
+   *  password. Nothing more is said when the person closed that dialog. */
+  const removeApps = (rows: readonly Row[]) => {
+    const { apps } = deletePlan(rows)
+    if (apps.length === 0) return
+    const name = (id: string) => {
+      const row = rows.find((r) => r.app?.id === id)
+      return row === undefined ? id : displayName(row)
+    }
+    const asking = toast(
+      apps.length === 1 ? `Removing ${name(apps[0] ?? '')}…` : `Removing ${apps.length} apps…`,
+    )
+    const done = () => {
+      dismissToast(asking)
+      const dir = appsDir()
+      for (const p of panes.values()) if (p.path() === dir) void p.reload()
+    }
+    api.eepRemove(apps).then(
+      (r) => {
+        done()
+        if (!r.ok) {
+          if (!r.declined) say(eepSentence(r.error ?? 'The app was not removed'), 'danger')
+          return
+        }
+        for (const k of r.kept) say(`${name(k.id)} was not removed: ${k.why}`, 'danger')
+        const n = r.removed.length
+        if (n > 0)
+          toast(n === 1 ? `Removed ${name(r.removed[0] ?? '')}` : `Removed ${n} apps`, {
+            kind: 'success',
+          })
+      },
+      (e: unknown) => {
+        done()
+        say(errorText(e), 'danger')
+      },
+    )
+  }
+
+  const trashSelected = (pane: PaneHandle, chosenPaths: string[]) => {
+    if (chosenPaths.length === 0) return
     if (pane.mode() === 'trash') {
-      confirmDelete(paths)
+      confirmDelete(chosenPaths)
       return
     }
+    // an installed app's folder is not a file to trash: eep removes the app
+    const folders = chosenPaths.flatMap((p) => {
+      const row = rowAt(p, pane)
+      return row !== undefined && isAppFolder(row) ? [row] : []
+    })
+    removeApps(folders)
+    const paths = chosenPaths.filter((p) => !folders.some((r) => r.path === p))
+    if (paths.length === 0) return
     const first = nameOf(paths[0] ?? '', pane)
     const chosen = new Set(paths)
     const rows = pane.rows().filter((r) => chosen.has(r.path))
@@ -527,7 +600,15 @@ export function App(): JSX.Element {
     return { label: n === 1 ? 'Remove app' : `Remove ${n} apps`, done: 'Removed' }
   }
 
-  const confirmDelete = (paths: string[]) => {
+  const confirmDelete = (chosenPaths: string[]) => {
+    // an installed app's folder: eep removes the app (its password is the question)
+    const folders = chosenPaths.flatMap((p) => {
+      const row = rowAt(p)
+      return row !== undefined && isAppFolder(row) ? [row] : []
+    })
+    removeApps(folders)
+    const paths = chosenPaths.filter((p) => !folders.some((r) => r.path === p))
+    if (paths.length === 0) return
     setDialog({
       kind: 'confirm',
       title:
@@ -576,6 +657,11 @@ export function App(): JSX.Element {
     if (mode === 'cut' && paths.some((p) => inApps(p) && /\.eep$/i.test(p))) {
       // cut + paste would uninstall the app on the way
       say('Apps stay in Applications. To remove one, use Remove app.')
+      return
+    }
+    if (paths.some(appFolderAt)) {
+      // an installed app's folder holds the whole app, root's: it is not copied about
+      say('Apps stay in Applications')
       return
     }
     void api.clipboardSet(mode, paths).then(() => {
@@ -629,7 +715,8 @@ export function App(): JSX.Element {
 
   const quickLook = (pane: PaneHandle, entry?: Row) => {
     const target = entry ?? pane.selected()[0]
-    if (target === undefined || target.dir) return
+    // an installed app's folder is the app, not a folder to open elsewhere
+    if (target === undefined || target.dir || isAppFolder(target)) return
     const items = pane.rows().filter((e) => VIEWABLE_KINDS.has(fileKind(e)))
     const index = items.findIndex((e) => e.path === target.path)
     if (index === -1) {
@@ -737,6 +824,12 @@ export function App(): JSX.Element {
     }
     if (entry.app !== undefined) {
       openApp(entry)
+      return
+    }
+    if (isAppImage(entry.name) && inApps(entry.path)) {
+      // an AppImage dropped into Applications asks for its app, it is never run from
+      // there: a click asks again (after a closed password dialog eep waits for one)
+      if (hasEep(entry)) installNow(entry)
       return
     }
     const kind = fileKind(entry)
@@ -1403,6 +1496,10 @@ export function App(): JSX.Element {
     }
     const sources = paths.filter((p) => parentOf(p) !== dir && p !== dir)
     if (sources.length === 0) return
+    if (sources.some(appFolderAt)) {
+      say('Apps stay in Applications')
+      return
+    }
     // an app dragged out of Applications is copied: moving its card away would
     // uninstall it by accident (only the Trash removes an app)
     const apps = sources.some((p) => inApps(p) && /\.eep$/i.test(p))
@@ -1800,10 +1897,11 @@ export function App(): JSX.Element {
             )
               void pane.reload()
           }
-          // cards that landed in Applications: "Installing…" was said, the tile shows it
+          // cards and AppImages that landed in Applications: "Installing…" was said, the
+          // tile shows it
           const installs =
             p.results.length > 0 &&
-            p.results.every((r) => /\.eep$/i.test(r) && parentOf(r) === appsDir())
+            p.results.every((r) => isInstallRequest(r) && parentOf(r) === appsDir())
           if ((p.kind === 'copy' || p.kind === 'move') && !installs) {
             const n = p.results.length
             toast(

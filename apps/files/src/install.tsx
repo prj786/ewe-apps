@@ -1,6 +1,8 @@
 // Installing an app from its card (eep/docs/CARD.md): the app's icon and name over
-// the Install button. Install moves the card into Applications — eep fetches the app
-// and says how far it is — and then the button opens it. One view, shown two ways:
+// the Install button. Install hands the card to eep (`eep add`): it goes into
+// Applications, every user's since eep 0.5, and an app that lives there (Arch's
+// package, an AppImage) is installed after an administrator's password — eep asks for
+// it and says how far it is — and then the button opens it. One view, shown two ways:
 // a dialog in a Files window (a double-click on a card that is not in Applications),
 // and the whole of the small window eep's card handler opens for a card clicked
 // anywhere else (`ewe-files-app --install=<card>`).
@@ -25,6 +27,8 @@ import {
   activityFraction,
   appIconUrl,
   appOrigin,
+  asksForPassword,
+  eepSentence,
   formatBytes,
   type EepActivity,
   type MediaServer,
@@ -143,7 +147,7 @@ export function InstallView(props: InstallViewProps): JSX.Element {
         if (r.card !== null) setInstalled(r.card)
         if (r.ok) setPhase('done')
         else {
-          setError(r.error ?? 'It could not be installed')
+          setError(eepSentence(r.error ?? 'It could not be installed'))
           setPhase('failed')
         }
       }),
@@ -235,7 +239,9 @@ export function InstallView(props: InstallViewProps): JSX.Element {
       case 'installing': {
         const l = live()
         if (l === undefined || l.state === 'waiting') return 'Getting ready…'
-        if (l.state === 'finishing') return 'Finishing…'
+        // the root step: eep's helper, behind the administrator's password
+        if (l.state === 'finishing')
+          return password() ? 'Finishing… (it asks for an administrator’s password)' : 'Finishing…'
         const f = fraction()
         const bytes = activityBytes(l)
         return words(
@@ -250,6 +256,8 @@ export function InstallView(props: InstallViewProps): JSX.Element {
     }
   }
   const absent = () => app()?.system === true && info()?.present === false
+  /** the app lives in /Applications, every user's: eep asks for the password */
+  const password = () => app()?.system !== true && asksForPassword(info())
 
   return (
     <div class="install" classList={{ [state()]: true }}>
@@ -264,6 +272,12 @@ export function InstallView(props: InstallViewProps): JSX.Element {
         {card.loading ? ' ' : name() || 'Not an app'}
       </h2>
       <p class="install-line">{line()}</p>
+      <Show when={state() === 'ask' && props.eep && password()}>
+        <p class="install-note">
+          It goes into Applications, for everyone on this computer: installing asks for an
+          administrator’s password.
+        </p>
+      </Show>
       <Show when={state() === 'installing'}>
         <ProgressBar
           class="install-progress"

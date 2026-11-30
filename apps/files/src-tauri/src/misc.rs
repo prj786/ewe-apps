@@ -141,12 +141,18 @@ pub fn open_komble() -> Result<(), String> {
     detach(Command::new(komble)).map_err(|e| e.to_string())
 }
 
-/// `eep open <card>` (eep/docs/CARD.md): copies the card into ~/Applications when it is
-/// elsewhere, installs what it names and becomes the app. `on_error` gets eep's error in
-/// words when it could not (it prints one `{"ok":false,"error":…}` line and exits 0).
+/// `eep open <card>` (eep/docs/CARD.md): a card file, or an installed app's folder in
+/// Applications; eep installs what it names when it has to and becomes the app.
+/// `on_error` gets eep's error in words when it could not (it prints one
+/// `{"ok":false,"error":…}` line and exits 0). Nothing is ever started from a `.eep`
+/// folder that is not root's.
 pub fn eep_open(card: &Path, on_error: impl FnOnce(String) + Send + 'static) -> Result<(), String> {
-    if !card.is_file() {
-        return Err("It no longer exists".into());
+    if !card.is_file() && !ewe_app_core::eep::is_app_folder(card) {
+        return Err(if card.is_dir() {
+            "This folder is not an app".into()
+        } else {
+            "It no longer exists".into()
+        });
     }
     let eep = crate::places::tool_path("eep").ok_or("eep is not installed")?;
     eep_open_with(&eep, card, on_error)
@@ -268,6 +274,16 @@ mod tests {
             eep_open(&dir.path().join("Gone.eep"), |_| {}),
             Err("It no longer exists".to_string())
         );
+        // a `.eep` folder of the user's own, whatever it holds, is never started
+        let fake = dir.path().join("GIMP.eep");
+        std::fs::create_dir(&fake).unwrap();
+        std::fs::write(fake.join("card.toml"), "id = \"gimp\"\nname = \"GIMP\"\n").unwrap();
+        if !ewe_app_core::eep::is_app_folder(&fake) {
+            assert_eq!(
+                eep_open(&fake, |_| {}),
+                Err("This folder is not an app".to_string())
+            );
+        }
     }
 
     #[test]

@@ -186,14 +186,14 @@ fn run(
             serde_json::json!({ "id": id, "window": window, "items": items, "done": done }),
         );
     };
-    let walker = walkdir::WalkDir::new(&root)
+    let mut walker = walkdir::WalkDir::new(&root)
         .follow_links(false)
         .min_depth(1)
         .into_iter()
         .filter_entry(|e| {
             f.hidden || e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')
         });
-    for item in walker {
+    while let Some(item) = walker.next() {
         if stop.load(Ordering::Relaxed) {
             return;
         }
@@ -202,6 +202,10 @@ fn run(
         let Some(entry) = entry_for(item.path()) else {
             continue;
         };
+        // an installed app's folder is one hit, the app: its own files are not looked at
+        if item.file_type().is_dir() && !entry.dir {
+            walker.skip_current_dir();
+        }
         if passes(&entry, &f, now) {
             batch.push(entry);
             total += 1;
@@ -246,8 +250,18 @@ pub fn everywhere(query: &str, limit: usize) -> Result<Vec<Entry>, String> {
     let text = String::from_utf8_lossy(&out.stdout);
     Ok(text
         .lines()
-        .filter_map(|l| entry_for(Path::new(l)))
+        .map(Path::new)
+        .filter(|p| !inside_an_app(p))
+        .filter_map(entry_for)
         .collect())
+}
+
+/// A path inside an installed app's folder (`/Applications/GIMP.eep/usr/bin/gimp`):
+/// the app is one thing, what it holds is not a result.
+fn inside_an_app(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .any(ewe_app_core::eep::is_app_folder)
 }
 
 #[cfg(test)]

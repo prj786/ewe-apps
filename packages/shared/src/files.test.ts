@@ -111,6 +111,7 @@ describe('entries', () => {
         system: false,
         from: '',
         ready: true,
+        bundle: false,
       },
     })
     const firefox = app('Firefox.eep', 'Firefox')

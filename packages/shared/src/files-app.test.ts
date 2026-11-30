@@ -5,11 +5,16 @@ import {
   activityFraction,
   appOrigin,
   appStanding,
+  asksForPassword,
   batchRenameNames,
   cardFileName,
   cardStem,
+  deletePlan,
   deviceRoots,
+  eepSentence,
+  isAppFolder,
   isExecutable,
+  isInstallRequest,
   joinPath,
   listWindow,
   standingLabel,
@@ -22,6 +27,7 @@ import {
   uniqueName,
   type Device,
 } from './files-app'
+import type { AppCard } from './files'
 
 describe('paths', () => {
   it('joins and splits', () => {
@@ -104,7 +110,7 @@ describe('apps that are still installing', () => {
   const act = (patch: Partial<EepActivity> = {}): EepActivity => ({
     id: 'blender',
     name: 'Blender',
-    card: '/home/you/Applications/Blender.eep',
+    card: '/Applications/Blender.eep',
     what: 'install',
     state: 'downloading',
     done: 430,
@@ -148,6 +154,74 @@ describe('apps that are still installing', () => {
     expect(appOrigin({ system: true, from: 'pacman' })).toBe('Arch package')
     expect(appOrigin({ system: true, from: 'appimage' })).toBe('AppImage')
     expect(appOrigin({ system: true, from: '' })).toBe('On this computer')
+  })
+})
+
+describe('apps in /Applications (eep 0.5)', () => {
+  const card = (patch: Partial<AppCard> = {}): AppCard => ({
+    name: 'GIMP',
+    id: 'gimp',
+    version: '3.2.8-1',
+    kind: 'gui',
+    icon: true,
+    system: false,
+    from: '',
+    ready: true,
+    bundle: false,
+    ...patch,
+  })
+  const row = (path: string, app?: AppCard) => ({ path, app })
+
+  it('knows an installed app by its folder', () => {
+    expect(isAppFolder(row('/Applications/GIMP.eep', card({ bundle: true })))).toBe(true)
+    // a found app's card, an app from the Nix cache, a card that asks for an app
+    expect(isAppFolder(row('/Applications/Kitty.eep', card({ system: true })))).toBe(false)
+    expect(isAppFolder(row('/Applications/Hello.eep', card({ ready: false })))).toBe(false)
+    expect(isAppFolder(row('/home/me/notes.txt'))).toBe(false)
+  })
+
+  it('removes app folders through eep, everything else as files', () => {
+    const gimp = row('/Applications/GIMP.eep', card({ bundle: true }))
+    const zen = row('/Applications/Zen Browser.eep', card({ id: 'zen-browser', bundle: true }))
+    const kitty = row('/Applications/Kitty.eep', card({ id: 'sys-kitty', system: true }))
+    const asked = row('/Applications/Obsidian-1.8.4.AppImage')
+    expect(deletePlan([gimp])).toEqual({ apps: ['gimp'], files: [] })
+    // a found app's card keeps its Trash: that hides the app, restoring shows it
+    expect(deletePlan([kitty])).toEqual({ apps: [], files: ['/Applications/Kitty.eep'] })
+    // several at once: one `eep remove` for the apps, the rest as before
+    expect(deletePlan([gimp, kitty, zen, asked])).toEqual({
+      apps: ['gimp', 'zen-browser'],
+      files: ['/Applications/Kitty.eep', '/Applications/Obsidian-1.8.4.AppImage'],
+    })
+    expect(deletePlan([])).toEqual({ apps: [], files: [] })
+  })
+
+  it('takes a card or an AppImage dropped in as a request to install', () => {
+    expect(isInstallRequest('/Downloads/GIMP.eep')).toBe(true)
+    expect(isInstallRequest('Obsidian-1.8.4.AppImage')).toBe(true)
+    expect(isInstallRequest('tool.appimage')).toBe(true)
+    expect(isInstallRequest('notes.txt')).toBe(false)
+    expect(isInstallRequest('GIMP.eep.txt')).toBe(false)
+  })
+
+  it('says why an install failed as a sentence', () => {
+    expect(
+      eepSentence(
+        'it was not installed (a password, or pacman, said no): open its card to try again',
+      ),
+    ).toBe('It was not installed (a password, or pacman, said no): open its card to try again')
+    expect(eepSentence(' no connection ')).toBe('No connection')
+    expect(eepSentence('')).toBe('')
+  })
+
+  it('says when an install asks for an administrator’s password', () => {
+    const info = (source: string) => ({ inside: false, installed: null, ready: false, source })
+    expect(asksForPassword(info('arch'))).toBe(true)
+    expect(asksForPassword(info('appimage'))).toBe(true)
+    // one user's app from the Nix cache, a found app: no password
+    expect(asksForPassword(info('nix'))).toBe(false)
+    expect(asksForPassword(info('system'))).toBe(false)
+    expect(asksForPassword(null)).toBe(false)
   })
 })
 

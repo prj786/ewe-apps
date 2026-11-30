@@ -113,6 +113,12 @@ fn total_space(path: &Path) -> Option<u64> {
 pub fn stat(path: &Path) -> std::io::Result<Stat> {
     let lmeta = std::fs::symlink_metadata(path)?;
     let meta = std::fs::metadata(path).unwrap_or_else(|_| lmeta.clone());
+    // an installed app's folder is the app: it is shown as its card, as a card file is
+    let meta = if ewe_app_core::eep::is_app_folder(path) {
+        std::fs::metadata(path.join(ewe_app_core::eep::BUNDLE_CARD)).unwrap_or(meta)
+    } else {
+        meta
+    };
     let link = if lmeta.file_type().is_symlink() {
         std::fs::read_link(path)
             .ok()
@@ -185,12 +191,24 @@ pub fn folder_size(id: u64, paths: Vec<PathBuf>, emit: Emit, stop: Arc<AtomicBoo
         );
     };
     for p in &paths {
-        for e in walkdir::WalkDir::new(p).follow_links(false).min_depth(0) {
+        let mut walk = walkdir::WalkDir::new(p)
+            .follow_links(false)
+            .min_depth(0)
+            .into_iter();
+        while let Some(e) = walk.next() {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
             let Ok(e) = e else { continue };
-            let Ok(m) = e.metadata() else { continue };
+            // an installed app's folder is one thing, its card: it is never walked
+            let app = e.file_type().is_dir() && ewe_app_core::eep::is_app_folder(e.path());
+            let m = if app {
+                walk.skip_current_dir();
+                std::fs::metadata(e.path().join(ewe_app_core::eep::BUNDLE_CARD)).ok()
+            } else {
+                e.metadata().ok()
+            };
+            let Some(m) = m else { continue };
             if m.is_dir() {
                 if e.depth() > 0 {
                     dirs.fetch_add(1, Ordering::Relaxed);

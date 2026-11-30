@@ -98,7 +98,70 @@ export interface CardInfo {
     download?: number
     /** a found app: it is on this computer */
     present?: boolean
+    /** `arch` | `appimage` (an app that lives in `/Applications`) | `nix` | `system` */
+    source?: string
+    /** eep can bring an app of Arch's repositories or an AppImage here */
+    installable?: boolean
   } | null
+}
+
+/** `eep remove` is done (what Delete is for an installed app's folder). */
+export interface EepRemoved {
+  ok: boolean
+  /** eep's words when nothing was removed */
+  error: string | null
+  /** the person closed the password dialog: nothing changed, nothing is to be said */
+  declined: boolean
+  /** ids of the apps that are gone */
+  removed: string[]
+  /** apps eep kept, and why */
+  kept: { id: string; why: string }[]
+}
+
+/** An installed app's folder in Applications (eep 0.5): root's, one app — never a
+ *  folder, never a file to move or trash. */
+export function isAppFolder(entry: Pick<FsEntry, 'app'>): boolean {
+  return entry.app?.bundle === true
+}
+
+/** What Delete (or Move to Trash) does with each row: an installed app's folder is
+ *  root's, so eep removes its app — one `eep remove` for all of them, which also takes
+ *  its links and the libraries nothing else needs; everything else (a found app's card
+ *  too: its Trash hides the app) goes as a file, as always. */
+export function deletePlan(rows: readonly Pick<FsEntry, 'path' | 'app'>[]): {
+  /** the app ids for `eep remove` */
+  apps: string[]
+  /** the paths for the Trash (or Delete forever) */
+  files: string[]
+} {
+  const apps: string[] = []
+  const files: string[] = []
+  for (const r of rows) {
+    if (r.app !== undefined && isAppFolder(r)) {
+      if (!apps.includes(r.app.id)) apps.push(r.app.id)
+    } else files.push(r.path)
+  }
+  return { apps, files }
+}
+
+/** A file that asks eep for an app when it lands in Applications: a card or an
+ *  AppImage (eep's watcher installs it and asks for an administrator's password). */
+export function isInstallRequest(name: string): boolean {
+  return /\.eep$/i.test(name) || isAppImage(name)
+}
+
+/** eep's words as a sentence on their own (they are written to follow an app's name:
+ *  "it was not installed (…): open its card to try again"). */
+export function eepSentence(error: string): string {
+  const text = error.trim()
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** Whether installing the card's app asks for an administrator's password: an app that
+ *  lives in `/Applications` (Arch's package, an AppImage), not one from the Nix cache
+ *  (one user's) or a found app. */
+export function asksForPassword(info: CardInfo['info']): boolean {
+  return info?.source === 'arch' || info?.source === 'appimage'
 }
 
 /** `eep add` is done (the `eep-add` event). */

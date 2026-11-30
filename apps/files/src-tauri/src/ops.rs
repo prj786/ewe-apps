@@ -503,6 +503,18 @@ fn label_for(req: &OpRequest) -> String {
 fn run_job(job: &Job, req: &OpRequest) -> Result<Vec<UndoAction>, Stop> {
     let mut undo = Vec::new();
     let mut results = Vec::new();
+    // An installed app's folder holds the whole app, and is root's: never copied,
+    // moved, trashed, deleted — or walked to be measured — as files. eep removes the
+    // app (`eep remove`, what the page's Delete runs).
+    if req.kind != OpKind::Restore
+        && req.kind != OpKind::EmptyTrash
+        && req
+            .sources
+            .iter()
+            .any(|s| ewe_app_core::eep::is_app_folder(s))
+    {
+        return Err(io::Error::other("Apps stay in Applications").into());
+    }
     match req.kind {
         OpKind::Copy | OpKind::Move => {
             let dest_dir = req

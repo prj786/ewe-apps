@@ -13,6 +13,7 @@ import {
   on,
   onCleanup,
   onMount,
+  untrack,
   type JSX,
 } from 'solid-js'
 import { createStore, produce } from 'solid-js/store'
@@ -22,6 +23,7 @@ import {
   TRASH_PATH,
   VIEWABLE_KINDS,
   activityFraction,
+  appArchiveStem,
   appIconUrl,
   appStanding,
   baseName,
@@ -32,6 +34,7 @@ import {
   displayName,
   eepSentence,
   fileKind,
+  isAppArchive,
   isAppFolder,
   isAppImage,
   isExecutable,
@@ -90,6 +93,7 @@ import {
   CredentialsDialog,
   OpenWithDialog,
   PathDialog,
+  ProgramDialog,
   PropertiesDialog,
   QuestionDialog,
   RenameManyDialog,
@@ -134,6 +138,8 @@ type Dialog =
   | { kind: 'extract-to'; entry: Row; pane: PaneHandle | null }
   /** a card that is not in Applications: the app, and its Install button */
   | { kind: 'install'; path: string }
+  /** Make an app: eep found several programs in the archive, which one starts it */
+  | { kind: 'program'; path: string; name: string; programs: string[] }
   | {
       kind: 'confirm'
       title: string
@@ -762,6 +768,64 @@ export function App(): JSX.Element {
       say(errorText(e), 'danger')
     })
   }
+  /** Make an app (eep 0.6): eep finds the app inside an archive and installs it — an
+   *  administrator's password on the way for most — and the archive goes to the
+   *  Trash. `program` is the one the person chose when eep found several. */
+  const making = new Map<number, { path: string; name: string; toast: number }>()
+  const makeApp = (path: string, program?: string, known?: string) => {
+    const name = known ?? appArchiveStem(baseName(path))
+    if ([...making.values()].some((m) => m.path === path)) {
+      say(`Already making ${name} an app`)
+      return
+    }
+    const id = newAddId()
+    // until eep answers: the password dialog and a large archive both take a while
+    making.set(id, { path, name, toast: toast(`Making ${name} an app…`, { duration: 0 }) })
+    api.eepAdd(path, id, program).catch((e: unknown) => {
+      const m = making.get(id)
+      making.delete(id)
+      if (m !== undefined) dismissToast(m.toast)
+      say(errorText(e), 'danger')
+    })
+  }
+  onCleanup(
+    onEvent('eep-add', (r) => {
+      if (r.window !== windowLabel()) return
+      const m = making.get(r.id)
+      if (m === undefined) return
+      making.delete(r.id)
+      dismissToast(m.toast)
+      const name = r.name ?? m.name
+      const card = r.card
+      if (r.ok) {
+        // the archive went to the Trash, the app is in Applications
+        reloadAll()
+        toast(`${name} is in Applications`, {
+          kind: 'success',
+          ...(card === null ? {} : { action: { label: 'Open', run: () => startApp(card, name) } }),
+        })
+        return
+      }
+      if (r.choose.length > 0) {
+        const ask = () => setDialog({ kind: 'program', path: m.path, name, programs: r.choose })
+        // never over a dialog the person is busy in
+        if (untrack(dialog) === null) ask()
+        else
+          toast(`${name} has more than one program`, {
+            action: { label: 'Choose…', run: ask },
+          })
+        return
+      }
+      // a closed password dialog: they said no, nothing went wrong
+      // packages to install first: a sentence to read and act on, so it stays longer
+      if (!r.declined)
+        toast(r.error ?? `${name} did not become an app`, {
+          kind: 'danger',
+          ...(r.packages.length > 0 ? { duration: 12000 } : {}),
+        })
+    }),
+  )
+
   /** A click on an app's card. In Applications the card is the app: it starts — or
    *  says how far its install is. Anywhere else it is an app to install: its icon and
    *  name over the Install button. */
@@ -1104,6 +1168,8 @@ export function App(): JSX.Element {
           ),
         )
       }
+      if (!many && isAppArchive(entry.name) && tools()?.eepArchives === true)
+        items.push(item('make-app', 'Make an app', 'package', () => makeApp(entry.path)))
       if (!many && (isExecutable(entry) || isAppImage(entry.name)))
         items.push(item('run', 'Run…', 'play', () => setDialog({ kind: 'run', entry, pane })))
       if (!many && (kind === 'image' || kind === 'video') && (tools()?.eweConf ?? false))
@@ -1838,6 +1904,12 @@ export function App(): JSX.Element {
           }
           break
         }
+        case 'make-app': {
+          // Make an app on the archive `--select=` picked (eep answers as it does)
+          const row = pane.selected()[0]
+          if (row !== undefined) makeApp(row.path)
+          break
+        }
         case 'more':
           document.querySelector<HTMLElement>('.fm-more-btn')?.click()
           break
@@ -2493,6 +2565,23 @@ export function App(): JSX.Element {
                   }}
                 />
               )}
+            </Match>
+            <Match when={d().kind === 'program' && d()}>
+              {(x) => {
+                const dd = x() as { path: string; name: string; programs: string[] }
+                return (
+                  <ProgramDialog
+                    name={dd.name}
+                    archive={baseName(dd.path)}
+                    programs={dd.programs}
+                    onPick={(program) => {
+                      setDialog(null)
+                      makeApp(dd.path, program, dd.name)
+                    }}
+                    onClose={() => setDialog(null)}
+                  />
+                )
+              }}
             </Match>
             <Match when={d().kind === 'confirm' && d()}>
               {(x) => {

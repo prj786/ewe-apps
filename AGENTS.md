@@ -366,8 +366,9 @@ src-tauri/src/lib.rs      SPEC, FilesState, every command (list_dir, places, dev
   clip.rs                 the GTK clipboard: x-special/gnome-copied-files + text/uri-list + text
   watch.rs                notify per pane key `<window>/<pane>`, 200 ms debounce, `fs-changed`
   apps.rs                 eep's side: follows eep's activity file (`eep-activity`), `eep card` for the
-                          Install view (`eep_card`), `eep add` detached (`eep_add` → `eep-add`),
-                          `eep remove <id>…` for Delete on app folders (`eep_remove`, waits)
+                          Install view (`eep_card`), `eep add` detached (`eep_add` → `eep-add`;
+                          an archive too: Make an app), `eep remove <id>…` for Delete on app
+                          folders (`eep_remove`, waits), `takes_archives` (`eep --version` ≥ 0.6)
   misc.rs                 terminal (ewe-terminal-here, $TERMINAL, kitty…), set_wallpaper (what Nemo's
                           action ran: `ewe-conf set desktop.wallpapers.default "<json>"` +
                           hypr/scripts/wallpaper.sh --reapply), run_executable (setsid), komble, ewe-sync
@@ -491,6 +492,18 @@ src/places.tsx            the places panel + devices; src/dialogs.tsx (conflict,
     `eep-install` matches that title to float it, centred, 400×380 (`INSTALL_SIZE`); change one,
     change both. It is an ordinary resizable window on purpose: a fixed-size one floats on
     Hyprland by itself but at the size of the whole screen.
+  - **Make an app** (eep 0.6): the menu of ONE archive eep takes (`isAppArchive`: tar.gz,
+    tgz, tar.xz, txz, tar.zst, tzst, tar.bz2, tbz2, zip) has it when `tools.eepArchives` —
+    `apps::takes_archives`: `eep --version` ≥ 0.6.0 (a `-beta` counts as its release), asked
+    once per eep binary (path + size + mtime), `tools` runs off the main thread for it. It is
+    `eep_add {path, id, program?}` → `eep add <archive> [--program <path>]` through the same
+    detached `sh` (`"$@"`: every argument its own argv; a program starting with `-` is
+    refused) → `eep-add` with `name`, `choose`, `packages`, `trashed`, `declined`. The page:
+    a "Making <name> an app…" toast that stays until eep answers (name = the archive's
+    without its extension, `appArchiveStem`), then "<name> is in Applications" with Open;
+    `choose` → `ProgramDialog` ("Which one starts <name>?", the kit's `AppRows`), "Make the app" runs it
+    again with `--program` (a toast with Choose… instead when another dialog is open); any
+    other no is eep's `error` as it is; a closed password dialog says nothing.
   - Without eep a card is never handed to the GIO default (that opened a text editor or a
     folder): Files says "update ewe: it brings eep". An empty Applications says where apps come
     from (`fm-empty-hint`). The place "Applications" (`places::apps_dir`: `$EEP_APPS_DIR`, else
@@ -512,7 +525,7 @@ src/places.tsx            the places panel + devices; src/dialogs.tsx (conflict,
   from its microtasks (frozen, 100 % CPU; closing the window left a WebKit watchdog core dump).
   Never make a tile's height depend on its content, and never measure from "the first rendered
   row". Repro of the old bug: `--shot=applications --shot-height=656`, eight Down keys.
-- `--shot=list|grid|split|menu|copy|conflict|properties|openwith|archive|trash|quicklook|search|rename|preview|ops-preview|split-list|grid-preview|places|applications|open|install|app-menu|more|tabs|compress`
+- `--shot=list|grid|split|menu|copy|conflict|properties|openwith|archive|trash|quicklook|search|rename|preview|ops-preview|split-list|grid-preview|places|applications|open|install|app-menu|make-app|more|tabs|compress`
   puts a fresh window into that state (used for the screenshots; `quicklook` shows the row a
   `--select=` picked); `--shot-width=900` /
   `--shot-height=600` size the app root like a smaller window inside cage's fixed 1280×720

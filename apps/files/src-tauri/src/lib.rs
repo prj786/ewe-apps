@@ -699,22 +699,27 @@ async fn eep_card(path: String) -> Result<apps::CardInfo, String> {
 }
 
 /// `eep add <card>`, detached: the card goes into Applications and its app is
-/// installed. `eep-add {window, id, ok, error, card, appId}` when it is done.
+/// installed. The same for an archive (Make an app, eep 0.6), with the `program` the
+/// person chose when eep found several. `eep-add {window, id, ok, error, card, appId,
+/// name, choose, packages, trashed, declined}` when it is done.
 #[tauri::command]
 fn eep_add(
     window: tauri::Window,
     state: State<'_, FilesState>,
     path: String,
     id: u64,
+    program: Option<String>,
 ) -> Result<(), String> {
     let emit = state.emit.clone();
     let label = window.label().to_string();
-    apps::add(&expand(&path), move |r| {
+    apps::add(&expand(&path), program.as_deref(), move |r| {
         emit(
             "eep-add",
             serde_json::json!({
                 "window": label, "id": id, "ok": r.ok, "error": r.error,
-                "card": r.card, "appId": r.app_id,
+                "card": r.card, "appId": r.app_id, "name": r.name,
+                "choose": r.choose, "packages": r.packages,
+                "trashed": r.trashed, "declined": r.declined,
             }),
         );
     })
@@ -759,6 +764,8 @@ struct Tools {
     komble: bool,
     /// eep, the app manager: `.eep` cards open with `eep open`
     eep: bool,
+    /// that eep makes an app of an archive (eep 0.6): "Make an app"
+    eep_archives: bool,
     ewe_sync: bool,
     ewe_conf: bool,
     terminal: bool,
@@ -766,15 +773,24 @@ struct Tools {
     user: String,
 }
 
+/// Off the main thread: whether eep takes archives may mean asking `eep --version`.
 #[tauri::command]
-fn tools() -> Tools {
+async fn tools() -> Result<Tools, String> {
+    tauri::async_runtime::spawn_blocking(tools_now)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn tools_now() -> Tools {
+    let eep = places::tool_path("eep");
     Tools {
         plocate: misc::on_path("plocate").is_some(),
         bsdtar: misc::on_path("bsdtar").is_some(),
         seven_zip: misc::on_path("7z").is_some() || misc::on_path("7za").is_some(),
         unar: misc::on_path("unar").is_some(),
         komble: misc::on_path("komble").is_some(),
-        eep: places::tool_path("eep").is_some(),
+        eep_archives: eep.as_deref().is_some_and(apps::takes_archives),
+        eep: eep.is_some(),
         ewe_sync: misc::ewe_sync_available(),
         ewe_conf: places::tool_path("ewe-conf").is_some(),
         terminal: misc::on_path("ewe-terminal-here").is_some()

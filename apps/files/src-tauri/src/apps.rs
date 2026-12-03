@@ -1,14 +1,16 @@
 //! eep's side of ewe Files (`eep/docs/CARD.md`): what eep is installing right now (its
 //! activity file, followed), what a card is before its app is installed (`eep card`),
-//! Install (`eep add`: the card goes into Applications and its app is fetched) and
-//! Remove (`eep remove`: an installed app's folder is root's, eep takes it out — with
-//! its links and the libraries nothing else needs — after an administrator's
+//! Install (`eep add`: the card goes into Applications and its app is fetched), Make an
+//! app (`eep add <archive>`, eep 0.6: the app in an archive becomes an installed app)
+//! and Remove (`eep remove`: an installed app's folder is root's, eep takes it out —
+//! with its links and the libraries nothing else needs — after an administrator's
 //! password). Starting an app is [`crate::misc::eep_open`].
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, SystemTime};
 
 use ewe_app_core::eep::{self, Activity, AppCard};
 use notify::{RecursiveMode, Watcher};
@@ -126,20 +128,49 @@ pub struct Added {
     /// the app's card in Applications
     pub card: Option<String>,
     pub app_id: Option<String>,
+    /// the app's name as eep says it (an archive's app: the archive's name is not it)
+    pub name: Option<String>,
+    /// an archive with more than one program: the ones eep could start (paths inside
+    /// the archive). The page asks which, and adds again with `--program`.
+    pub choose: Vec<String>,
+    /// missing libraries: the Arch packages that bring them (eep's `error` names them)
+    pub packages: Vec<String>,
+    /// the archive went to the Trash once its app was made
+    pub trashed: bool,
+    /// the person closed the password dialog: nothing to tell them
+    pub declined: bool,
 }
 
 /// eep's one line → [`Added`]. No JSON at all is a failure too (eep was killed).
 pub fn added(line: &str) -> Added {
     let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap_or_default();
     let text = |key: &str| v[key].as_str().map(str::to_string);
+    let texts = |key: &str| -> Vec<String> {
+        v[key]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|x| x.as_str())
+                    .filter(|x| !x.trim().is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     let ok = v["ok"] == true;
+    let error = (!ok).then(|| {
+        crate::misc::eep_error(line).unwrap_or_else(|| "The install did not finish".into())
+    });
     Added {
         ok,
-        error: (!ok).then(|| {
-            crate::misc::eep_error(line).unwrap_or_else(|| "The install did not finish".into())
-        }),
+        declined: error.as_deref().is_some_and(|e| e.contains(DECLINED)),
+        error,
         card: text("card"),
         app_id: text("id"),
+        name: text("name").filter(|n| !n.trim().is_empty()),
+        choose: if ok { Vec::new() } else { texts("choose") },
+        packages: if ok { Vec::new() } else { texts("packages") },
+        trashed: ok && v["trashed"] == true,
     }
 }
 
@@ -148,31 +179,54 @@ pub fn added(line: &str) -> Added {
 /// `/Applications` eep asks for an administrator's password on the way. `done` gets
 /// eep's answer when the install ends; how far it is comes through the activity file
 /// meanwhile.
-pub fn add(card: &Path, done: impl FnOnce(Added) + Send + 'static) -> Result<(), String> {
-    if !card.is_file() {
+///
+/// The same for an archive (eep 0.6, "Make an app"): eep finds the app inside and
+/// installs it. `program` is the one the person chose when eep found several
+/// (`--program <path>`, one of eep's `choose`).
+pub fn add(
+    path: &Path,
+    program: Option<&str>,
+    done: impl FnOnce(Added) + Send + 'static,
+) -> Result<(), String> {
+    if !path.is_file() {
         return Err("It no longer exists".into());
     }
     let eep = crate::places::tool_path("eep").ok_or("eep is not installed")?;
-    add_with(&eep, card, done)
+    add_with(&eep, &add_args(path, program)?, done)
+}
+
+/// What follows `eep add`, each its own argument: the file, and `--program <path>`
+/// when one was chosen. A program eep could read as an option is refused.
+fn add_args(path: &Path, program: Option<&str>) -> Result<Vec<OsString>, String> {
+    let mut args = vec![path.as_os_str().to_owned()];
+    if let Some(p) = program {
+        if p.trim().is_empty() || p.starts_with('-') {
+            return Err("Not a program in the archive".into());
+        }
+        args.push("--program".into());
+        args.push(p.into());
+    }
+    Ok(args)
 }
 
 /// A small `sh` in its own session hands us eep's line: the install goes on when the
 /// window (or Files) closes, and eep never writes its answer into a dead pipe. One
 /// line is all eep ever prints on stdout (its rule: one JSON object, exit 0; Nix's
-/// progress goes to stderr).
+/// progress goes to stderr). eep's arguments reach it as they are (`"$@"`), never
+/// pasted into the script.
 const EEP_ADD_SH: &str =
-    r#""$0" add "$1" | { trap '' PIPE; IFS= read -r line; printf '%s\n' "$line"; }"#;
+    r#""$0" add "$@" | { trap '' PIPE; IFS= read -r line; printf '%s\n' "$line"; }"#;
 
 fn add_with(
     eep: &Path,
-    card: &Path,
+    args: &[OsString],
     done: impl FnOnce(Added) + Send + 'static,
 ) -> Result<(), String> {
     let mut c = Command::new("sh");
     c.arg("-c")
         .arg(EEP_ADD_SH)
         .arg(eep)
-        .arg(card)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -201,6 +255,55 @@ fn add_with(
 /// eep's words when the person closed the password dialog (its helper's `Declined`):
 /// they said no, there is nothing to tell them.
 const DECLINED: &str = "the password dialog was closed";
+
+/// The first eep that makes an app of an archive (`eep add <archive>`).
+const ARCHIVES_SINCE: (u64, u64, u64) = (0, 6, 0);
+
+/// Whether this eep makes an app of an archive ("Make an app"): its `eep --version` is
+/// [`ARCHIVES_SINCE`] or later. Asked once per eep binary — its path, size and date:
+/// an eep updated while Files runs is asked again, another window is not.
+pub fn takes_archives(eep: &Path) -> bool {
+    type Seen = Option<((PathBuf, u64, Option<SystemTime>), bool)>;
+    static SEEN: Mutex<Seen> = Mutex::new(None);
+    let Ok(meta) = std::fs::metadata(eep) else {
+        return false;
+    };
+    let key = (eep.to_path_buf(), meta.len(), meta.modified().ok());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((k, yes)) = seen.as_ref()
+        && *k == key
+    {
+        return *yes;
+    }
+    let yes = crate::places::run_at(eep, &["--version"], Duration::from_secs(2))
+        .is_some_and(|out| version_takes_archives(&out));
+    *seen = Some((key, yes));
+    yes
+}
+
+fn version_takes_archives(out: &str) -> bool {
+    version_numbers(out).is_some_and(|v| v >= ARCHIVES_SINCE)
+}
+
+/// The version `eep --version` prints ("eep 0.6.0-beta", or `{"version": "…"}`) as
+/// numbers. A pre-release counts as its release: 0.6.0-beta is the eep that brought
+/// archives (every eep so far is a beta).
+fn version_numbers(out: &str) -> Option<(u64, u64, u64)> {
+    let json = serde_json::from_str::<serde_json::Value>(out.trim()).ok();
+    let word = match json.as_ref().and_then(|v| v["version"].as_str()) {
+        Some(v) => v,
+        None => out.split_whitespace().find(|w| {
+            w.trim_start_matches('v')
+                .starts_with(|c: char| c.is_ascii_digit())
+        })?,
+    };
+    let release = word.trim_start_matches('v').split(['-', '+']).next()?;
+    let mut parts = release.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().map_or(Some(0), |n| n.parse().ok())?;
+    let patch = parts.next().map_or(Some(0), |n| n.parse().ok())?;
+    Some((major, minor, patch))
+}
 
 /// An app eep did not remove, and why (pacman kept it, its folder could not go…).
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -368,6 +471,141 @@ mod tests {
     }
 
     #[test]
+    fn eeps_answer_to_an_archive() {
+        let made = added(
+            r#"{"ok":true,"id":"antigravity","name":"Antigravity","version":"2.37.0","card":"/Applications/Antigravity.eep","bundle":true,"archive":"Antigravity.tar.gz","trashed":true}"#,
+        );
+        assert!(made.ok && made.error.is_none() && made.trashed);
+        assert_eq!(made.name.as_deref(), Some("Antigravity"));
+        assert_eq!(made.card.as_deref(), Some("/Applications/Antigravity.eep"));
+        assert_eq!(made.app_id.as_deref(), Some("antigravity"));
+        assert!(made.choose.is_empty() && made.packages.is_empty());
+        // kept where it was
+        let kept = added(r#"{"ok":true,"id":"x","name":"X","card":"/a","trashed":false}"#);
+        assert!(kept.ok && !kept.trashed);
+        // several programs: which one?
+        let which = added(
+            r#"{"ok":false,"error":"Foo has more than one program: which one starts it?","name":"Foo","choose":["bin/foo","bin/foo-cli",3,""]}"#,
+        );
+        assert!(!which.ok && !which.declined && !which.trashed);
+        assert_eq!(
+            which.choose,
+            vec!["bin/foo".to_string(), "bin/foo-cli".into()]
+        );
+        assert_eq!(which.name.as_deref(), Some("Foo"));
+        assert_eq!(
+            which.error.as_deref(),
+            Some("Foo has more than one program: which one starts it?")
+        );
+        // missing libraries
+        let missing = added(
+            r#"{"ok":false,"error":"Foo needs gtk3: install it first","name":"Foo","missing":["libgtk-3.so.0"],"packages":["gtk3"]}"#,
+        );
+        assert_eq!(missing.packages, vec!["gtk3".to_string()]);
+        assert!(missing.choose.is_empty());
+        assert_eq!(
+            missing.error.as_deref(),
+            Some("Foo needs gtk3: install it first")
+        );
+        // anything else is said in eep's words
+        let none = added(r#"{"ok":false,"error":"No app inside photos.zip"}"#);
+        assert!(none.name.is_none() && none.choose.is_empty() && none.packages.is_empty());
+        assert_eq!(none.error.as_deref(), Some("No app inside photos.zip"));
+        // the person closed the password dialog
+        let no = added(
+            r#"{"ok":false,"error":"it was not installed (the password dialog was closed)"}"#,
+        );
+        assert!(!no.ok && no.declined);
+    }
+
+    #[test]
+    fn eep_takes_archives_from_0_6() {
+        for (out, yes) in [
+            ("eep 0.6.0-beta\n", true),
+            ("eep 0.6.0\n", true),
+            ("eep 0.6.1-beta", true),
+            ("eep 0.10.0-beta", true),
+            ("eep 1.0.0", true),
+            ("eep v0.7.2", true),
+            (r#"{"ok":true,"version":"0.6.0-beta"}"#, true),
+            ("eep 0.5.0-beta\n", false),
+            ("eep 0.5.9", false),
+            ("eep 0.4.1-beta", false),
+            (r#"{"ok":true,"version":"0.5.0-beta"}"#, false),
+            ("eep", false),
+            ("", false),
+            ("eep x.y.z", false),
+        ] {
+            assert_eq!(version_takes_archives(out), yes, "{out:?}");
+        }
+        assert_eq!(version_numbers("eep 0.6.0-beta"), Some((0, 6, 0)));
+        assert_eq!(version_numbers("eep 2"), Some((2, 0, 0)));
+    }
+
+    #[test]
+    fn takes_archives_asks_eep_once_per_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let count = dir.path().join("count");
+        let body = |version: &str| {
+            format!(
+                r#"[ "$1" = --version ] && echo x >> '{}' && echo 'eep {version}'"#,
+                count.display()
+            )
+        };
+        let eep = fake_eep(dir.path(), &body("0.6.0-beta"));
+        assert!(takes_archives(&eep));
+        assert!(takes_archives(&eep));
+        let asked = || std::fs::read_to_string(&count).unwrap().lines().count();
+        assert_eq!(asked(), 1, "asked once");
+        // an older eep in its place (another size): asked again
+        std::fs::write(
+            &eep,
+            format!("#!/bin/sh\n{}\n# older\n", body("0.5.0-beta")),
+        )
+        .unwrap();
+        assert!(!takes_archives(&eep));
+        assert_eq!(asked(), 2);
+        assert!(!takes_archives(&dir.path().join("no-eep")));
+    }
+
+    #[test]
+    fn make_an_app_hands_eep_the_archive_and_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = dir.path().join("args");
+        let eep = fake_eep(
+            dir.path(),
+            &format!(
+                r#"printf '%s\n' "$@" > '{}'; printf '{{"ok":true,"id":"foo","name":"Foo","card":"/Applications/Foo.eep","trashed":true}}\n'"#,
+                args.display()
+            ),
+        );
+        // a name a shell would take apart
+        let archive = dir.path().join("Foo $(echo no) 'x'.tar.gz");
+        std::fs::write(&archive, b"").unwrap();
+        let run = |program: Option<&str>| {
+            let (tx, rx) = mpsc::channel();
+            add_with(&eep, &add_args(&archive, program).unwrap(), move |r| {
+                tx.send(r).unwrap()
+            })
+            .unwrap();
+            let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            (got, std::fs::read_to_string(&args).unwrap())
+        };
+        let (got, argv) = run(None);
+        assert!(got.ok && got.trashed);
+        assert_eq!(got.name.as_deref(), Some("Foo"));
+        assert_eq!(argv, format!("add\n{}\n", archive.display()));
+        let (_, argv) = run(Some("bin/foo cli"));
+        assert_eq!(
+            argv,
+            format!("add\n{}\n--program\nbin/foo cli\n", archive.display())
+        );
+        for bad in ["", " ", "-rf", "--program"] {
+            assert!(add_args(&archive, Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn eeps_answer_to_add() {
         let ok = added(
             r#"{"ok":true,"id":"blender","name":"Blender","card":"/Applications/Blender.eep","moved":true}"#,
@@ -409,12 +647,15 @@ mod tests {
         let card = dir.path().join("X.eep");
         std::fs::write(&card, "id = \"x\"\nname = \"X\"\n").unwrap();
         let (tx, rx) = mpsc::channel();
-        add_with(&eep, &card, move |r| tx.send(r).unwrap()).unwrap();
+        add_with(&eep, &add_args(&card, None).unwrap(), move |r| {
+            tx.send(r).unwrap()
+        })
+        .unwrap();
         let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(got.ok);
         assert_eq!(got.card.as_deref(), card.to_str());
         assert_eq!(
-            add(&dir.path().join("Gone.eep"), |_| {}),
+            add(&dir.path().join("Gone.eep"), None, |_| {}),
             Err("It no longer exists".into())
         );
     }

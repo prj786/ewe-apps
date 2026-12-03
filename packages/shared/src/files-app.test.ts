@@ -3,6 +3,7 @@ import {
   DEFAULT_BATCH_RENAME,
   activityBytes,
   activityFraction,
+  appArchiveStem,
   appOrigin,
   appStanding,
   asksForPassword,
@@ -12,6 +13,7 @@ import {
   deletePlan,
   deviceRoots,
   eepSentence,
+  isAppArchive,
   isAppFolder,
   isExecutable,
   isInstallRequest,
@@ -103,6 +105,50 @@ describe('eep cards', () => {
     expect(cardFileName('Web')).toBe('Web.eep')
     expect(cardFileName(' Web.eep ')).toBe('Web.eep')
     expect(cardFileName('my.app')).toBe('my.app.eep')
+  })
+})
+
+describe('archives eep makes an app of (eep 0.6)', () => {
+  it('knows its archives, in any case', () => {
+    for (const name of [
+      'Antigravity.tar.gz',
+      'jetbrains-toolbox-2.5.1.TAR.GZ',
+      'a.tgz',
+      'a.tar.xz',
+      'a.txz',
+      'a.tar.zst',
+      'a.tzst',
+      'a.tar.bz2',
+      'a.tbz2',
+      'Photos.zip',
+      'Photos.ZIP',
+      'Some App 2.0.tar.gz',
+    ])
+      expect(isAppArchive(name), name).toBe(true)
+    for (const name of [
+      'a.gz',
+      'a.tar',
+      'a.xz',
+      'a.zst',
+      'a.7z',
+      'a.rar',
+      'a.zip.part',
+      'a.tar.gz.sig',
+      'a.AppImage',
+      '.zip',
+      '.tar.gz',
+      'zip',
+      '',
+    ])
+      expect(isAppArchive(name), name).toBe(false)
+  })
+  it('names the app after the archive until eep says better', () => {
+    expect(appArchiveStem('Antigravity.tar.gz')).toBe('Antigravity')
+    expect(appArchiveStem('jetbrains-toolbox-2.5.1.TAR.GZ')).toBe('jetbrains-toolbox-2.5.1')
+    expect(appArchiveStem('Photos.zip')).toBe('Photos')
+    expect(appArchiveStem('a.tar.tgz')).toBe('a.tar')
+    expect(appArchiveStem('notes.txt')).toBe('notes.txt')
+    expect(appArchiveStem('.zip')).toBe('.zip')
   })
 })
 

@@ -104,8 +104,11 @@ export const api = {
   eepActivity: () => invoke<EepActivity[]>('eep_activity'),
   /** a card before its app is installed: the app, and what eep says it takes */
   eepCard: (path: string) => invoke<CardInfo>('eep_card', { path }),
-  /** Install: the card goes into Applications and its app is fetched (`eep-add`) */
-  eepAdd: (path: string, id: number) => invoke<null>('eep_add', { path, id }),
+  /** Install: the card goes into Applications and its app is fetched (`eep-add`).
+   *  Also Make an app: an archive's app is installed (eep 0.6); `program` is the one
+   *  chosen when eep found several. */
+  eepAdd: (path: string, id: number, program?: string) =>
+    invoke<null>('eep_add', { path, id, program: program ?? null }),
   /** Delete on installed apps' folders: one `eep remove`, answered when eep is done
    *  (it asks for an administrator's password itself) */
   eepRemove: (ids: string[]) => invoke<EepRemoved>('eep_remove', { ids }),

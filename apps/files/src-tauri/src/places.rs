@@ -616,7 +616,11 @@ pub fn tool_path(tool: &str) -> Option<PathBuf> {
 
 /// Run a tool with a timeout; its stdout, or None when missing or failed.
 pub fn run_tool(tool: &str, args: &[&str], timeout: std::time::Duration) -> Option<String> {
-    let path = tool_path(tool)?;
+    run_at(&tool_path(tool)?, args, timeout)
+}
+
+/// [`run_tool`] for a program already found.
+pub fn run_at(path: &Path, args: &[&str], timeout: std::time::Duration) -> Option<String> {
     let mut child = std::process::Command::new(path)
         .args(args)
         .stdin(std::process::Stdio::null())

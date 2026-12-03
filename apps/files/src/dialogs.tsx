@@ -1,5 +1,6 @@
 // The modal cards: conflicts, properties, Open with, Connect to server, credentials,
-// batch rename, compress, run a program, archives, extract to, confirmations.
+// batch rename, compress, run a program, archives, extract to, which program starts
+// an app made of an archive, confirmations.
 
 import {
   For,
@@ -932,6 +933,62 @@ export function ArchiveDialog(props: {
             ? 'Extract here makes a folder named after the archive.'
             : `Extract here makes the folder “${props.listing.root}”.`}
       </p>
+    </Dialog>
+  )
+}
+
+// ---- make an app: which program --------------------------------------------------
+
+/** eep found more than one program in an archive (Make an app): which one starts the
+ *  app? The rows are the design system's app rows; ↑ ↓ choose, Enter or a double
+ *  click takes one. */
+export function ProgramDialog(props: {
+  /** the app's name */
+  name: string
+  /** the archive's file name */
+  archive: string
+  /** the programs eep found, as paths inside the archive */
+  programs: string[]
+  onPick(program: string): void
+  onClose(): void
+}): JSX.Element {
+  const rows = createMemo<AppInfo[]>(() =>
+    props.programs.map((p) => ({ id: p, name: p, icon: null, exec: p, default: false })),
+  )
+  const [chosen, setChosen] = createSignal<string | null>(null)
+  const selected = () => chosen() ?? rows()[0]?.id ?? null
+  let list: HTMLDivElement | undefined
+  // the keyboard starts on the chosen row
+  onMount(() => setTimeout(() => list?.querySelector<HTMLElement>('.approw.selected')?.focus(), 0))
+  const take = (program: string | null) => {
+    if (program !== null) props.onPick(program)
+  }
+  return (
+    <Dialog
+      open
+      title={`Which one starts ${props.name}?`}
+      description={`“${props.archive}” has more than one program.`}
+      onClose={() => props.onClose()}
+      actions={
+        <>
+          <Button kind="ghost" onClick={() => props.onClose()}>
+            Cancel
+          </Button>
+          <Button kind="primary" disabled={selected() === null} onClick={() => take(selected())}>
+            Make the app
+          </Button>
+        </>
+      }
+    >
+      <AppRows
+        apps={rows()}
+        selected={selected()}
+        server={null}
+        label="Programs"
+        onSelect={setChosen}
+        onTake={take}
+        ref={(el) => (list = el)}
+      />
     </Dialog>
   )
 }

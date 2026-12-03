@@ -96,6 +96,9 @@ sync glyphs + "Keep in your account…"), then add:
 - Archives: list / extract here / extract to… / compress (zip, tar.gz, tar.zst, 7z) through
   `bsdtar` and `7z`; RAR through `unar` when bsdtar can't. Opening an archive shows its contents
   in the archive dialog (no Engrampa).
+- Make an app (eep 0.6): right-click an app's archive (tar.gz, tgz, tar.xz, txz, tar.zst,
+  tzst, tar.bz2, tbz2, zip) → eep finds the app inside and puts it in Applications; the
+  archive goes to the Trash. When it holds several programs, Files asks which one starts it.
 - Thumbnails for images, videos, PDFs (first page, pdf.js), audio covers, fonts optional.
 - `org.freedesktop.FileManager1` on the session bus (ShowFolders, ShowItems,
   ShowItemProperties) so every app's "Show in folder" lands here; `--select <path>` argv.

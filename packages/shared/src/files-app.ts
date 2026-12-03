@@ -173,6 +173,17 @@ export interface EepAdded {
   /** the app's card in Applications */
   card: string | null
   appId: string | null
+  /** the app's name as eep says it (an archive's app) */
+  name: string | null
+  /** an archive with more than one program: the ones eep can start (paths inside
+   *  it). Ask which, then `eep add <archive> --program <path>` again. */
+  choose: string[]
+  /** missing libraries: the Arch packages that bring them */
+  packages: string[]
+  /** the archive went to the Trash (false: it stayed where it was) */
+  trashed: boolean
+  /** the person closed the password dialog: nothing went wrong, nothing to say */
+  declined: boolean
 }
 
 /**
@@ -440,6 +451,8 @@ export interface Tools {
   komble: boolean
   /** eep (the app manager) is installed: `.eep` cards open with `eep open` */
   eep: boolean
+  /** that eep makes an app of an archive (`eep add <archive>`, eep 0.6): "Make an app" */
+  eepArchives: boolean
   eweSync: boolean
   eweConf: boolean
   terminal: boolean
@@ -498,6 +511,21 @@ export function cardStem(fileName: string): string {
 
 export function isAppImage(name: string): boolean {
   return name.toLowerCase().endsWith('.appimage')
+}
+
+/** The archives eep 0.6 makes an app of (`eep add <archive>`): a name in front, then
+ *  one of these, in any case. A bare `.gz`, `.tar`, `.7z` or `.rar` is not one. */
+const APP_ARCHIVE = /^(.+)\.(tar\.gz|tgz|tar\.xz|txz|tar\.zst|tzst|tar\.bz2|tbz2|zip)$/is
+
+/** An archive eep can turn into an app ("Make an app"). */
+export function isAppArchive(name: string): boolean {
+  return APP_ARCHIVE.test(name)
+}
+
+/** An app archive's name without its extension — the app's name until eep says it:
+ *  "Antigravity.tar.gz" → "Antigravity". Any other name stays as it is. */
+export function appArchiveStem(name: string): string {
+  return APP_ARCHIVE.exec(name)?.[1] ?? name
 }
 
 /** `rwxr-xr--` */

@@ -124,7 +124,7 @@ pub fn start(p: &Props) -> Task<Message> {
         tasks.push(stat_task(f));
         tasks.push(
             glib::call(move || ewe_app_core::mime::content_type(&first))
-                .map(|m| to(Msg::Mime(Mime::from(m)))),
+                .map(|m| to(Msg::Mime(m.map(Mime::from).unwrap_or_default()))),
         );
     }
     let (id, paths, stop) = (p.size_id, p.paths.clone(), p.stop.0.clone());
@@ -240,7 +240,7 @@ pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
             let Some(app) = apps.get(i).cloned() else {
                 return Task::none();
             };
-            glib::call(move || {
+            glib::try_call(move || {
                 ewe_app_core::mime::set_default(&app.id, &m.content_type).map(|()| {
                     tr!(
                         "files-now-opens",

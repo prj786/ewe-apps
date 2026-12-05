@@ -185,7 +185,7 @@ fn act(id: String, action: &'static str) -> Task<Message> {
         })
         .map(|r| Message::Devices(Msg::Started(r)));
     }
-    glib::call(move || {
+    glib::try_call(move || {
         crate::services::devices::monitor();
         ewe_files_core::devices::act(&id, action, events::emitter())
     })
@@ -301,7 +301,7 @@ pub fn connect_submit(files: &mut Files) -> Task<Message> {
     files
         .toasts
         .push(toast(tr!("files-connecting-to", uri = uri.clone())));
-    glib::call(move || {
+    glib::try_call(move || {
         crate::services::devices::monitor();
         ewe_files_core::devices::connect(&uri, events::emitter())
     })

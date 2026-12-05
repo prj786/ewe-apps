@@ -57,12 +57,12 @@ pub fn rows_of(apps: Vec<ewe_app_core::mime::AppInfo>) -> Vec<AppRow> {
 
 /// The apps that open `content_type`, the default first (GLib thread).
 pub fn apps_for(content_type: String) -> Task<Vec<AppRow>> {
-    glib::call(move || rows_of(ewe_app_core::mime::apps_for(&content_type)))
+    glib::call_or_default(move || rows_of(ewe_app_core::mime::apps_for(&content_type)))
 }
 
 /// Every app that shows in a menu, by name (GLib thread).
 pub fn all_apps() -> Task<Vec<AppRow>> {
-    glib::call(|| {
+    glib::call_or_default(|| {
         let mut all = rows_of(ewe_app_core::mime::all_apps());
         all.sort_by_key(|a| a.name.to_lowercase());
         all
@@ -166,8 +166,11 @@ pub fn start(paths: &[PathBuf]) -> Task<Message> {
     let Some(first) = paths.first().cloned() else {
         return Task::none();
     };
-    glib::call(move || ewe_app_core::mime::content_type(&first))
-        .map(|m| Message::Dialog(DialogMsg::OpenWith(Msg::Mime(Mime::from(m)))))
+    glib::call(move || ewe_app_core::mime::content_type(&first)).map(|m| {
+        Message::Dialog(DialogMsg::OpenWith(Msg::Mime(
+            m.map(Mime::from).unwrap_or_default(),
+        )))
+    })
 }
 
 pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
@@ -259,7 +262,7 @@ fn open(files: &mut Files) -> Task<Message> {
         .always
         .then(|| ow.mime.as_ref().map(|m| m.content_type.clone()))
         .flatten();
-    glib::call(move || {
+    glib::try_call(move || {
         if let Some(ct) = always {
             ewe_app_core::mime::set_default(&id, &ct)?;
         }

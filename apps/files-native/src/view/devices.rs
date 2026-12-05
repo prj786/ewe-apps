@@ -492,7 +492,7 @@ pub fn start() -> Task<Message> {
 
 /// Read the devices (volumes, mounts, phones) on the GLib thread.
 pub fn refresh() -> Task<Message> {
-    glib::call(|| {
+    glib::call_or_default(|| {
         crate::services::devices::monitor();
         let mut all = ewe_files_core::devices::list();
         all.extend(ewe_files_core::phones::list());

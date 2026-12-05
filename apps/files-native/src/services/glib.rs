@@ -6,13 +6,19 @@
 //! into events on [`crate::services::events`].
 //!
 //! ```ignore
-//! glib::call(|| ewe_app_core::mime::launch(None, &paths)).map(Message::Opened)
+//! glib::try_call(|| ewe_app_core::mime::launch(None, &paths)).map(Message::Opened)
 //! ```
+//!
+//! A closure that panics does not take the thread (and with it every later
+//! GIO call, or the app) down: the panic is caught on the GLib thread and the
+//! task answers `Err` with its message.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
 use ewe::iced::Task;
 use glib::MainContext;
+use tokio::sync::oneshot;
 
 static CONTEXT: OnceLock<MainContext> = OnceLock::new();
 
@@ -44,28 +50,73 @@ pub fn start() {
     let _ = context();
 }
 
-/// Run `f` on the GLib thread; the task resolves with what it returns.
-pub fn call<T, F>(f: F) -> Task<T>
+/// What a panic said.
+fn panic_message(p: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = p.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = p.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "a GIO call failed".to_string()
+    }
+}
+
+/// Send `f` to the GLib thread; the receiver gets what it returns, or `Err`
+/// when it panicked (caught there) or the thread is gone.
+fn invoke<T, F>(f: F) -> oneshot::Receiver<Result<T, String>>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let ctx = context().clone();
+    let (tx, rx) = oneshot::channel();
+    context().invoke(move || {
+        let r = catch_unwind(AssertUnwindSafe(f)).map_err(panic_message);
+        let _ = tx.send(r);
+    });
+    rx
+}
+
+/// Run `f` on the GLib thread; the task resolves with what it returns, or
+/// `Err` when the call panicked or the thread is gone.
+pub fn call<T, F>(f: F) -> Task<Result<T, String>>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let rx = invoke(f);
     Task::future(async move {
-        ctx.invoke(move || {
-            let _ = tx.send(f());
-        });
-        rx.await.expect("the GLib thread answers")
+        rx.await
+            .unwrap_or_else(|_| Err("the GLib thread is gone".to_string()))
     })
 }
 
-/// Run `f` on the GLib thread and forget it.
+/// [`call`] for a closure that answers a `Result` itself: one `Result`, the
+/// call's own error or the thread's.
+pub fn try_call<T, F>(f: F) -> Task<Result<T, String>>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    call(f).map(|r| r.and_then(|inner| inner))
+}
+
+/// [`call`] for a closure whose answer has a default when the call fails.
+pub fn call_or_default<T, F>(f: F) -> Task<T>
+where
+    T: Send + Default + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    call(f).map(Result::unwrap_or_default)
+}
+
+/// Run `f` on the GLib thread and forget it (a panic is caught there too).
 pub fn spawn<F>(f: F)
 where
     F: FnOnce() + Send + 'static,
 {
-    context().invoke(f);
+    context().invoke(move || {
+        let _ = catch_unwind(AssertUnwindSafe(f));
+    });
 }
 
 #[cfg(test)]
@@ -80,5 +131,21 @@ mod tests {
         });
         let name = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert_eq!(name.as_deref(), Some("ewe-files-glib"));
+    }
+
+    /// One bad GIO call must not abort the app or take the thread with it.
+    #[test]
+    fn a_panicking_call_answers_err_and_the_thread_goes_on() {
+        let bad = invoke(|| -> u32 { panic!("gio said no") });
+        let r = bad.blocking_recv().expect("an answer");
+        assert_eq!(r, Err("gio said no".to_string()));
+        let good = invoke(|| 7u32);
+        assert_eq!(good.blocking_recv().unwrap(), Ok(7));
+        spawn(|| panic!("forgotten"));
+        let after = invoke(|| std::thread::current().name().map(String::from));
+        assert_eq!(
+            after.blocking_recv().unwrap(),
+            Ok(Some("ewe-files-glib".to_string()))
+        );
     }
 }

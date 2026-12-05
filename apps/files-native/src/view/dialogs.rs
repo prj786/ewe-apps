@@ -63,6 +63,16 @@ pub struct Mime {
     pub description: String,
 }
 
+impl Default for Mime {
+    /// A file whose type could not be asked: GIO's catch-all.
+    fn default() -> Self {
+        Mime {
+            content_type: "application/octet-stream".into(),
+            description: String::new(),
+        }
+    }
+}
+
 impl From<ewe_app_core::mime::MimeInfo> for Mime {
     fn from(m: ewe_app_core::mime::MimeInfo) -> Self {
         Mime {
@@ -311,7 +321,7 @@ pub fn open_file(files: &mut Files, core: &Core, path: PathBuf) -> Task<Message>
         }
     }
     let uri = path.to_string_lossy().into_owned();
-    crate::services::glib::call(move || ewe_app_core::mime::launch(None, &[uri]))
+    crate::services::glib::try_call(move || ewe_app_core::mime::launch(None, &[uri]))
         .map(move |r| Message::Dialog(Msg::Launched(path.clone(), r)))
 }
 

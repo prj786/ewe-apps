@@ -584,6 +584,8 @@ fn run_job(job: &Job, req: &OpRequest) -> Result<Vec<UndoAction>, Stop> {
             job.set_state("running");
             for src in &req.sources {
                 delete_tree(job, src)?;
+                // Delete forever in the Trash view: its record goes with it
+                trash::forget_info(&req.trash_env, src);
                 results.push(src.to_string_lossy().into_owned());
             }
         }
@@ -1287,6 +1289,26 @@ mod tests {
         assert!(!d.exists());
         assert_eq!(p.done_items, 3);
         assert!(!p.undoable);
+        // delete forever in the Trash view: the record goes too
+        std::fs::write(&f, "bye").unwrap();
+        let p = done(
+            &o,
+            o.start(req(OpKind::Trash, vec![f.clone()], None, dir.path())),
+        );
+        let trashed = PathBuf::from(&p.results[0]);
+        let info = trashed
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .join("info/gone.txt.trashinfo");
+        assert!(info.is_file());
+        done(
+            &o,
+            o.start(req(OpKind::Delete, vec![trashed.clone()], None, dir.path())),
+        );
+        assert!(!trashed.exists());
+        assert!(!info.exists(), "no orphan .trashinfo");
+        assert!(trash::list(&env(dir.path())).is_empty());
         // empty trash
         std::fs::write(&f, "bye").unwrap();
         done(

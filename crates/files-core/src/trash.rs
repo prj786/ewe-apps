@@ -361,6 +361,20 @@ fn move_across(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// A trashed item (inside one of `env`'s trashes' `files/`) whose file is
+/// gone: remove its `.trashinfo` too, or the Trash keeps an orphan record (and
+/// the name stays taken). Anything outside a trash is left alone.
+pub fn forget_info(env: &TrashEnv, trashed: &Path) {
+    let inside = trash_dirs(env)
+        .iter()
+        .any(|(t, _)| trashed.parent() == Some(t.join("files").as_path()));
+    if let (true, Some((info, _))) = (inside, info_for(trashed))
+        && std::fs::symlink_metadata(trashed).is_err()
+    {
+        let _ = std::fs::remove_file(info);
+    }
+}
+
 pub fn delete_forever(trashed: &Path) -> io::Result<()> {
     let info = info_for(trashed).map(|(i, _)| i);
     remove_any(trashed)?;

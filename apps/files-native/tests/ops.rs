@@ -312,6 +312,78 @@ fn a_drop_on_the_trash_while_the_trash_is_shown_moves_to_the_trash() {
     assert!(ui.has_text("Undo"));
 }
 
+/// The card of an app in Applications, ready.
+fn app_card(name: &str) -> Row {
+    let mut r = Row::demo(&format!("/Applications/{name}"), false, 10, 1);
+    r.app = Some(ewe_app_core::eep::AppCard {
+        name: name.trim_end_matches(".eep").into(),
+        id: name.to_lowercase(),
+        version: String::new(),
+        kind: String::new(),
+        icon: false,
+        system: false,
+        from: String::new(),
+        ready: true,
+        bundle: false,
+    });
+    r.display = name.trim_end_matches(".eep").into();
+    r
+}
+
+/// The one toast of a Trash job dropped with `paths`, once the job is done.
+fn trash_drop_toast(app: &mut Files, core: &ewe::app::Core, paths: Vec<PathBuf>) {
+    let w = win(core);
+    let _ = app.update(
+        core,
+        Message::Ops(Ops::Transfer {
+            paths,
+            dest: PathBuf::from(TRASH),
+            copy: false,
+        }),
+    );
+    assert_eq!(app.ops.asking(), 1, "a Trash job is asked for");
+    let _ = app.update(core, Message::Ops(Ops::Started { token: 1, id: 9 }));
+    let done = progress(
+        w,
+        9,
+        "trash",
+        "done",
+        serde_json::json!({"results": [], "undoable": true}),
+    );
+    let _ = app.update(core, done);
+}
+
+/// A drop of an app's card on the Trash says what removing the app says; a
+/// drop that also holds a file no pane shows is "Moved N items to Trash", not
+/// "Removed N apps" (the rows are looked up by path in every pane, and every
+/// path must have one before the words are the apps' words).
+#[test]
+fn a_dropped_card_on_the_trash_says_removed_and_a_mixed_drop_says_moved() {
+    let (mut app, core) = app_at("/Applications", vec![app_card("GIMP.eep")], View::Grid);
+    trash_drop_toast(
+        &mut app,
+        &core,
+        vec![PathBuf::from("/Applications/GIMP.eep")],
+    );
+    {
+        let mut ui = test::dark().app(&app, &core);
+        assert!(ui.has_text("Removed GIMP"));
+    }
+
+    let (mut app, core) = app_at("/Applications", vec![app_card("GIMP.eep")], View::Grid);
+    trash_drop_toast(
+        &mut app,
+        &core,
+        vec![
+            PathBuf::from("/Applications/GIMP.eep"),
+            PathBuf::from("/home/me/Downloads/notes.txt"),
+        ],
+    );
+    let mut ui = test::dark().app(&app, &core);
+    assert!(ui.has_text("Moved 2 items to Trash"));
+    assert!(!ui.has_text("Removed 2 apps"));
+}
+
 /// Del on the Trash's own selection stays Delete forever.
 #[test]
 fn delete_on_the_trash_selection_still_asks_to_delete_forever() {

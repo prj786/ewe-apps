@@ -1064,9 +1064,12 @@ fn move_to_trash(files: &mut Files, pane: Option<PaneId>, chosen: Vec<PathBuf>) 
     if paths.is_empty() {
         return Task::batch(tasks);
     }
-    let rows: Vec<&Row> = p.rows.iter().filter(|r| paths.contains(&r.path)).collect();
+    let win = pane
+        .and_then(|p| window_of(files, p))
+        .or_else(|| some_window(files));
+    let rows: Vec<&Row> = paths.iter().filter_map(|p| row_at(files, p)).collect();
     let first = name_of(files, &paths[0]);
-    let text = if removes_apps(files, &rows) {
+    let text = if rows.len() == paths.len() && removes_apps(files, &rows) {
         let n = paths.len();
         let pending = rows.iter().all(|r| {
             !matches!(

@@ -373,11 +373,13 @@ impl Files {
         id
     }
 
-    /// Every place's path and label (tab titles).
+    /// Every place's path and label, then every mounted device's (tab titles:
+    /// `titleFor` asked the places, then the device roots).
     pub fn place_labels(&self) -> Vec<(PathBuf, String)> {
         self.places
             .iter()
             .map(|p| (PathBuf::from(&p.path), p.label.clone()))
+            .chain(self.roots().into_iter().map(|r| (r.path, r.label)))
             .collect()
     }
 
@@ -479,6 +481,12 @@ impl Files {
             tasks.push(self.open_tab(win_id, open, i == 0));
         }
         Task::batch(tasks)
+    }
+
+    /// Open a window for `launch` (a second launch, FileManager1's Show in folder).
+    pub fn open_window_with(&mut self, core: &Core, launch: Launch) -> Task<Message> {
+        self.pending_windows.push_back(launch);
+        core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
     }
 
     fn drop_pane(&mut self, id: PaneId) {
@@ -611,6 +619,9 @@ impl Files {
     }
 
     fn act(&mut self, core: &Core, action: Action) -> Task<Message> {
+        if let Some(task) = devices_view::act(self, action) {
+            return task;
+        }
         let Some(win_id) = self.focused_window(core) else {
             return Task::none();
         };
@@ -844,7 +855,7 @@ impl Files {
                     None => Task::none(),
                 }
             }
-            "devices-changed" => devices_view::refresh(),
+            "devices-changed" => devices_view::changed(),
             _ => Task::batch([
                 ops::on_event(self, &event),
                 look::on_event(self, &event),
@@ -949,7 +960,9 @@ impl Files {
             ("more", ShotStep::Begin) => Task::done(Message::Menu(menus::Msg::Open(
                 menus::MenuKind::More(win_id),
             ))),
-            _ => Task::none(),
+            (scene, ShotStep::Begin) => {
+                devices_view::shot(self, scene, pane).unwrap_or_else(Task::none)
+            }
         }
     }
 }
@@ -963,11 +976,11 @@ impl App for Files {
     fn settings() -> Settings {
         // no minimum: Hyprland gives a tiled window its tile's size whatever it
         // asks for (AGENTS.md, "A window has no minimum size")
-        Settings {
+        devices_view::settings(Settings {
             size: WINDOW,
             min_size: None,
             ..Settings::default()
-        }
+        })
     }
 
     fn init(core: &Core) -> (Self, Task<Message>) {
@@ -983,7 +996,10 @@ impl App for Files {
         let mut tasks = Vec::new();
         if let Some(id) = core.window {
             app.focused = Some(id);
-            tasks.push(app.make_window(id, &launch, core.window_size));
+            tasks.push(match launch.install.clone() {
+                Some(card) => devices_view::install_launch(&mut app, id, card),
+                None => app.make_window(id, &launch, core.window_size),
+            });
         }
         tasks.push(
             ewe::desktop::blocking(|| {
@@ -991,7 +1007,7 @@ impl App for Files {
             })
             .map(Message::PlacesLoaded),
         );
-        tasks.push(devices_view::refresh());
+        tasks.push(devices_view::start());
         ewe_app_core::trace::mark("window");
         (app, Task::batch(tasks))
     }
@@ -1105,6 +1121,12 @@ impl App for Files {
     }
 
     fn title(&self) -> String {
+        if let Some(t) = self
+            .focused
+            .and_then(|id| devices_view::install_window_title(self, id))
+        {
+            return t;
+        }
         match self.windows.values().next() {
             Some(w) if !w.tabs.is_empty() => format!("{} — {}", w.tab().title, Self::NAME),
             _ => Self::NAME.to_string(),
@@ -1112,6 +1134,9 @@ impl App for Files {
     }
 
     fn window_title(&self, _core: &Core, window: &Window) -> String {
+        if let Some(t) = devices_view::install_window_title(self, window.id) {
+            return t;
+        }
         match self.windows.get(&window.id) {
             Some(w) if !w.tabs.is_empty() => format!("{} — {}", w.tab().title, Self::NAME),
             _ => Self::NAME.to_string(),
@@ -1129,13 +1154,18 @@ impl App for Files {
             }
             return Task::batch([Task::batch(tasks), window::gain_focus(win_id)]);
         }
-        self.pending_windows.push_back(launch);
-        core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
+        if let Some(card) = launch.install.clone() {
+            return devices_view::open_install_window(self, core, card);
+        }
+        self.open_window_with(core, launch)
     }
 
     fn window_opened(&mut self, core: &Core, window: &Window) -> Task<Message> {
         if self.windows.contains_key(&window.id) {
             return Task::none();
+        }
+        if let Some(task) = devices_view::window_opened(self, window) {
+            return task;
         }
         let launch = self.pending_windows.pop_front().unwrap_or_else(|| Launch {
             opens: vec![Open {
@@ -1150,6 +1180,7 @@ impl App for Files {
     }
 
     fn window_closed(&mut self, _core: &Core, window: Window) -> Task<Message> {
+        devices_view::window_closed(self, window.id);
         if let Some(w) = self.windows.remove(&window.id) {
             for t in w.tabs {
                 for p in t.panes {

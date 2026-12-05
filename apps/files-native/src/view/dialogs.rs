@@ -98,11 +98,17 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
 /// The open dialog's card, for `modal(base, dialogs::view(files))`.
 pub fn view(files: &Files) -> Option<DialogCard<'_, Message>> {
     let d = files.dialog.as_ref()?;
+    // the Install view draws itself (`devices::overlay`), it is no libewe dialog
+    if let Dialog::Devices(dd) = d
+        && crate::view::devices::draws_own(dd)
+    {
+        return None;
+    }
     Some(match d {
         Dialog::Ops(d) => crate::view::ops::dialog(files, d),
         Dialog::Devices(d) => crate::view::devices::dialog(files, d),
-        Dialog::Connect
-        | Dialog::Properties { .. }
+        Dialog::Connect => crate::view::devices::connect_dialog(files),
+        Dialog::Properties { .. }
         | Dialog::OpenWith { .. }
         | Dialog::Compress { .. }
         | Dialog::Archive { .. }

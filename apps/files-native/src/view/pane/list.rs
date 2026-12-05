@@ -189,7 +189,10 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
         ));
     }
     if cols.kind {
-        cells = cells.push(cell(tr!(r.kind.label_id()), KIND_WIDTH, false));
+        // an app that is not ready says how it stands ("Installing 43%")
+        let kind =
+            crate::view::devices::kind_label(files, r).unwrap_or_else(|| tr!(r.kind.label_id()));
+        cells = cells.push(cell(kind, KIND_WIDTH, false));
     }
     let c = container(cells)
         .height(s.control_lg)
@@ -213,6 +216,10 @@ pub fn row_icon<'a>(files: &'a Files, r: &Row) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let px = s.icon_md;
+    // an app: its card's own icon, the ring over it while it comes in
+    if let Some(app) = crate::view::devices::row_icon(files, r) {
+        return app;
+    }
     if let Some(state) = super::thumb_state(files, r, px as u32) {
         return container(
             image(state)

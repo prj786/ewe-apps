@@ -73,6 +73,8 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
     } else {
         ewe::theme::Text::Secondary
     };
+    // an app that is not ready gives its name's second line to how it stands
+    let label = crate::view::devices::tile_label(files, r, name_tone);
     let name = ellipsis(r.display.clone())
         .size(s.font_s)
         .line_height(ewe::iced::widget::text::LineHeight::Absolute(
@@ -83,6 +85,10 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
         .class(name_tone)
         .width(Length::Fill)
         .height(2.0 * s.line_s);
+    let name: Element<'a, Message> = match label {
+        Some(l) => l,
+        None => name.into(),
+    };
     let body = column![tile_icon(files, r, zoom), name]
         .spacing(s.space_s)
         .align_x(Alignment::Center)
@@ -106,6 +112,10 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
 fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let (w, h) = ((zoom * ICON_BOX_W).round(), (zoom * ICON_BOX_H).round());
+    // an app: its card's own icon, dimmed behind a ring while it comes in
+    if let Some(app) = crate::view::devices::tile_icon(files, r, w, h, (zoom * GLYPH).round()) {
+        return app;
+    }
     if let Some(state) = super::thumb_state(files, r, w.ceil() as u32) {
         return container(
             image(state)

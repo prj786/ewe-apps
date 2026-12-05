@@ -97,6 +97,10 @@ impl Layout {
 
 /// One window of the app.
 pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'a, Message> {
+    // an `--install=` window is the Install view, not a folder window
+    if let Some(install) = devices::install_window(files, id) {
+        return install;
+    }
     let Some(win) = files.win(id) else {
         return container(space())
             .class(ewe::theme::Container::Window)
@@ -213,10 +217,16 @@ pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'
         .align_y(Alignment::Start)
         .into(),
     };
-    let ground = container(sized)
-        .class(ewe::theme::Container::Window)
-        .width(Length::Fill)
-        .height(Length::Fill);
+    let mut ground = stack![
+        container(sized)
+            .class(ewe::theme::Container::Window)
+            .width(Length::Fill)
+            .height(Length::Fill)
+    ];
+    // the Install view of a card is a card of its own over the window
+    if let Some(install) = devices::overlay(files) {
+        ground = ground.push(install);
+    }
     let with_toasts = toaster(ground, &files.toasts, Message::Toast);
     let _ = core;
     modal(with_toasts, dialogs::view(files))

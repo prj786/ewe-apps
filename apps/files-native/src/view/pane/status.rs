@@ -4,10 +4,10 @@
 use ewe::prelude::*;
 use ewe::widget::{container, ellipsis, row, spinner};
 
-use crate::app::Message;
+use crate::app::{Files, Message};
 use crate::model::pane::Pane;
 
-pub fn view<'a>(pane: &'a Pane, active_in_split: bool) -> Element<'a, Message> {
+pub fn view<'a>(files: &'a Files, pane: &'a Pane, active_in_split: bool) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let tone = if active_in_split {
@@ -16,7 +16,8 @@ pub fn view<'a>(pane: &'a Pane, active_in_split: bool) -> Element<'a, Message> {
         ewe::theme::Text::Muted
     };
     let mut line = row![
-        ellipsis(pane.status())
+        // Applications counts apps and how many are installing
+        ellipsis(crate::view::devices::status(files, pane).unwrap_or_else(|| pane.status()))
             .size(s.font_xs)
             .class(tone)
             .width(Length::Fill)

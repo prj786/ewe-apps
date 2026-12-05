@@ -219,6 +219,9 @@ pub fn unmount(files: &mut Files, id: String, eject: bool) -> Task<Message> {
             .devices_state
             .leaving
             .insert(id.clone(), PathBuf::from(p));
+        // a PDF looked at on the device is an open file: closed before GIO asks
+        // the kernel, or the unmount says "busy"
+        crate::services::pdf::release(Some(PathBuf::from(p)));
     }
     let words = if eject {
         tr!("files-ejecting", name = d.label)

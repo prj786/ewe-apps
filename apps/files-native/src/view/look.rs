@@ -630,7 +630,9 @@ pub fn subscription() -> Subscription<Message> {
 
 /// The window was closed: its look and its bar go.
 pub fn forget_window(files: &mut Files, win: window::Id) {
-    files.look.viewers.remove(&win);
+    if files.look.viewers.remove(&win).is_some() {
+        crate::services::pdf::release(None);
+    }
     files.look.bars.remove(&win);
     files.look.scale.remove(&win);
 }

@@ -255,6 +255,9 @@ pub fn close(files: &mut Files, win: window::Id) -> Task<Message> {
         return Task::none();
     };
     files.look.pictures.clear();
+    // the PDF worker lets the look's documents go: an open file on a drive is
+    // what makes its eject say "busy"
+    pdf::release(None);
     match files.panes.get(&v.pane) {
         Some(p) => ewe::focus::to(p.list_id()),
         None => Task::none(),

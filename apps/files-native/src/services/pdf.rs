@@ -11,7 +11,11 @@
 //!
 //! poppler documents are not thread-safe, so one thread owns them all; it keeps
 //! the last [`OPEN_DOCS`] documents open (a quick look steps between pages of
-//! one), reopened when the file's size or time changes.
+//! one), reopened when the file's size or time changes — and lets them go
+//! ([`release`]) when the look closes, its window closes or a device is about
+//! to be unmounted: an open document is an open file, and a file open on a
+//! drive is what makes its eject fail with "busy". The preview pane's first
+//! page keeps nothing open.
 
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_void};
@@ -248,6 +252,18 @@ impl Worker {
         }
     }
 
+    /// Close the documents under `root` (every one for `None`).
+    fn release(&mut self, root: Option<&Path>) {
+        let (gone, kept): (Vec<Doc>, Vec<Doc>) = self
+            .docs
+            .drain(..)
+            .partition(|d| root.is_none_or(|r| d.path.starts_with(r)));
+        self.docs = kept.into();
+        for d in gone {
+            self.close(d);
+        }
+    }
+
     /// A page's size in points.
     fn page_size(&mut self, path: &Path, index: usize) -> Result<(f64, f64), String> {
         let ptr = {
@@ -403,8 +419,33 @@ pub fn render(path: PathBuf, index: usize, width: u32) -> Task<Result<Page, Stri
 }
 
 /// The first page, `long` device pixels on its long side (the preview pane).
+/// The document is closed again right after: the pane shows one page of it.
 pub fn first_page(path: PathBuf, long: u32) -> Task<Result<Page, String>> {
-    call(move |w| w.render(&path, 0, None, long))
+    call(move |w| {
+        let page = w.render(&path, 0, None, long);
+        w.release(Some(&path));
+        page
+    })
+}
+
+/// Close every open document under `root` (`None`: all of them) — when a quick
+/// look closes, a window closes, or before a device is unmounted or ejected.
+/// Pages asked for later open their document again.
+pub fn release(root: Option<PathBuf>) {
+    let job: Job = Box::new(move |w| w.release(root.as_deref()));
+    let _ = worker().send(job);
+}
+
+/// How many documents the worker holds open (tests, the shot log).
+pub fn open_count() -> usize {
+    let (tx, rx) = mpsc::channel();
+    let job: Job = Box::new(move |w| {
+        let _ = tx.send(w.docs.len());
+    });
+    if worker().send(job).is_err() {
+        return 0;
+    }
+    rx.recv().unwrap_or(0)
 }
 
 /// The same, answered on this thread (tests).
@@ -412,7 +453,9 @@ pub fn first_page_now(path: &Path, long: u32) -> Result<Page, String> {
     let (tx, rx) = mpsc::channel();
     let path = path.to_path_buf();
     let job: Job = Box::new(move |w| {
-        let _ = tx.send(w.render(&path, 0, None, long));
+        let page = w.render(&path, 0, None, long);
+        w.release(Some(&path));
+        let _ = tx.send(page);
     });
     worker().send(job).map_err(|e| e.to_string())?;
     rx.recv().map_err(|e| e.to_string())?
@@ -442,6 +485,43 @@ mod tests {
         let page = first_page_now(pdf, 256).expect("drawn");
         assert_eq!(page.width.max(page.height), 256);
         assert!(page.height > page.width, "a portrait page");
+    }
+
+    /// A document stays open between pages — and goes when it is released
+    /// (an eject finds no open file), while the preview pane's page keeps none.
+    #[test]
+    fn documents_are_released_and_the_first_page_keeps_none_open() {
+        let pdf = Path::new("/usr/share/doc/speex/manual.pdf");
+        if !available() || !pdf.is_file() {
+            eprintln!("skipped: no poppler-glib or no sample PDF");
+            return;
+        }
+        // one look: open + a page keeps the document
+        let (tx, rx) = mpsc::channel();
+        let p = pdf.to_path_buf();
+        let job: Job = Box::new(move |w| {
+            let _ = tx.send(w.info(&p).and_then(|_| w.render(&p, 0, Some(64), 0)));
+        });
+        worker().send(job).unwrap();
+        rx.recv().unwrap().expect("drawn");
+        assert_eq!(open_count(), 1);
+        release(Some(PathBuf::from("/elsewhere")));
+        assert_eq!(open_count(), 1, "another root: untouched");
+        release(Some(PathBuf::from("/usr/share/doc")));
+        assert_eq!(open_count(), 0, "released under its root");
+        // the preview pane: nothing stays open
+        first_page_now(pdf, 64).expect("drawn");
+        assert_eq!(open_count(), 0);
+        // and release(None) empties the worker
+        let (tx, rx) = mpsc::channel();
+        let p = pdf.to_path_buf();
+        let job: Job = Box::new(move |w| {
+            let _ = tx.send(w.info(&p));
+        });
+        worker().send(job).unwrap();
+        rx.recv().unwrap().expect("opened");
+        release(None);
+        assert_eq!(open_count(), 0);
     }
 
     #[test]

@@ -39,6 +39,11 @@ use crate::view::{dialogs, dnd, look, menus, ops};
 /// The window's first size (the old `SPEC`).
 pub const WINDOW: Size = Size::new(1100.0, 700.0);
 
+/// How long the first window waits for the prefs and the launch paths' `stat`s
+/// before it is made when they land instead (`init`): a local disk answers in
+/// microseconds, a hung mount never. Not a motion duration.
+const START_WAIT: Duration = Duration::from_millis(50); // ewe-lint: allow
+
 /// A tab's id, unique in the process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TabId(pub u64);
@@ -1208,19 +1213,38 @@ impl App for Files {
         app.started = false;
         app.focused = core.window;
         app.main = core.window;
-        // the prefs file and which launch paths are folders (a `stat` each — on
-        // a hung mount one that never answers) are read off the UI thread; the
-        // window is made when they are in (`Started`)
+        // The prefs file and which launch paths are folders: a `stat` each,
+        // answered at once on a local disk — but on a hung mount one never
+        // answers. They are read on a helper thread and the first window waits
+        // for them a moment (`START_WAIT`), so a normal start makes the window
+        // and asks for its folder right here; a launch that is not in by then
+        // makes the window when it lands (`Started`). Making the first window
+        // always through `Started` cost a turn of the event loop before the
+        // first listing even started (~140 ms to the painted folder).
         let args = core.args.clone();
         let start_home = home.clone();
-        let mut tasks = vec![
-            ewe::desktop::blocking(move || {
-                let prefs = Prefs::load(&ewe::desktop::app_state());
-                let launch = Launch::parse(&args, &start_home, |p| p.is_dir());
-                Box::new((prefs, launch))
-            })
-            .map(Message::Started),
-        ];
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let prefs = Prefs::load(&ewe::desktop::app_state());
+            let launch = Launch::parse(&args, &start_home, |p| p.is_dir());
+            let _ = tx.send(Box::new((prefs, launch)));
+        });
+        let mut tasks = match rx.recv_timeout(START_WAIT) {
+            Ok(started) => vec![app.started(core, *started)],
+            Err(_) => {
+                let fallback = home.clone();
+                vec![
+                    ewe::desktop::blocking(move || {
+                        rx.recv().unwrap_or_else(|_| {
+                            // the helper died: start at home with the defaults
+                            let none = ewe::app::Args::parse(Vec::new(), fallback.clone());
+                            Box::new((Prefs::default(), Launch::parse(&none, &fallback, |_| true)))
+                        })
+                    })
+                    .map(Message::Started),
+                ]
+            }
+        };
         tasks.push(menus::load(home.clone()));
         tasks.push(
             ewe::desktop::blocking(|| {

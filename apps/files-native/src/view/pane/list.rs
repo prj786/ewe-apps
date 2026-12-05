@@ -329,9 +329,11 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
     } else {
         c.into()
     };
-    ewe::iced::widget::mouse_area(c)
-        .on_right_press(Message::Menu(crate::view::menus::Msg::RowPress(pane.id, i)))
-        .into()
+    let c = ewe::iced::widget::mouse_area(c)
+        .on_right_press(Message::Menu(crate::view::menus::Msg::RowPress(pane.id, i)));
+    // the row drags its files; a folder row takes drops
+    let c = crate::view::dnd::folder_target(pane, r, c);
+    crate::view::dnd::source(files, pane, i, r, c)
 }
 
 /// The row's 16px icon: a thumbnail when there is one, else the kind's glyph in

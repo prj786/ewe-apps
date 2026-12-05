@@ -139,9 +139,11 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
     } else {
         c.into()
     };
-    ewe::iced::widget::mouse_area(c)
-        .on_right_press(Message::Menu(crate::view::menus::Msg::RowPress(pane.id, i)))
-        .into()
+    let c = ewe::iced::widget::mouse_area(c)
+        .on_right_press(Message::Menu(crate::view::menus::Msg::RowPress(pane.id, i)));
+    // the tile drags its files; a folder tile takes drops
+    let c = crate::view::dnd::folder_target(pane, r, c);
+    crate::view::dnd::source(files, pane, i, r, c)
 }
 
 /// The tile's picture box: a thumbnail filling it, else the kind's glyph.

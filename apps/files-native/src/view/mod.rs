@@ -5,6 +5,7 @@
 
 pub mod devices;
 pub mod dialogs;
+pub mod dnd;
 pub mod look;
 pub mod menus;
 pub mod ops;
@@ -203,9 +204,11 @@ pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'
         layers = layers.push(ql);
     }
 
+    // every row, place, tab and pane inside is a drag source or a drop target
+    let layers = dnd::area(layers, id);
     // `--shot-width` / `--shot-height`: the root as a smaller window, top-left
     let sized: Element<'a, Message> = match files.shot_size {
-        (None, None) => layers.into(),
+        (None, None) => layers,
         (w, h) => container(
             container(layers)
                 .width(w.map_or(Length::Fill, Length::Fixed))

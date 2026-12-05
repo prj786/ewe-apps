@@ -93,6 +93,13 @@ pub fn view<'a>(
             .on_press(Message::Win(id, WinMsg::SelectTab(tab.id)));
         let chip = ewe::iced::widget::mouse_area(bounded(chip).min_width(min).max_width(max))
             .on_right_press(Message::Menu(menus::Msg::TabPress(id, tab.id)));
+        // a drop on a tab lands in its folder
+        let chip = match files.panes.get(&tab.active_pane()) {
+            Some(p) if p.mode() == crate::model::pane::Mode::Folder && p.error.is_none() => {
+                super::dnd::target(chip, p.path.clone(), p.writable)
+            }
+            _ => chip.into(),
+        };
         strip = strip.push(chip);
     }
     strip = strip.push(

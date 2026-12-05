@@ -418,3 +418,49 @@ fn georgian_reads_georgian() {
     assert!(ui.has_text("სახელი"));
     test::language("en");
 }
+
+#[test]
+fn a_file_row_dragged_onto_a_folder_row_drops_into_it() {
+    use ewe::iced::{Event, Point, mouse};
+    let pin = test::dark();
+    let (app, core) = files(View::List);
+    let mut ui = pin.app(&app, &core);
+    // the list at 1280×720: budget.csv is the 11th row, Documents the 2nd
+    // (rows are control-lg tall under the header); the press lands on a row,
+    // the move goes past the drag threshold, the release on the folder
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let mut go = |x: f32, y: f32, event: Option<Event>| {
+        // the simulator's cursor moves with point_at; the event is what widgets see
+        ui.point_at(x, y);
+        ui.simulate(
+            event
+                .into_iter()
+                .chain([Event::Mouse(mouse::Event::CursorMoved {
+                    position: Point::new(x, y),
+                })]),
+        );
+    };
+    go(300.0, 467.0, None);
+    go(300.0, 467.0, Some(press));
+    go(300.0, 455.0, None);
+    go(300.0, 300.0, None);
+    go(300.0, 179.0, None);
+    ui.simulate([release]);
+    let messages = ui.messages();
+    let drop = messages.iter().find_map(|m| match m {
+        Message::Dnd(ewe_files::view::dnd::Msg::Drop { paths, dest, copy }) => {
+            Some((paths.clone(), dest.clone(), *copy))
+        }
+        _ => None,
+    });
+    assert_eq!(
+        drop,
+        Some((
+            vec![PathBuf::from(format!("{HOME}/budget.csv"))],
+            Some(PathBuf::from(format!("{HOME}/Documents"))),
+            false
+        )),
+        "{messages:?}"
+    );
+}

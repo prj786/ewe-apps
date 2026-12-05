@@ -228,11 +228,16 @@ fn crumbs<'a>(files: &'a Files, pane: &'a Pane, tier: PaneTier) -> Element<'a, M
                 name = name.font(ewe::font::sans(ewe::iced::font::Weight::Medium));
             }
             label = label.push(name);
+            // a crumb takes drops into its folder (`dropHandlers(() => crumb().path)`)
             inner = inner.push(
-                container(crumb_button(
-                    label,
-                    last,
-                    Some(Message::Pane(id, Msg::Go(c.path.clone()))),
+                container(crate::view::dnd::target(
+                    crumb_button(
+                        label,
+                        last,
+                        Some(Message::Pane(id, Msg::Go(c.path.clone()))),
+                    ),
+                    c.path.clone(),
+                    true,
                 ))
                 .max_width(CRUMB_MAX),
             );

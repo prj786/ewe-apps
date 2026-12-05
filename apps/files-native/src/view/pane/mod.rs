@@ -150,9 +150,11 @@ pub fn view<'a>(
         grid::view(files, pane, &vp)
     };
 
-    // a right press on no row: the background's menu (rows take theirs first)
+    // a right press on no row: the background's menu (rows take theirs first);
+    // a drop on no row: into the pane's folder
     let content = ewe::iced::widget::mouse_area(content)
         .on_right_press(Message::Menu(crate::view::menus::Msg::BackgroundPress(id)));
+    let content = crate::view::dnd::pane_target(pane, content);
     let mut col = column![bar, divider().full()];
     // search results (look): what was looked for, and "Back to the folder"
     if let Some(strip) = crate::view::look::search::strip(files, pane) {

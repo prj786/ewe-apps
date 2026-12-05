@@ -3,6 +3,8 @@
 //! Trash's count), the active one lit; the plug button at the bottom. In a
 //! compact window it is a drawer over the pane.
 
+use std::path::PathBuf;
+
 use ewe::iced::widget::{button, scrollable};
 use ewe::iced::window;
 use ewe::prelude::*;
@@ -153,24 +155,34 @@ pub fn view<'a>(
                 chip.filter(|_| chips),
                 Message::Places(id, PlacesMsg::Open(i)),
             );
-            // a right press: the place's menu
-            col = col.push(
-                ewe::iced::widget::mouse_area(row)
-                    .on_right_press(Message::Menu(crate::view::menus::Msg::PlacePress(id, i))),
-            );
+            // a right press: the place's menu; a drop: into the place (the
+            // Trash: move to Trash); a place that is not set up or not
+            // connected takes none
+            let row = ewe::iced::widget::mouse_area(row)
+                .on_right_press(Message::Menu(crate::view::menus::Msg::PlacePress(id, i)));
+            let row = if !place.path.is_empty() && !muted {
+                crate::view::dnd::target(row, PathBuf::from(&place.path), true)
+            } else {
+                row.into()
+            };
+            col = col.push(row);
         }
         if devices_here {
             for d in &extra {
                 let active = d.path.as_deref().is_some_and(|p| inside(&active_path, p));
-                // the devices area draws its rows: Connect, away, the eject button
-                col = col.push(
-                    ewe::iced::widget::mouse_area(crate::view::devices::device_row(
-                        d, id, active, chips,
-                    ))
-                    .on_right_press(Message::Menu(
-                        crate::view::menus::Msg::DevicePress(id, d.id.clone()),
-                    )),
-                );
+                // the devices area draws its rows: Connect, away, the eject button;
+                // a mounted one takes drops
+                let row = ewe::iced::widget::mouse_area(crate::view::devices::device_row(
+                    d, id, active, chips,
+                ))
+                .on_right_press(Message::Menu(
+                    crate::view::menus::Msg::DevicePress(id, d.id.clone()),
+                ));
+                let row = match &d.path {
+                    Some(p) => crate::view::dnd::target(row, PathBuf::from(p), true),
+                    None => row.into(),
+                };
+                col = col.push(row);
             }
         }
     }

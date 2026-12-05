@@ -34,7 +34,7 @@ use crate::services::launch::{Launch, Open};
 use crate::services::thumbs::{MediaLoaded, MediaThumbs, Want};
 use crate::services::{events, glib, thumbs};
 use crate::view::devices as devices_view;
-use crate::view::{dialogs, look, menus, ops};
+use crate::view::{dialogs, dnd, look, menus, ops};
 
 /// The window's first size (the old `SPEC`).
 pub const WINDOW: Size = Size::new(1100.0, 700.0);
@@ -233,6 +233,8 @@ pub enum Message {
     TypeAhead(window::Id, String),
     /// A window got or lost the keyboard.
     WindowFocus(window::Id, bool),
+    /// The compositor sized a window: the tiers and the panels follow it.
+    WindowResized(window::Id, Size),
     /// The back end spoke (`fs-changed`, `devices-changed`, `op-progress`…).
     Event(Event),
     PlacesLoaded(Vec<Place>),
@@ -256,6 +258,8 @@ pub enum Message {
     Menu(menus::Msg),
     Look(look::Msg),
     Devices(devices_view::Msg),
+    /// Drag and drop (view::dnd): a drop landed.
+    Dnd(dnd::Msg),
 }
 
 /// ewe Files.
@@ -1096,6 +1100,12 @@ impl App for Files {
                 }
                 Task::none()
             }
+            Message::WindowResized(id, size) => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.size = size;
+                }
+                Task::none()
+            }
             Message::Event(e) => self.on_event(e),
             Message::PlacesLoaded(places) => {
                 self.places = places;
@@ -1168,6 +1178,7 @@ impl App for Files {
             Message::Dialog(msg) => dialogs::update(self, core, msg),
             Message::Menu(msg) => menus::update(self, core, msg),
             Message::Look(msg) => look::update(self, core, msg),
+            Message::Dnd(msg) => dnd::update(self, msg),
             Message::Devices(msg) => devices_view::update(self, core, msg),
         }
     }
@@ -1318,6 +1329,7 @@ impl App for Files {
             window::events().filter_map(|(id, e)| match e {
                 window::Event::Focused => Some(Message::WindowFocus(id, true)),
                 window::Event::Unfocused => Some(Message::WindowFocus(id, false)),
+                window::Event::Resized(size) => Some(Message::WindowResized(id, size)),
                 _ => None,
             }),
             ewe::iced::event::listen_with(type_ahead),

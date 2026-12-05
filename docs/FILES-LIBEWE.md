@@ -522,3 +522,13 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
   launch / init / Markdown / SVG / media PNGs / GStreamer commands off the UI thread, one
   full-size quick-look decode, thumbnails that stay on screen (no eviction loop) at the window's
   scale, media thumbnails per stamp, card icons per stamp (no decode loop).
+- 2026-12-06: libewe `int/files-port` review fixes (offers finished only with a settled copy/move
+  action, clip-mask cache per mask, drag-out slot freed when the compositor ignores a drag, the
+  in-app drag kept until the handover is confirmed, pipe deadlines + a read cap, icon size math,
+  window scales kept, the worker bound before the window maps, drops never taken by another
+  window). The first window no longer waits a turn of the event loop for its prefs (`START_WAIT`).
+  Measured back to back on a loaded box (release, headless cage, medians of 7): **painted
+  255 ms vs 0.7.0's 851 ms, 29 MB PSS vs 315 MB**. Workspace: 323 tests green, clippy, fmt.
+  **Next (owner)**: the decisions in "Known differences" + renderer + video; then phase 4 — push
+  libewe `int/files-port` to libewe main and pin it, the switch (`apps/files` Tauri removed,
+  `apps/files-native` → `ewe-files-app`), PKGBUILD (`poppler-glib`, GStreamer), vault, release.

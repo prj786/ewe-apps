@@ -1135,6 +1135,40 @@ mod tests {
     }
 
     #[test]
+    fn pdf_pages_are_asked_for_as_they_come_near() {
+        let mut p = PdfLook {
+            info: PdfInfo {
+                pages: 200,
+                width: 612.0,
+                height: 792.0,
+            },
+            width: 900.0,
+            px: 900,
+            pages: HashMap::new(),
+            pending: HashSet::new(),
+            offset: 0.0,
+            viewport: 600.0,
+        };
+        let top = p.near();
+        assert_eq!(top.start, 0);
+        assert!(
+            top.end >= 2 && top.end <= 3,
+            "the first page and the next: {top:?}"
+        );
+        // far down: the pages around the view (800px either side), not the top
+        let stride = p.page_height() + ewe::theme::tokens().size.space_md;
+        p.offset = 20.0 * stride;
+        let mid = p.near();
+        assert!(
+            mid.contains(&20) && mid.contains(&21) && !mid.contains(&0),
+            "{mid:?}"
+        );
+        // never past the 60 pages a look shows
+        p.offset = 500.0 * stride;
+        assert!(p.near().end <= MAX_PAGES);
+    }
+
+    #[test]
     fn pictures_fit_and_never_grow() {
         let b = Size::new(1000.0, 600.0);
         assert_eq!(fit((320.0, 200.0), b), Size::new(320.0, 200.0));

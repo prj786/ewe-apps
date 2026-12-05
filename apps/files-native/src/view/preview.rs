@@ -266,9 +266,16 @@ pub fn view<'a>(
     if overlay {
         // `.fm-preview-close`: in the card's top corner, over the stage
         let close = container(
-            icon_button("x", tr!("files-close-preview"))
-                .size(ControlSize::Sm)
-                .on_press(Message::Win(id, WinMsg::CloseOverlays)),
+            // `.fm-preview-close`: on `surface-overlay` over the stage
+            container(
+                icon_button("x", tr!("files-close-preview"))
+                    .size(ControlSize::Sm)
+                    .on_press(Message::Win(id, WinMsg::CloseOverlays)),
+            )
+            .class(ewe::theme::Container::fill_rounded(
+                t.color.surface_overlay,
+                t.shape.secondary,
+            )),
         )
         .padding(s.space_md + s.space_xs)
         .align_x(Alignment::End)
@@ -276,7 +283,7 @@ pub fn view<'a>(
         container(stack![body, close])
             .width(width)
             .height(Length::Fill)
-            .class(style::floating())
+            .class(style::floating_flat())
             .into()
     } else {
         super::raised(container(body).width(width).height(Length::Fill))

@@ -357,8 +357,9 @@ pub fn audio_art() -> Container<'static> {
 
 /// `.tv`: the text or Markdown sheet — `surface-raised`, a `border-subtle`
 /// line, `rounded`, `text-primary`. (Its `shadow-float` fell on the 94 % black
-/// of the quick look and never showed; drawn under tiny-skia it darkened the
-/// sheet itself after a partial redraw, so it is left out.)
+/// of the quick look and never showed; under tiny-skia a shadow is drawn
+/// without the damage clip and darkened the sheet when its text landed — see
+/// [`floating_flat`] — so it is left out.)
 pub fn sheet() -> Container<'static> {
     Container::custom(|t: &Theme| {
         let tk = t.tokens();
@@ -431,6 +432,24 @@ pub fn strip_button() -> Button<'static> {
                 plain(Some(c.surface_hover), c.text_primary, tk.shape.secondary)
             }
             _ => plain(None, c.text_primary, tk.shape.secondary),
+        }
+    })
+}
+
+/// `.fm-preview.overlay` while iced_tiny_skia 0.14.1 draws a quad's shadow
+/// without the damage clip (`draw_pixmap(.., None)` in `engine.rs`): a card
+/// whose content changes after it appears (the preview's picture landing) was
+/// painted over by its own shadow outside the changed parts. The floating card
+/// without `shadow-float` until the renderer clips it; otherwise [`floating`].
+pub fn floating_flat() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.surface_overlay)),
+            text_color: Some(color(c.text_primary)),
+            border: outline(c.border_subtle, tk.shape.border_1, tk.shape.rounded),
+            ..container::Style::default()
         }
     })
 }

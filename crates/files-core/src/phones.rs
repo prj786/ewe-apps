@@ -782,7 +782,7 @@ GLib.MainLoop().run()
     }
 
     /// Reads the real daemon — counts and states only, nothing is mounted.
-    ///   cargo test -p ewe-files-app live_phones -- --ignored --nocapture
+    ///   cargo test -p ewe-files-core live_phones -- --ignored --nocapture
     #[test]
     #[ignore = "needs a running kdeconnectd with a paired phone"]
     fn live_phones() {

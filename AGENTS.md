@@ -583,7 +583,7 @@ sends the panes that were inside it Home.
   taken when it is inside that mount with no `..` (`dir_ok`); names are one short line (`tidy`).
 - What a phone shows is Android's doing: shared storage, never `Android/data`. The mount drops
   when the phone sleeps or leaves the Wi-Fi; the row then reads Connect again.
-- `cargo test -p ewe-files-app live_phones -- --ignored --nocapture` reads the real daemon
+- `cargo test -p ewe-files-core live_phones -- --ignored --nocapture` reads the real daemon
   (states only, mounts nothing); `live_mount` connects and disconnects the phone in reach and
   prints counts (2026-11-26, a Pixel: one folder, 15 entries, unmounted clean).
 

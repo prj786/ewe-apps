@@ -11,7 +11,7 @@ use ewe::prelude::*;
 use ewe::tr;
 use ewe::widget::{
     Dialog, Segment, button, column, container, dialog, ellipsis, mouse_area, row, scrollable,
-    segmented, space, text, text_field,
+    segmented, space, switch, text, text_field,
 };
 use ewe_files_core::ops::{OpKind, Resolution};
 
@@ -126,7 +126,7 @@ pub fn conflict<'a>(job: &'a Job, all: bool) -> Dialog<'a, Message> {
     .spacing(s.space_md)
     .align_y(Alignment::Center);
     let every = row![
-        kit_switch(all, ops(Msg::ForAll(!all))),
+        switch(all).on_toggle(move |_| ops(Msg::ForAll(!all))),
         mouse_area(
             text(tr!("files-conflict-all"))
                 .size(s.font_s)
@@ -168,39 +168,6 @@ pub fn conflict<'a>(job: &'a Job, all: bool) -> Dialog<'a, Message> {
 /// card's focus went to its primary button.
 pub fn replace_id() -> ewe::iced::widget::Id {
     ewe::iced::widget::Id::from("ops-conflict-replace")
-}
-
-/// The kit's Switch (`.switch`): a plain thumb when off, a check when on.
-fn kit_switch<'a>(on: bool, toggle: Message) -> Element<'a, Message> {
-    let s = &ewe::theme::tokens().size;
-    let t = ewe::theme::tokens();
-    let mut thumb = container(space()).center(s.icon_xs);
-    if on {
-        thumb = container(icon("check").px(s.space_s)).center(s.icon_xs);
-    }
-    let thumb = thumb.class(style::switch_thumb(on));
-    let track = ewe::iced::widget::button(
-        container(thumb)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(if on { Alignment::End } else { Alignment::Start })
-            .align_y(Alignment::Center),
-    )
-    .width(s.control_lg)
-    .height(s.line_md)
-    .padding(Padding {
-        top: 0.0,
-        bottom: 0.0,
-        left: s.space_xxs,
-        right: s.space_xxs,
-    })
-    .class(style::switch_track(on))
-    .on_press(toggle.clone());
-    ewe::focus::focusable(track)
-        .on_activate(toggle)
-        .ring(ewe::focus::Ring::Outside)
-        .radius(t.shape.full)
-        .into()
 }
 
 // ---- Confirm --------------------------------------------------------------------

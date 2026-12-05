@@ -283,7 +283,7 @@ pub fn view<'a>(
         container(stack![body, close])
             .width(width)
             .height(Length::Fill)
-            .class(style::floating_flat())
+            .class(style::floating())
             .into()
     } else {
         super::raised(container(body).width(width).height(Length::Fill))

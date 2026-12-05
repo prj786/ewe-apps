@@ -37,6 +37,16 @@ panic = "abort"
 
 # Optimised but quick to link: screenshots and feel while developing (never for a
 # package or a start-up/memory number — measure those with `--release`).
+# The software renderer's pixel pipelines (tiny-skia) are the one hot loop a file
+# manager has — scrolling a 10 000-entry list cost 21 ms a frame at opt-level "s"
+# and 9 ms at 3 (docs/FILES-LIBEWE.md, "Measured"); the rest of the tree stays small.
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.iced_tiny_skia]
+opt-level = 3
+
 [profile.fast]
 inherits = "release"
 lto = false

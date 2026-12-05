@@ -202,12 +202,18 @@ pub fn view<'a>(
     })
     .width(Length::Fill);
 
-    let body = column![
-        scrollable(col).height(Length::Fill).width(Length::Fill),
-        foot
-    ]
-    .height(Length::Fill)
-    .width(Length::Fill);
+    // `.fm-places { overflow-y: auto }` with no visible bar: a bar drawn over
+    // the rows would sit on the chips ("Set up", the Trash's count)
+    let rows = scrollable(col)
+        .direction(ewe::iced::widget::scrollable::Direction::Vertical(
+            ewe::iced::widget::scrollable::Scrollbar::new()
+                .width(0)
+                .scroller_width(0)
+                .margin(0),
+        ))
+        .height(Length::Fill)
+        .width(Length::Fill);
+    let body = column![rows, foot].height(Length::Fill).width(Length::Fill);
     let width = if drawer {
         Layout::PLACES_WIDE.min(layout.size.width - s.space_xl)
     } else {

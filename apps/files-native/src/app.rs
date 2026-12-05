@@ -220,6 +220,61 @@ pub enum ShotStep {
     Begin,
     /// A split scene's other pane goes to Documents.
     OtherPane,
+    /// `--shot=scroll-list` / `scroll-grid`: one frame of the scrolling bench.
+    Frame,
+}
+
+/// `--shot=scroll-list` / `scroll-grid`: the pane scrolls `STEP` rows per
+/// frame for `FRAMES` frames and the run prints how long frames took and
+/// how much CPU each cost (docs/FILES-LIBEWE.md, "Measured").
+#[derive(Debug, Clone)]
+pub struct Bench {
+    pane: PaneId,
+    index: usize,
+    frames: Vec<std::time::Instant>,
+    /// utime + stime of the process in clock ticks when the bench began.
+    cpu_ticks: u64,
+}
+
+impl Bench {
+    const FRAMES: usize = 240;
+    const STEP: usize = 20;
+
+    /// The process's CPU time so far, in clock ticks (`/proc/self/stat`).
+    fn cpu_ticks() -> u64 {
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+        // fields after the last ')' (the command name may hold spaces): state is
+        // field 3, utime 14, stime 15
+        let rest = stat.rsplit_once(')').map(|(_, r)| r).unwrap_or("");
+        let f: Vec<&str> = rest.split_whitespace().collect();
+        let tick = |i: usize| f.get(i).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        tick(11) + tick(12)
+    }
+
+    fn report(&self) -> String {
+        let mut gaps: Vec<f64> = self
+            .frames
+            .windows(2)
+            .map(|w| w[1].duration_since(w[0]).as_secs_f64() * 1000.0)
+            .collect();
+        gaps.sort_by(|a, b| a.total_cmp(b));
+        let at = |q: f64| {
+            gaps.get(((gaps.len() as f64 - 1.0) * q) as usize)
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let ticks = Self::cpu_ticks().saturating_sub(self.cpu_ticks);
+        // CLK_TCK is 100 on Linux: a tick is 10 ms
+        let cpu_ms = ticks as f64 * 10.0 / self.frames.len().max(1) as f64;
+        format!(
+            "scroll frames={} interval_ms median={:.1} p95={:.1} max={:.1} cpu_ms_per_frame={:.1}",
+            self.frames.len(),
+            at(0.5),
+            at(0.95),
+            at(1.0),
+            cpu_ms
+        )
+    }
 }
 
 /// Everything that can happen.
@@ -284,6 +339,7 @@ pub struct Files {
     pending_windows: VecDeque<Launch>,
     shot: Option<String>,
     shot_started: bool,
+    bench: Option<Bench>,
     pub shot_size: (Option<f32>, Option<f32>),
     // ---- phase-2 state, one slot each --------------------------------------
     pub ops: ops::State,
@@ -317,6 +373,7 @@ impl Files {
             pending_windows: VecDeque::new(),
             shot: None,
             shot_started: false,
+            bench: None,
             shot_size: (None, None),
             ops: ops::State::default(),
             dialog: None,
@@ -1020,6 +1077,35 @@ impl Files {
             ("more", ShotStep::Begin) => Task::done(Message::Menu(menus::Msg::Open(
                 menus::MenuKind::More(win_id),
             ))),
+            ("scroll-list" | "scroll-grid", ShotStep::Begin) => {
+                let t = self.update_pane(pane, if scene == "scroll-list" { list } else { grid });
+                self.bench = Some(Bench {
+                    pane,
+                    index: 0,
+                    frames: Vec::with_capacity(Bench::FRAMES + 1),
+                    cpu_ticks: Bench::cpu_ticks(),
+                });
+                Task::batch([t, Task::done(Message::Shot(ShotStep::Frame))])
+            }
+            (_, ShotStep::Frame) => {
+                let Some(b) = self.bench.as_mut() else {
+                    return Task::none();
+                };
+                b.frames.push(std::time::Instant::now());
+                if b.frames.len() > Bench::FRAMES {
+                    let line = b.report();
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs_f64() * 1000.0)
+                        .unwrap_or(0.0);
+                    eprintln!("trace {now:.1} {line}");
+                    self.bench = None;
+                    return Task::none();
+                }
+                b.index += Bench::STEP;
+                let id = self.panes[&b.pane].list_id();
+                ewe::widget::virtual_list::scroll_to(id, b.index)
+            }
             (scene, ShotStep::Begin) if dialogs::SCENES.contains(&scene) => {
                 dialogs::shot(self, core, scene, win_id, pane)
             }
@@ -1342,6 +1428,10 @@ impl App for Files {
         if self.paint_pending {
             // one frame after a listing: the mark that says "painted"
             subs.push(window::frames().map(|_| Message::Painted));
+        }
+        if self.bench.is_some() {
+            // the scrolling bench: one step per frame
+            subs.push(window::frames().map(|_| Message::Shot(ShotStep::Frame)));
         }
         Subscription::batch(subs)
     }

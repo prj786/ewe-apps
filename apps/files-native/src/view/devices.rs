@@ -235,6 +235,8 @@ pub struct State {
     pub apps: apps::Apps,
     /// The `--install=` windows.
     pub windows: HashMap<window::Id, install::View>,
+    /// `--shot=connect-as:`: what to answer the server's ask with.
+    pub shot_answer: Option<(String, String)>,
     /// Cards of Install windows asked for and not open yet.
     pub pending_windows: std::collections::VecDeque<PathBuf>,
 }
@@ -415,10 +417,23 @@ pub fn on_event(files: &mut Files, event: &Event) -> Task<Message> {
     match event.name.as_str() {
         "device-result" => mounts::on_result(files, p),
         "mount-ask" => match Credentials::from_payload(p) {
+            // `--shot=connect-as:…`: the scene answers for the person
+            Some(mut c) if files.devices_state.shot_answer.is_some() => {
+                let (user, password) = files.devices_state.shot_answer.take().unwrap_or_default();
+                c.user = user;
+                c.password = password;
+                files.dialog = Some(Dialog::Devices(DevicesDialog::Credentials(c)));
+                mounts::reply_credentials(files, false)
+            }
             Some(c) => {
                 install::leave(files);
+                let focus = c.needs_user && !c.anonymous_ok;
                 files.dialog = Some(Dialog::Devices(DevicesDialog::Credentials(c)));
-                Task::none()
+                if focus {
+                    ewe::focus::to(mounts::user_field_id())
+                } else {
+                    Task::none()
+                }
             }
             None => Task::none(),
         },
@@ -615,6 +630,18 @@ pub fn shot(files: &mut Files, scene: &str, pane: PaneId) -> Option<Task<Message
             } else {
                 Msg::Mount(d.id.clone())
             })))
+        }
+        // `connect-as:<user>:<password>:<uri>`: the server's ask is answered with
+        // these (the reply goes back to GIO: `mount_reply` on the GLib thread)
+        _ if scene.starts_with("connect-as:") => {
+            let mut parts = scene["connect-as:".len()..].splitn(3, ':');
+            let (user, password, uri) = (parts.next()?, parts.next()?, parts.next()?);
+            files.devices_state.shot_answer = Some((user.to_string(), password.to_string()));
+            files.devices_state.connect = Some(mounts::ConnectForm {
+                scheme: Scheme::Ftp,
+                uri: uri.to_string(),
+            });
+            Some(mounts::connect_submit(files))
         }
         _ => {
             let uri = scene.strip_prefix("connect:")?.to_string();

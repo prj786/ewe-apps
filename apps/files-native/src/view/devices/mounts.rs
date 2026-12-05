@@ -390,6 +390,12 @@ pub fn connect_dialog(files: &Files) -> ewe::widget::Dialog<'_, Message> {
         .on_close(Message::Devices(Msg::ConnectCancel))
 }
 
+/// The Sign in dialog's first field (the keyboard starts there, as `autofocus`
+/// had it).
+pub fn user_field_id() -> ewe::iced::widget::Id {
+    ewe::iced::widget::Id::new("devices-sign-in-user")
+}
+
 /// "Sign in" (`CredentialsDialog`).
 pub fn credentials_dialog(c: &Credentials) -> ewe::widget::Dialog<'_, Message> {
     let field = |f: fn(String) -> Field| move |v: String| Message::Devices(Msg::Credential(f(v)));
@@ -404,6 +410,7 @@ pub fn credentials_dialog(c: &Credentials) -> ewe::widget::Dialog<'_, Message> {
             d = d.push(
                 text_field(tr!("files-user-name"), c.user.clone())
                     .label(tr!("files-user-name"))
+                    .id(user_field_id())
                     .on_input(field(Field::User))
                     .on_submit(Message::Devices(Msg::CredentialsReply(false))),
             );
@@ -450,14 +457,8 @@ fn switch_line<'a>(
     words: String,
     f: impl Fn(bool) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let s = &ewe::theme::tokens().size;
-    row![
-        switch(on).label(words.clone()).on_toggle(f),
-        text(words).size(s.font_md)
-    ]
-    .spacing(s.space_s)
-    .align_y(Alignment::Center)
-    .into()
+    // the switch draws its words beside itself
+    switch(on).label(words).on_toggle(f).into()
 }
 
 /// "A question from the server" (`QuestionDialog`): the choices are the buttons,

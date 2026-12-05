@@ -2,6 +2,7 @@
 //! back end's callbacks feed, folder watches, thumbnails, launch arguments.
 
 pub mod clipboard;
+pub mod devices;
 pub mod events;
 pub mod glib;
 pub mod launch;

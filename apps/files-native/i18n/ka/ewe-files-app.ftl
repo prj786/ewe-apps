@@ -239,7 +239,6 @@ files-copy-path = მისამართის კოპირება
 files-copy-paths = მისამართების კოპირება
 files-open-terminal = ტერმინალში გახსნა
 files-move-to-trash = ნაგავში გადატანა
-files-delete-forever = სამუდამოდ წაშლა
 files-properties = თვისებები
 files-restore = აღდგენა
 files-install-now = ახლავე დაყენება
@@ -250,7 +249,6 @@ files-hide-app = აპის დამალვა
 files-hide-apps = { $count } აპის დამალვა
 files-cancel-install = დაყენების გაუქმება
 files-cancel-installs = { $count } დაყენების გაუქმება
-files-empty-trash = ნაგვის დაცლა
 files-select-all = ყველას მონიშვნა
 files-get-apps = აპების მოძიება…
 files-refresh = განახლება
@@ -270,7 +268,6 @@ files-send-to-phone = ტელეფონზე გაგზავნა
 
 ## What the menus say back
 # TODO: native review
-files-path-copied = მისამართი დაკოპირდა
 files-wallpaper-set = ფონი დაყენდა
 files-sync-opening = ewe Sync იხსნება…
 files-sync-could-not-open = ewe Sync ვერ გაიხსნა
@@ -334,7 +331,6 @@ files-no-app-yet = ამას ჯერ არცერთი აპი არ
 files-komble-can-find = Komble იპოვის.
 files-always-use = { $kind } ფაილებისთვის ყოველთვის ეს აპი
 files-find-in-komble = აპის ძიება Komble-ში…
-files-cancel = გაუქმება
 
 ## Dialogs: Compress, archives, Extract to, Run
 # TODO: native review
@@ -364,3 +360,98 @@ files-show-text = ტექსტის ჩვენება
 files-run-terminal = ტერმინალში გაშვება
 files-install-komble = Komble-ით დაყენება
 files-run-button = გაშვება
+## Devices: drives, phones, servers (phase 2c)
+# TODO: native review
+files-connecting = { $name }: უკავშირდება…
+files-ejecting = { $name }: გამოღება…
+files-disconnecting = { $name }: გათიშვა…
+files-connecting-to = უკავშირდება { $uri }…
+files-connected = დაკავშირებულია
+files-disconnected = გათიშულია
+files-safe-to-remove = შეგიძლიათ ამოიღოთ
+files-could-not = ეს ვერ მოხერხდა
+files-not-in-reach = { $name } ახლოს არ არის. განბლოკეთ და შეამოწმეთ, იმავე Wi-Fi-ზეა თუ არა.
+files-connect-in-sync = ჯერ დააკავშირეთ { $name } ewe Sync-ში
+files-eject-button = გამოღება
+files-unmount = გათიშვა
+files-connect-desc = აკრიფეთ მისამართი. თუ სერვერს პაროლი სჭირდება, გკითხავთ.
+files-scheme-smb = Windows-ის საზიარო
+files-scheme-sftp = SSH
+files-scheme-ftp = FTP
+files-scheme-davs = WebDAV
+files-address = მისამართი
+files-for-example = მაგალითად { $hint }
+files-sign-in = შესვლა
+files-guest = დაკავშირება სახელის გარეშე (სტუმარი)
+files-user-name = მომხმარებლის სახელი
+files-domain = დომენი
+files-password = პაროლი
+files-remember-password = პაროლის დამახსოვრება
+files-server-question = კითხვა სერვერისგან
+
+## Applications and eep (phase 2c)
+# TODO: native review
+files-app-one = აპი
+files-n-installing = ყენდება { $count }
+files-n-not-installed = არ დაყენებულა { $count }
+files-updating = ახლდება…
+files-waiting = ელოდება…
+files-finishing = სრულდება…
+files-not-installed = არ დაყენებულა
+files-installing = ყენდება…
+files-installing-percent = ყენდება { $percent }%
+files-from-pacman = Arch-ის პაკეტი
+files-from-appimage = AppImage
+files-from-steam = Steam
+files-from-flatpak = Flatpak
+files-from-local = თქვენი საკუთარი გამშვები
+files-from-system = ამ კომპიუტერზე
+files-update-ewe = { $name }-ის გასახსნელად განაახლეთ ewe: მას მოაქვს eep, აპების მმართველი
+files-waiting-other = { $name } ელოდება სხვა დაყენების დასრულებას
+files-still-installing = { $name } ჯერ კიდევ ყენდება
+files-still-installing-at = { $name } ჯერ კიდევ ყენდება ({ $percent }%)
+files-opening = { $name } იხსნება…
+files-installing-name = { $name } ყენდება…
+files-installed-name = { $name } დაყენებულია
+files-making = { $name } აპად იქცევა…
+files-already-making = { $name } უკვე აპად იქცევა
+files-in-applications = { $name } აპლიკაციებშია
+files-more-programs = { $name }-ს ერთზე მეტი პროგრამა აქვს
+files-choose = არჩევა…
+files-not-an-app = { $name } აპად ვერ იქცა
+files-removing-one = { $name } იშლება…
+files-removing-many = იშლება { $count } აპი…
+files-not-removed = { $name } არ წაიშალა: { $why }
+files-app-not-removed = აპი არ წაიშალა
+files-cancelled-installing = { $name }-ის დაყენება გაუქმდა
+files-cancelled-installing-many = გაუქმდა { $count } აპის დაყენება
+files-hid = დაიმალა { $name }
+files-removed-verb = წაიშალა { $name }
+files-removed-verb-many = წაიშალა { $count } აპი
+files-which-starts = რომელი უშვებს { $name }-ს?
+files-more-than-one-program = „{ $archive }“-ს ერთზე მეტი პროგრამა აქვს.
+files-make-the-app = აპის შექმნა
+
+## The Install view (phase 2c)
+# TODO: native review
+files-install-name = { $name }-ის დაყენება
+files-the-app = აპი
+files-not-an-app-title = აპი არ არის
+files-file-not-app = ეს ფაილი აპი არ არის
+files-install-needs-eep = დასაყენებლად განაახლეთ ewe: მას მოაქვს eep, აპების მმართველი
+files-not-on-this-computer = ის ამ კომპიუტერზე არ არის (ბარათი სხვა კომპიუტერიდანაა)
+files-version = ვერსია { $version }
+files-to-download = ჩამოსატვირთია { $size }
+files-getting-ready = მზადდება…
+files-finishing-password = სრულდება… (ითხოვს ადმინისტრატორის პაროლს)
+files-installing-at = ყენდება… { $percent }%
+files-bytes-of = { $done } / { $total }
+files-installed = დაყენებულია
+files-already-installed = უკვე დაყენებულია
+files-could-not-install = ვერ დაყენდა
+files-install-note = ის აპლიკაციებში მოხვდება, ამ კომპიუტერის ყველა მომხმარებლისთვის: დაყენება ადმინისტრატორის პაროლს ითხოვს.
+files-close = დახურვა
+files-add-to-applications = აპლიკაციებში დამატება
+files-install = დაყენება
+files-not-now = ახლა არა
+files-hide = დამალვა

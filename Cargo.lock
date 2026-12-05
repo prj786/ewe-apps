@@ -1767,11 +1767,14 @@ dependencies = [
  "ewe-files-core",
  "gio",
  "glib",
+ "image",
  "libewe",
+ "resvg",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "zbus 5.19.0",
 ]
 
 [[package]]

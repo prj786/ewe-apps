@@ -138,6 +138,10 @@ pub fn view<'a>(
                     .trash_count
                     .filter(|n| *n > 0)
                     .map(|n| (n.to_string(), false)),
+                // apps are installing: "43%", "…", or how many (`.installing`)
+                _ if place.id == "applications" => {
+                    crate::view::devices::place_chip(files).map(|c| (c, true))
+                }
                 _ => None,
             };
             let row = place_row(
@@ -157,17 +161,12 @@ pub fn view<'a>(
         if devices_here {
             for d in &extra {
                 let active = d.path.as_deref().is_some_and(|p| inside(&active_path, p));
-                let chip = (!d.mounted && !d.away).then(|| (tr!("files-connect"), false));
-                let row = place_row(
-                    d.icon,
-                    &d.label,
-                    active,
-                    !d.mounted,
-                    chip.filter(|_| chips),
-                    Message::Places(id, PlacesMsg::Device(d.id.clone())),
-                );
+                // the devices area draws its rows: Connect, away, the eject button
                 col = col.push(
-                    ewe::iced::widget::mouse_area(row).on_right_press(Message::Menu(
+                    ewe::iced::widget::mouse_area(crate::view::devices::device_row(
+                        d, id, active, chips,
+                    ))
+                    .on_right_press(Message::Menu(
                         crate::view::menus::Msg::DevicePress(id, d.id.clone()),
                     )),
                 );

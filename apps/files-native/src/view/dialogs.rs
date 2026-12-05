@@ -27,7 +27,7 @@ use std::sync::atomic::Ordering;
 use ewe::app::Core;
 use ewe::iced::{Task, window};
 use ewe::tr;
-use ewe::widget::{Dialog as DialogCard, alert_dialog, toast};
+use ewe::widget::{Dialog as DialogCard, toast};
 
 pub use forms::{Archive, Compress, ExtractTo, Format, Run};
 pub use open_with::OpenWith;
@@ -404,13 +404,16 @@ pub fn shot(
 /// The open dialog's card, for `modal(base, dialogs::view(files))`.
 pub fn view(files: &Files) -> Option<DialogCard<'_, Message>> {
     let d = files.dialog.as_ref()?;
+    // the Install view draws itself (`devices::overlay`), it is no libewe dialog
+    if let Dialog::Devices(dd) = d
+        && crate::view::devices::draws_own(dd)
+    {
+        return None;
+    }
     Some(match d {
         Dialog::Ops(d) => crate::view::ops::dialog(files, d),
         Dialog::Devices(d) => crate::view::devices::dialog(files, d),
-        Dialog::Connect => alert_dialog(ewe::tr!("files-connect-title"))
-            .description(ewe::tr!("files-soon"))
-            .secondary_action(ewe::tr!("libewe-close"), Message::Dialog(Msg::Close))
-            .on_close(Message::Dialog(Msg::Close)),
+        Dialog::Connect => crate::view::devices::connect_dialog(files),
         Dialog::Properties(p) => props::view(files, p),
         Dialog::OpenWith(ow) => open_with::view(files, ow),
         Dialog::Compress(c) => forms::compress_view(files, c),

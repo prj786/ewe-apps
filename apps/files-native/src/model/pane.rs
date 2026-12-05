@@ -456,6 +456,14 @@ impl Pane {
         if row.dir {
             return self.go(row.path, true, prefs, home);
         }
+        // an eep card (or an app's folder) is an app, an AppImage asks eep or runs:
+        // the devices area opens those
+        if row.app.is_some() || row.name.to_ascii_lowercase().ends_with(".appimage") {
+            return Task::done(Message::Devices(crate::view::devices::Msg::OpenApp {
+                pane: self.id,
+                path: row.path,
+            }));
+        }
         let path = row.path;
         Task::done(Message::OpenFile(path))
     }

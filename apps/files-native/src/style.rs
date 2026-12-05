@@ -231,6 +231,70 @@ pub fn thumb_frame(radius: f32) -> Container<'static> {
     })
 }
 
+/// `.approw` (the kit's app rows: Open with, Make an app's programs):
+/// `text-primary`, `surface-hover` on hover, the chosen one `accent-subtle`;
+/// `secondary` radius.
+pub fn app_row(selected: bool) -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let c = &t.tokens().color;
+        let r = t.tokens().shape.secondary;
+        if selected {
+            return plain(Some(c.accent_subtle), c.text_primary, r);
+        }
+        match status {
+            button::Status::Hovered | button::Status::Pressed => {
+                plain(Some(c.surface_hover), c.text_primary, r)
+            }
+            _ => plain(None, c.text_primary, r),
+        }
+    })
+}
+
+/// `.fm-place-eject`: a small round button in a device row — `text-muted`
+/// (`accent-text` in the active row, as every icon there), `surface-pressed` +
+/// `text-primary` on hover.
+pub fn eject(active: bool) -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let c = &t.tokens().color;
+        let r = t.tokens().shape.full;
+        match status {
+            button::Status::Hovered | button::Status::Pressed => {
+                plain(Some(c.surface_pressed), c.text_primary, r)
+            }
+            _ => plain(None, if active { c.accent_text } else { c.text_muted }, r),
+        }
+    })
+}
+
+/// `.install-dialog`: the Install view over a window — the dialog's own surface
+/// (`surface-overlay`, a `border-subtle` outline, `rounded`, `shadow-float`).
+pub fn install_card() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.surface_overlay)),
+            text_color: Some(color(c.text_primary)),
+            border: outline(c.border_subtle, tk.shape.border_1, tk.shape.rounded),
+            shadow: shadow(tk.shadow.float),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.install-error`: eep's words on `danger-subtle`, `primary` radius.
+pub fn install_error() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.danger_subtle)),
+            text_color: Some(color(tk.color.danger)),
+            border: rounded(tk.shape.primary),
+            ..container::Style::default()
+        }
+    })
+}
+
 /// The text class of a kind's icon (`.fm-icon.kind-*`): folders and apps in
 /// `accent-text`, pictures and video `info`, audio `success`, archives and disk
 /// images `warning`, PDFs `danger`, the rest `text-secondary`.

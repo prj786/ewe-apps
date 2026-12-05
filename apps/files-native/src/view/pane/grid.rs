@@ -83,8 +83,10 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
     } else {
         name_tone
     };
-    // the inline rename field takes the name's two lines (`.fm-tile .fm-rename`)
+    // the inline rename field takes the name's two lines (`.fm-tile .fm-rename`);
+    // an app that is not ready gives its name's second line to how it stands
     let name: Element<'a, Message> = crate::view::ops::rename_field(files, pane.id, r, true)
+        .or_else(|| crate::view::devices::tile_label(files, r, name_tone))
         .unwrap_or_else(|| {
             ellipsis(r.display.clone())
                 .size(s.font_s)
@@ -145,6 +147,10 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
 fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let (w, h) = ((zoom * ICON_BOX_W).round(), (zoom * ICON_BOX_H).round());
+    // an app: its card's own icon, dimmed behind a ring while it comes in
+    if let Some(app) = crate::view::devices::tile_icon(files, r, w, h, (zoom * GLYPH).round()) {
+        return app;
+    }
     let cut = files.ops.is_cut(&r.path);
     if let Some(state) = super::thumb_state(files, r, w.ceil() as u32) {
         let thumb = container(

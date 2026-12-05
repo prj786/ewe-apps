@@ -149,7 +149,7 @@ pub fn view<'a>(
         divider().full(),
         container(content).width(Length::Fill).height(Length::Fill),
         divider().full(),
-        status::view(pane, active && split)
+        status::view(files, pane, active && split)
     ]
     .width(Length::Fill)
     .height(Length::Fill)

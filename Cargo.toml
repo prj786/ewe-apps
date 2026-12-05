@@ -34,3 +34,12 @@ lto = true
 opt-level = "s"
 strip = true
 panic = "abort"
+
+# Optimised but quick to link: screenshots and feel while developing (never for a
+# package or a start-up/memory number — measure those with `--release`).
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+panic = "unwind"

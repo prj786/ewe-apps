@@ -13,20 +13,67 @@ use ewe::app::Core;
 use ewe::iced::Task;
 use ewe::widget::{Dialog as DialogCard, alert_dialog};
 
-use crate::app::{Files, Message};
+use std::path::PathBuf;
 
-/// Which dialog is open (phase 2 adds one variant per dialog).
+use crate::app::{Files, Message};
+use crate::model::PaneId;
+
+/// Which dialog is open.
+///
+/// **Contract** (phase 2): the variants are what other areas open; 2b fills each
+/// one's state (add fields to a variant freely — openers use the constructors
+/// below, not the fields). The operations' and the devices' own dialogs live in
+/// their modules and come through `Ops` / `Devices`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Dialog {
-    /// Connect to a server… (the plug button).
+    /// Connect to a server… (the plug button) — drawn by the devices area (2c).
     Connect,
+    /// Properties (About, Permissions, Open with) of one or more paths.
+    Properties { paths: Vec<PathBuf> },
+    /// Open with… for paths (also `--open-with=<path>`).
+    OpenWith { paths: Vec<PathBuf> },
+    /// Compress… the paths into an archive in the pane's folder.
+    Compress { paths: Vec<PathBuf>, pane: PaneId },
+    /// An archive opened: its listing, Extract here / to….
+    Archive { path: PathBuf, pane: PaneId },
+    /// A program or AppImage was opened: Run / Run in a terminal / Install with Komble.
+    Run { path: PathBuf },
+    /// Go to a typed path (the compact window's path dialog).
+    Path { pane: PaneId },
+    /// The operations area's dialogs (conflict, confirm, rename many).
+    Ops(crate::view::ops::OpsDialog),
+    /// The devices area's dialogs (credentials, question, install, program).
+    Devices(crate::view::devices::DevicesDialog),
+}
+
+impl Dialog {
+    pub fn properties(paths: Vec<PathBuf>) -> Dialog {
+        Dialog::Properties { paths }
+    }
+    pub fn open_with(paths: Vec<PathBuf>) -> Dialog {
+        Dialog::OpenWith { paths }
+    }
+    pub fn compress(paths: Vec<PathBuf>, pane: PaneId) -> Dialog {
+        Dialog::Compress { paths, pane }
+    }
+    pub fn archive(path: PathBuf, pane: PaneId) -> Dialog {
+        Dialog::Archive { path, pane }
+    }
+    pub fn run(path: PathBuf) -> Dialog {
+        Dialog::Run { path }
+    }
 }
 
 /// What the dialogs do.
+///
+/// **Contract**: `Open`, `Close`, `PropertiesOf` (Alt+Enter: the pane's selection,
+/// else its folder) are sent by other areas; 2b adds its own below the line.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Msg {
     Open(Dialog),
     Close,
+    PropertiesOf(PaneId),
+    // ---- the area's own messages below ----
 }
 
 pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
@@ -39,6 +86,12 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
             files.dialog = None;
             Task::none()
         }
+        Msg::PropertiesOf(_) => {
+            files
+                .toasts
+                .push(ewe::widget::toast(ewe::tr!("files-soon")));
+            Task::none()
+        }
     }
 }
 
@@ -46,7 +99,15 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
 pub fn view(files: &Files) -> Option<DialogCard<'_, Message>> {
     let d = files.dialog.as_ref()?;
     Some(match d {
-        Dialog::Connect => alert_dialog(ewe::tr!("files-connect-title"))
+        Dialog::Ops(d) => crate::view::ops::dialog(files, d),
+        Dialog::Devices(d) => crate::view::devices::dialog(files, d),
+        Dialog::Connect
+        | Dialog::Properties { .. }
+        | Dialog::OpenWith { .. }
+        | Dialog::Compress { .. }
+        | Dialog::Archive { .. }
+        | Dialog::Run { .. }
+        | Dialog::Path { .. } => alert_dialog(ewe::tr!("files-connect-title"))
             .description(ewe::tr!("files-soon"))
             .secondary_action(ewe::tr!("libewe-close"), Message::Dialog(Msg::Close))
             .on_close(Message::Dialog(Msg::Close)),

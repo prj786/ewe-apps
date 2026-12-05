@@ -17,11 +17,43 @@ use crate::services::glib;
 
 /// What the devices area does.
 #[derive(Debug, Clone, PartialEq)]
+///
+/// **Contract** (phase 2): the variants above the line are the entry points the
+/// places panel, the menus (2b) and the pane send; 2c adds its own below the line.
 pub enum Msg {
     /// A device row that is not mounted: mount it (phase 2).
     Mount(String),
     /// A place that is offline with a mount (Nextcloud, Google Drive): connect it.
     ConnectPlace(String),
+    /// A device's menu: Unmount / Eject (Disconnect for a phone).
+    Unmount(String),
+    Eject(String),
+    /// Connect to a server… (the plug button, a menu).
+    Connect(ewe::iced::window::Id),
+    /// An eep card or app folder was opened from a pane (Enter, a double click, Open).
+    OpenApp {
+        pane: crate::model::PaneId,
+        path: std::path::PathBuf,
+    },
+    /// The Install view for a card (a card outside Applications, `--install=`).
+    InstallApp(std::path::PathBuf),
+    /// Remove app / Hide app / Cancel install (eep remove, or the card to the Trash).
+    RemoveApps(Vec<std::path::PathBuf>),
+    /// Make an app from an archive (eep add <archive>).
+    MakeApp(std::path::PathBuf),
+    /// Get apps… (Komble).
+    GetApps,
+    // ---- the area's own messages below ----
+}
+
+/// The devices area's dialogs (credentials, question, install, program), shown
+/// through `dialogs::Dialog::Devices`. Phase 2c adds the variants and [`dialog`]'s arms.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DevicesDialog {}
+
+/// The card of a devices dialog (called by `dialogs::view`).
+pub fn dialog<'a>(_files: &'a Files, d: &'a DevicesDialog) -> ewe::widget::Dialog<'a, Message> {
+    match *d {}
 }
 
 /// The devices area's state (mount asks, phones, eep activity).
@@ -30,7 +62,16 @@ pub struct State {}
 
 pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
     match msg {
-        Msg::Mount(_) | Msg::ConnectPlace(_) => {
+        Msg::Mount(_)
+        | Msg::ConnectPlace(_)
+        | Msg::Unmount(_)
+        | Msg::Eject(_)
+        | Msg::Connect(_)
+        | Msg::OpenApp { .. }
+        | Msg::InstallApp(_)
+        | Msg::RemoveApps(_)
+        | Msg::MakeApp(_)
+        | Msg::GetApps => {
             files
                 .toasts
                 .push(ewe::widget::toast(ewe::tr!("files-soon")));

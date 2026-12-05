@@ -18,9 +18,15 @@ use crate::services::events::Event;
 
 /// What the look area does.
 #[derive(Debug, Clone, PartialEq)]
+///
+/// **Contract**: `ToggleSearch` (header button, Ctrl+Shift+F) and `QuickLook`
+/// (Space, a menu) are sent by other areas; 2d adds its own below the line.
 pub enum Msg {
     /// The header's search button.
     ToggleSearch(window::Id),
+    /// Quick look at the pane's selected file.
+    QuickLook(crate::model::PaneId),
+    // ---- the area's own messages below ----
 }
 
 /// The look area's state.
@@ -33,6 +39,12 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
     match msg {
         Msg::ToggleSearch(_) => {
             files.look.search_open = !files.look.search_open;
+            files
+                .toasts
+                .push(ewe::widget::toast(ewe::tr!("files-soon")));
+            Task::none()
+        }
+        Msg::QuickLook(_) => {
             files
                 .toasts
                 .push(ewe::widget::toast(ewe::tr!("files-soon")));

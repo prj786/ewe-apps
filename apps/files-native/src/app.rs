@@ -188,6 +188,27 @@ pub enum Action {
     Escape,
     /// Arrows and Home/End from outside the list (the list handles its own).
     Move(ewe::selection::Step, bool),
+    // ---- phase-2 contract: the keys of the other areas (routed in `act`) ----
+    /// F2 (ops): rename the selection (inline for one, Rename many for several).
+    Rename,
+    /// Del (ops): move the selection to the Trash.
+    Trash,
+    /// Shift+Del (ops): delete the selection forever (asks first).
+    DeleteForever,
+    /// Ctrl+X / Ctrl+C / Ctrl+V (ops): the files clipboard.
+    Cut,
+    Copy,
+    Paste,
+    /// Ctrl+Z (ops): undo the last operation.
+    Undo,
+    /// Ctrl+Shift+N (ops): a new folder, named inline.
+    NewFolder,
+    /// Alt+Enter (dialogs): Properties of the selection, or of the folder.
+    Properties,
+    /// Space (look): quick look at the selected file.
+    QuickLook,
+    /// Ctrl+Shift+F (look): search from this folder.
+    Search,
 }
 
 /// The `--shot=` scene's steps (`runShot` in the old App.tsx).
@@ -624,6 +645,41 @@ impl Files {
             Action::NewWindow => Message::Win(win_id, WinMsg::NewWindow),
             Action::NextTab => Message::Win(win_id, WinMsg::NextTab),
             Action::PrevTab => Message::Win(win_id, WinMsg::PrevTab),
+            // the phase-2 areas' keys: each goes to its area's entry point
+            Action::Rename
+            | Action::Trash
+            | Action::DeleteForever
+            | Action::Cut
+            | Action::Copy
+            | Action::Paste
+            | Action::NewFolder => {
+                let Some(pane) = pane else {
+                    return Task::none();
+                };
+                Message::Ops(match action {
+                    Action::Rename => crate::view::ops::Msg::Rename(pane),
+                    Action::Trash => crate::view::ops::Msg::Trash(pane),
+                    Action::DeleteForever => crate::view::ops::Msg::DeleteForever(pane),
+                    Action::Cut => crate::view::ops::Msg::Cut(pane),
+                    Action::Copy => crate::view::ops::Msg::Copy(pane),
+                    Action::Paste => crate::view::ops::Msg::Paste(pane),
+                    _ => crate::view::ops::Msg::NewFolder(pane),
+                })
+            }
+            Action::Undo => Message::Ops(crate::view::ops::Msg::Undo(win_id)),
+            Action::Properties => {
+                let Some(pane) = pane else {
+                    return Task::none();
+                };
+                Message::Dialog(crate::view::dialogs::Msg::PropertiesOf(pane))
+            }
+            Action::QuickLook => {
+                let Some(pane) = pane else {
+                    return Task::none();
+                };
+                Message::Look(crate::view::look::Msg::QuickLook(pane))
+            }
+            Action::Search => Message::Look(crate::view::look::Msg::ToggleSearch(win_id)),
             Action::Escape => {
                 let w = self.windows.get_mut(&win_id).expect("focused");
                 if w.places_drawer || w.preview_overlay {
@@ -1142,6 +1198,18 @@ impl App for Files {
             k("End", Action::Move(Step::Last, false)),
             k("Shift+Home", Action::Move(Step::First, true)),
             k("Shift+End", Action::Move(Step::Last, true)),
+            // phase-2 contract (Nemo's keys, as the old onKey had them)
+            k("F2", Action::Rename),
+            k("Delete", Action::Trash),
+            k("Shift+Delete", Action::DeleteForever),
+            k("Ctrl+X", Action::Cut),
+            k("Ctrl+C", Action::Copy),
+            k("Ctrl+V", Action::Paste),
+            k("Ctrl+Z", Action::Undo),
+            k("Ctrl+Shift+N", Action::NewFolder),
+            k("Alt+Enter", Action::Properties),
+            k("Space", Action::QuickLook),
+            k("Ctrl+Shift+F", Action::Search),
         ])
     }
 

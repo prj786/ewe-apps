@@ -22,7 +22,7 @@ use ewe::iced::{Size, Subscription, Task, keyboard, window};
 use ewe::prelude::*;
 use ewe::shortcuts::{Shortcut, Shortcuts};
 use ewe::tr;
-use ewe::widget::{ImageLoaded, Images, ToastEvent, Toasts, toast};
+use ewe::widget::{ToastEvent, Toasts, toast};
 use ewe_files_core::devices::Device;
 use ewe_files_core::places::Place;
 
@@ -31,7 +31,7 @@ use crate::model::pane::{self, Pane, PaneId, TRASH};
 use crate::model::{Prefs, Row};
 use crate::services::events::Event;
 use crate::services::launch::{Launch, Open};
-use crate::services::thumbs::{MediaLoaded, MediaThumbs, Want};
+use crate::services::thumbs::{Loaded, Thumbs, Want};
 use crate::services::{events, glib, thumbs};
 use crate::view::devices as devices_view;
 use crate::view::{dialogs, dnd, look, menus, ops};
@@ -72,6 +72,8 @@ pub struct Win {
     /// Compact windows: the preview floats over the pane this session.
     pub preview_overlay: bool,
     pub size: Size,
+    /// The window's scale factor (1 until the compositor says).
+    pub scale: f32,
 }
 
 impl Win {
@@ -290,6 +292,9 @@ pub enum Message {
     WindowFocus(window::Id, bool),
     /// The compositor sized a window: the tiers and the panels follow it.
     WindowResized(window::Id, Size),
+    /// A window's scale factor (device pixels per logical pixel): thumbnails
+    /// are decoded for it.
+    WindowRescaled(window::Id, f32),
     /// The back end spoke (`fs-changed`, `devices-changed`, `op-progress`…).
     Event(Event),
     PlacesLoaded(Vec<Place>),
@@ -299,8 +304,8 @@ pub enum Message {
     Painted,
     /// Rows in view need these thumbnails.
     ThumbsWanted(Vec<Want>),
-    Image(ImageLoaded),
-    Media(MediaLoaded),
+    /// A thumbnail was decoded (or could not be).
+    Thumb(Loaded),
     /// Open this file with its default app.
     OpenFile(PathBuf),
     /// A second launch's arguments, read off the UI thread (`is_dir` on each
@@ -334,8 +339,8 @@ pub struct Files {
     pub main: Option<window::Id>,
     pub places: Vec<Place>,
     pub devices: Vec<Device>,
-    pub images: Images,
-    pub media: MediaThumbs,
+    /// Thumbnails: pictures and media, bounded, what is on screen kept.
+    pub thumbs: Thumbs,
     pub toasts: Toasts<Message>,
     paint_pending: bool,
     /// Launches for windows asked for but not open yet (`window_opened` takes them).
@@ -369,8 +374,7 @@ impl Files {
             main: None,
             places: Vec::new(),
             devices: Vec::new(),
-            images: Images::new(),
-            media: MediaThumbs::default(),
+            thumbs: Thumbs::default(),
             toasts: Toasts::new(),
             paint_pending: false,
             pending_windows: VecDeque::new(),
@@ -408,6 +412,7 @@ impl Files {
                 places_drawer: false,
                 preview_overlay: false,
                 size,
+                scale: 1.0,
             },
         );
         self.focused.get_or_insert(id);
@@ -454,6 +459,12 @@ impl Files {
             .map(|p| (PathBuf::from(&p.path), p.label.clone()))
             .chain(self.roots().into_iter().map(|r| (r.path, r.label)))
             .collect()
+    }
+
+    /// The scale thumbnails are decoded for: the sharpest window's (a picture
+    /// decoded for scale 2 also serves a scale-1 window).
+    pub fn thumb_scale(&self) -> f32 {
+        self.windows.values().map(|w| w.scale).fold(1.0, f32::max)
     }
 
     /// Mounted devices as crumb roots ("Pixel › DCIM").
@@ -579,9 +590,12 @@ impl Files {
                 places_drawer: false,
                 preview_overlay: false,
                 size,
+                scale: 1.0,
             },
         );
-        let mut tasks = Vec::new();
+        // thumbnails at the screen's sharpness (a Rescaled event follows changes)
+        let mut tasks =
+            vec![window::scale_factor(win_id).map(move |f| Message::WindowRescaled(win_id, f))];
         for (i, open) in launch.opens.iter().enumerate() {
             tasks.push(self.open_tab(win_id, open, i == 0));
         }
@@ -1214,6 +1228,12 @@ impl App for Files {
                 }
                 Task::none()
             }
+            Message::WindowRescaled(id, scale) => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.scale = scale;
+                }
+                Task::none()
+            }
             Message::Event(e) => self.on_event(e),
             Message::PlacesLoaded(places) => {
                 self.places = places;
@@ -1250,23 +1270,9 @@ impl App for Files {
                 }
                 Task::none()
             }
-            Message::ThumbsWanted(wants) => {
-                let mut tasks = Vec::new();
-                for w in wants {
-                    if w.kind == crate::model::FileKind::Image {
-                        tasks.push(self.images.load(w.source()).map(Message::Image));
-                    } else {
-                        tasks.push(self.media.load(&w).map(Message::Media));
-                    }
-                }
-                Task::batch(tasks)
-            }
-            Message::Image(loaded) => {
-                self.images.update(loaded);
-                Task::none()
-            }
-            Message::Media(loaded) => {
-                self.media.update(loaded);
+            Message::ThumbsWanted(wants) => self.thumbs.wanted(wants).map(Message::Thumb),
+            Message::Thumb(loaded) => {
+                self.thumbs.loaded(loaded);
                 Task::none()
             }
             Message::OpenFile(path) => dialogs::open_file(self, core, path),
@@ -1434,6 +1440,7 @@ impl App for Files {
                 window::Event::Focused => Some(Message::WindowFocus(id, true)),
                 window::Event::Unfocused => Some(Message::WindowFocus(id, false)),
                 window::Event::Resized(size) => Some(Message::WindowResized(id, size)),
+                window::Event::Rescaled(f) => Some(Message::WindowRescaled(id, f)),
                 _ => None,
             }),
             ewe::iced::event::listen_with(type_ahead),

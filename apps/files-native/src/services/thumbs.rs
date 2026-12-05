@@ -1,44 +1,105 @@
-//! Thumbnails. Pictures go through libewe's `Images` (a bounded cache, worker
-//! threads, the freedesktop cache read first). Video, audio and HEIC go through
+//! Thumbnails. Pictures are decoded by libewe's `Images` (worker threads, the
+//! freedesktop cache read first). Video, audio and HEIC go through
 //! `ewe-app-core::thumbs::generate` on a worker — it writes the freedesktop cache
-//! like the old app's media server did — and the PNG becomes an image handle in
-//! [`MediaThumbs`]. Nothing decodes on the UI thread.
+//! like the old app's media server did — and the PNG becomes an image handle.
+//! Nothing decodes on the UI thread. [`Thumbs`] keeps both, bounded.
 //!
 //! **Who asks.** The virtual list builds only the rows in view, in `layout`, where
-//! no message can be sent — so a row builder calls [`want`] with what it needs,
-//! that goes down a channel, and [`subscription`] brings the wants back to
-//! `update` in batches ([`Message::ThumbsWanted`](crate::app::Message)), which
-//! starts the loads it has not started yet. No clock, no message per frame.
+//! no message can be sent — so a row builder calls [`Thumbs::show`], which asks
+//! for what is missing through [`want`]; that goes down a channel, and
+//! [`subscription`] brings the wants back to `update` in batches
+//! ([`Message::ThumbsWanted`](crate::app::Message)), which starts the loads it
+//! has not started yet. No clock, no message per frame.
+//!
+//! **What stays.** Every [`Thumbs::show`] stamps the entry it draws with a tick
+//! of a counter. When the cache is over its bound it lets go of what was drawn
+//! longest ago — never of what the latest pass drew (the ticks above `floor`):
+//! a window full of more pictures than the bound holds keeps them all instead
+//! of evicting one with the next for ever (≥ ~1000 tiles at 64 MB). libewe's own
+//! budget is not used (it can only see when a picture was loaded, not drawn).
+//!
+//! **Which file.** A row's `(mtime, size)` is the thumbnail's stamp: a media
+//! thumbnail is kept per path, stamp and cache size; a picture's entries are
+//! let go when a row shows the file newer than what they were made from (only
+//! newer: two panes that disagree about a file for a moment never take it from
+//! each other).
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use ewe::iced::futures::{SinkExt, Stream};
 use ewe::iced::{Subscription, Task};
-use ewe::widget::{Handle, ImageSource, ImageState, ThumbSize};
+use ewe::widget::{Handle, ImageLoaded, ImageSource, ImageState, Images, ThumbSize};
 use ewe_app_core::thumbs;
 use tokio::sync::mpsc;
 
 use crate::model::FileKind;
+
+/// What a thumbnail is made from: the row's `mtime` (ms) and size.
+pub type Stamp = (i64, u64);
 
 /// A thumbnail a row needs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Want {
     pub path: PathBuf,
     pub kind: FileKind,
-    /// The pixels the row draws it at (device pixels).
+    /// The pixels the row draws it at, in device pixels (the window's scale
+    /// applied).
     pub px: u32,
+    pub stamp: Stamp,
 }
 
 impl Want {
-    /// Pictures: the libewe image source (the cache size that fits `px`).
+    /// Pictures: the libewe image source (the cache size that covers `px`).
     pub fn source(&self) -> ImageSource {
         ImageSource::thumbnail(&self.path, ThumbSize::for_px(self.px as f32, 1.0))
     }
+
+    /// Media: the key of its handle (the freedesktop size it is made at).
+    fn media_key(&self) -> MediaKey {
+        MediaKey {
+            path: self.path.clone(),
+            stamp: self.stamp,
+            px: thumbs::size_dir(self.px).1,
+        }
+    }
 }
 
+impl PartialOrd for Want {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Want {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.path, self.px, self.stamp).cmp(&(&other.path, other.px, other.stamp))
+    }
+}
+
+/// A media thumbnail: the file, the stamp it was made for, the cache size.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MediaKey {
+    pub path: PathBuf,
+    pub stamp: Stamp,
+    pub px: u32,
+}
+
+/// What a worker answered.
+#[derive(Debug, Clone)]
+pub enum Loaded {
+    Picture(ImageLoaded),
+    Media(MediaKey, Option<Vec<u8>>),
+}
+
+// ---------------------------------------------------------------------------
+// The wants channel
+// ---------------------------------------------------------------------------
+
 struct Chan {
+    #[cfg_attr(test, allow(dead_code))]
     tx: mpsc::UnboundedSender<Want>,
     rx: Mutex<Option<mpsc::UnboundedReceiver<Want>>>,
 }
@@ -55,27 +116,24 @@ fn chan() -> &'static Chan {
     })
 }
 
-/// A row in view needs this thumbnail (called while views are built).
-pub fn want(path: &Path, kind: FileKind, px: u32) {
-    let _ = chan().tx.send(Want {
-        path: path.to_path_buf(),
-        kind,
-        px,
-    });
+#[cfg(test)]
+thread_local! {
+    /// Tests: each test thread's own wants (tests run side by side).
+    static TEST_WANTS: std::cell::RefCell<Vec<Want>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Tests: every want sent so far (the subscription is not running there).
+/// A row in view needs this thumbnail (called while views are built).
+pub fn want(w: Want) {
+    #[cfg(test)]
+    TEST_WANTS.with(|t| t.borrow_mut().push(w));
+    #[cfg(not(test))]
+    let _ = chan().tx.send(w);
+}
+
+/// Tests: every want this thread sent so far (the subscription is not running).
 #[cfg(test)]
 pub fn drain_wants() -> Vec<Want> {
-    let mut out = Vec::new();
-    if let Ok(mut g) = chan().rx.lock()
-        && let Some(rx) = g.as_mut()
-    {
-        while let Ok(w) = rx.try_recv() {
-            out.push(w);
-        }
-    }
-    out
+    TEST_WANTS.with(|t| std::mem::take(&mut *t.borrow_mut()))
 }
 
 /// The wants, batched: everything that queued up since the last batch.
@@ -106,113 +164,477 @@ fn stream() -> impl Stream<Item = Vec<Want>> {
     )
 }
 
-impl PartialOrd for Want {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
+// ---------------------------------------------------------------------------
+// The cache
+// ---------------------------------------------------------------------------
+
+/// Decoded picture pixels kept (libewe's default budget), beyond what the
+/// latest pass drew.
+pub const PICTURE_BUDGET: usize = 64 * 1024 * 1024;
+
+/// Media thumbnails kept, beyond what the latest pass drew.
+pub const MEDIA_KEPT: usize = 512;
+
+/// The app's thumbnails: pictures (libewe `Images`) and media handles, with
+/// what was drawn when.
+#[derive(Debug)]
+pub struct Thumbs {
+    /// Decoding and the decoded pictures; it never trims by itself.
+    images: Images,
+    /// Every picture source asked for → the tick it was last drawn at.
+    pictures: HashMap<ImageSource, Cell<u64>>,
+    /// The stamp each picture's entries were made from (the newest seen).
+    stamps: HashMap<PathBuf, Stamp>,
+    /// Media thumbnails → (what it shows, the tick it was last drawn at).
+    media: HashMap<MediaKey, (ImageState, Cell<u64>)>,
+    /// Media thumbnails a worker is making.
+    pending: HashSet<MediaKey>,
+    /// Advanced by every draw.
+    clock: Cell<u64>,
+    /// The clock when the last update that touched the cache ended.
+    seen: u64,
+    /// Ticks above it were drawn by the latest pass: they stay.
+    floor: u64,
+    budget: usize,
+    media_kept: usize,
+}
+
+impl Default for Thumbs {
+    fn default() -> Self {
+        Thumbs::with_bounds(PICTURE_BUDGET, MEDIA_KEPT)
     }
 }
 
-impl Ord for Want {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (&self.path, self.px).cmp(&(&other.path, other.px))
-    }
-}
-
-static LOADING: ImageState = ImageState::Loading;
-
-/// Thumbnails that are not plain pictures (video frames, audio covers, HEIC),
-/// made by the core's generator and kept as handles, at most [`MediaThumbs::MAX`].
-#[derive(Debug, Default)]
-pub struct MediaThumbs {
-    ready: HashMap<PathBuf, ImageState>,
-    pending: HashSet<PathBuf>,
-}
-
-/// What the worker answered.
-#[derive(Debug, Clone)]
-pub struct MediaLoaded {
-    pub path: PathBuf,
-    pub png: Option<Vec<u8>>,
-}
-
-impl MediaThumbs {
-    /// Entries kept before the table is cleared (a bounded memory).
-    pub const MAX: usize = 512;
-
-    /// Start making one, unless it is there or on its way.
-    pub fn load(&mut self, want: &Want) -> Task<MediaLoaded> {
-        if self.ready.contains_key(&want.path) || !self.pending.insert(want.path.clone()) {
-            return Task::none();
+impl Thumbs {
+    /// A cache that keeps `budget` bytes of picture pixels and `media_kept`
+    /// media thumbnails beyond what is on screen.
+    pub fn with_bounds(budget: usize, media_kept: usize) -> Thumbs {
+        Thumbs {
+            images: Images::with_budget(usize::MAX),
+            pictures: HashMap::new(),
+            stamps: HashMap::new(),
+            media: HashMap::new(),
+            pending: HashSet::new(),
+            clock: Cell::new(0),
+            seen: 0,
+            floor: 0,
+            budget,
+            media_kept,
         }
-        let path = want.path.clone();
-        let px = want.px;
-        ewe::desktop::blocking(move || {
-            let root = thumbs::Thumbs::default_root();
-            let mtime = std::fs::metadata(&path)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-            let png = thumbs::find_cached(&root, &path, px, mtime)
-                .and_then(|p| std::fs::read(p).ok())
-                .or_else(|| thumbs::generate(&root, &path, px, mtime));
-            MediaLoaded { path, png }
-        })
     }
 
-    /// Take the worker's answer.
-    pub fn update(&mut self, loaded: MediaLoaded) {
-        self.pending.remove(&loaded.path);
-        if self.ready.len() >= Self::MAX {
-            self.ready.clear();
+    fn tick(&self) -> u64 {
+        let t = self.clock.get() + 1;
+        self.clock.set(t);
+        t
+    }
+
+    /// What a row draws for `w`: `Some(Ready)` the thumbnail, `None` the kind's
+    /// glyph. Asks (once) for what is missing — a picture nobody asked for, or
+    /// one made from an older file; a media thumbnail of this stamp — and
+    /// leaves what is on its way or failed alone (asking on every redraw while
+    /// a file stays failed redrew for ever). Marks what it draws as drawn now.
+    pub fn show(&self, w: Want) -> Option<ImageState> {
+        if w.kind == FileKind::Image {
+            let src = w.source();
+            if let Some(t) = self.pictures.get(&src) {
+                t.set(self.tick());
+            }
+            let stale = self.stamps.get(&w.path).is_some_and(|s| w.stamp > *s);
+            match self.images.state(&src) {
+                Some(ImageState::Ready(h)) => {
+                    if stale {
+                        want(w);
+                    }
+                    Some(ImageState::Ready(h))
+                }
+                Some(ImageState::Loading) => None,
+                Some(ImageState::Failed) => {
+                    if stale {
+                        want(w);
+                    }
+                    None
+                }
+                None => {
+                    want(w);
+                    None
+                }
+            }
+        } else {
+            let key = w.media_key();
+            match self.media.get(&key) {
+                Some((state, t)) => {
+                    t.set(self.tick());
+                    state.is_ready().then(|| state.clone())
+                }
+                None if self.pending.contains(&key) => None,
+                None => {
+                    want(w);
+                    None
+                }
+            }
         }
-        let state = match loaded.png {
-            Some(bytes) => ImageState::Ready(Handle::from_bytes(bytes)),
-            None => ImageState::Failed,
-        };
-        self.ready.insert(loaded.path, state);
     }
 
-    /// What a row shows: `None` until asked for, `Loading` while the worker
-    /// has it, a state after. A row that sees `Some` must not ask again: asking
-    /// on every redraw (while a failed file stays failed) redrew for ever.
-    pub fn get(&self, path: &Path) -> Option<&ImageState> {
-        self.ready
-            .get(path)
-            .or_else(|| self.pending.contains(path).then_some(&LOADING))
+    /// An update that touches the cache begins: when views were drawn since
+    /// the last one, what they drew is the latest pass.
+    fn begin(&mut self) {
+        if self.clock.get() > self.seen {
+            self.floor = self.seen;
+        }
     }
 
-    /// The file changed: make it again next time.
-    pub fn forget(&mut self, path: &Path) {
-        self.ready.remove(path);
+    fn end(&mut self) {
+        self.seen = self.clock.get();
     }
+
+    /// Start what the rows asked for and is not there or on its way.
+    pub fn wanted(&mut self, wants: Vec<Want>) -> Task<Loaded> {
+        self.begin();
+        let mut tasks = Vec::new();
+        for w in wants {
+            if w.kind == FileKind::Image {
+                // made from an older file: let its entries go
+                match self.stamps.get(&w.path) {
+                    Some(s) if w.stamp > *s => {
+                        self.forget_picture(&w.path);
+                        self.stamps.insert(w.path.clone(), w.stamp);
+                    }
+                    Some(_) => {}
+                    None => {
+                        self.stamps.insert(w.path.clone(), w.stamp);
+                    }
+                }
+                let src = w.source();
+                if self.images.state(&src).is_none() {
+                    let t = self.tick();
+                    self.pictures.insert(src.clone(), Cell::new(t));
+                    tasks.push(self.images.load(src).map(Loaded::Picture));
+                }
+            } else {
+                let key = w.media_key();
+                if self.media.contains_key(&key) || !self.pending.insert(key.clone()) {
+                    continue;
+                }
+                tasks.push(media_task(key));
+            }
+        }
+        self.end();
+        Task::batch(tasks)
+    }
+
+    /// Take a worker's answer, then keep within the bounds.
+    pub fn loaded(&mut self, loaded: Loaded) {
+        self.begin();
+        match loaded {
+            Loaded::Picture(l) => {
+                // an answer for an entry let go meanwhile (a newer file) is dropped
+                if self.pictures.contains_key(&l.source) {
+                    let t = self.tick();
+                    self.pictures.insert(l.source.clone(), Cell::new(t));
+                    self.images.update(l);
+                    self.trim_pictures();
+                }
+            }
+            Loaded::Media(key, png) => {
+                self.pending.remove(&key);
+                let state = match png {
+                    Some(bytes) => ImageState::Ready(Handle::from_bytes(bytes)),
+                    None => ImageState::Failed,
+                };
+                let t = self.tick();
+                self.media.insert(key, (state, Cell::new(t)));
+                self.trim_media();
+            }
+        }
+        self.end();
+    }
+
+    fn forget_picture(&mut self, path: &Path) {
+        self.images.forget(path);
+        self.pictures.retain(|k, _| k.path() != path);
+        self.stamps.remove(path);
+    }
+
+    /// Over the budget: let go of the pictures drawn longest ago, never of one
+    /// the latest pass drew (nor of another size of its file), down to 7/8 of
+    /// the budget so the next few answers do not trim again.
+    fn trim_pictures(&mut self) {
+        if self.images.bytes() <= self.budget {
+            return;
+        }
+        let floor = self.floor;
+        let kept: HashSet<PathBuf> = self
+            .pictures
+            .iter()
+            .filter(|(_, t)| t.get() > floor)
+            .map(|(s, _)| s.path().to_path_buf())
+            .collect();
+        let mut old: Vec<(u64, PathBuf)> = self
+            .pictures
+            .iter()
+            .filter(|(s, t)| {
+                t.get() <= floor && !kept.contains(s.path()) && self.images.decoded(s).is_some()
+            })
+            .map(|(s, t)| (t.get(), s.path().to_path_buf()))
+            .collect();
+        old.sort_unstable();
+        let target = self.budget / 8 * 7;
+        for (_, path) in old {
+            if self.images.bytes() <= target {
+                break;
+            }
+            self.forget_picture(&path);
+        }
+    }
+
+    /// Over the count: the same for media thumbnails.
+    fn trim_media(&mut self) {
+        if self.media.len() <= self.media_kept {
+            return;
+        }
+        let floor = self.floor;
+        let mut old: Vec<(u64, MediaKey)> = self
+            .media
+            .iter()
+            .filter(|(_, (_, t))| t.get() <= floor)
+            .map(|(k, (_, t))| (t.get(), k.clone()))
+            .collect();
+        old.sort_unstable_by_key(|(t, _)| *t);
+        let target = self.media_kept / 8 * 7;
+        let excess = self.media.len().saturating_sub(target);
+        for (_, k) in old.into_iter().take(excess) {
+            self.media.remove(&k);
+        }
+    }
+
+    /// Decoded picture bytes held (tests, the bench).
+    pub fn picture_bytes(&self) -> usize {
+        self.images.bytes()
+    }
+
+    /// Media thumbnails held.
+    pub fn media_len(&self) -> usize {
+        self.media.len()
+    }
+}
+
+/// Make a media thumbnail on a worker: the freedesktop cache first (checked
+/// against the file's mtime now), else the core's generator.
+fn media_task(key: MediaKey) -> Task<Loaded> {
+    ewe::desktop::blocking(move || {
+        let root = thumbs::Thumbs::default_root();
+        let mtime = std::fs::metadata(&key.path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let png = thumbs::find_cached(&root, &key.path, key.px, mtime)
+            .and_then(|p| std::fs::read(p).ok())
+            .or_else(|| thumbs::generate(&root, &key.path, key.px, mtime));
+        Loaded::Media(key, png)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ewe::widget::Decoded;
 
+    fn picture(path: &str, px: u32, stamp: Stamp) -> Want {
+        Want {
+            path: PathBuf::from(path),
+            kind: FileKind::Image,
+            px,
+            stamp,
+        }
+    }
+
+    /// A decoded 128 × 128 picture: 64 KiB of pixels.
+    fn decoded(src: ImageSource) -> Loaded {
+        let (w, h) = (128, 128);
+        Loaded::Picture(ImageLoaded {
+            source: src,
+            result: Ok(Decoded {
+                handle: Handle::from_rgba(w, h, vec![0; (w * h * 4) as usize]),
+                width: w,
+                height: h,
+            }),
+        })
+    }
+
+    /// The runtime's loop for a window that shows `on_screen`: a pass draws
+    /// every row, the wants come back, every load is answered. Returns how many
+    /// loads it took until a pass asked for nothing (or `None` after `rounds`).
+    fn settle(t: &mut Thumbs, on_screen: &[Want], rounds: usize) -> Option<usize> {
+        let mut loads = 0;
+        for _ in 0..rounds {
+            for w in on_screen {
+                let _ = t.show(w.clone());
+            }
+            let mut wants = drain_wants();
+            if wants.is_empty() {
+                return Some(loads);
+            }
+            wants.sort();
+            wants.dedup();
+            let _ = t.wanted(wants.clone());
+            for w in wants {
+                loads += 1;
+                t.loaded(decoded(w.source()));
+            }
+        }
+        None
+    }
+
+    /// More pictures on screen than the budget holds (1200 tiles × 64 KiB =
+    /// 75 MiB against 64 MiB): before, each answer evicted a picture still on
+    /// screen, its row asked again, and the window decoded for ever (a core
+    /// busy at idle). Now what the latest pass drew stays: one load each, then
+    /// nothing.
     #[test]
-    fn a_media_thumbnail_is_loading_while_the_worker_has_it_and_stays_failed() {
-        let mut m = MediaThumbs::default();
-        let path = PathBuf::from("/v/clip.mp4");
-        assert_eq!(m.get(&path), None, "nobody asked yet");
-        let want = Want {
-            path: path.clone(),
+    fn a_screen_fuller_than_the_budget_settles_after_one_load_each() {
+        let _ = drain_wants();
+        let mut t = Thumbs::default();
+        let on_screen: Vec<Want> = (0..1200)
+            .map(|i| picture(&format!("/p/{i}.png"), 126, (1, 10)))
+            .collect();
+        let loads = settle(&mut t, &on_screen, 50).expect("settles");
+        assert_eq!(loads, 1200);
+        assert!(
+            t.picture_bytes() > PICTURE_BUDGET,
+            "over the budget while on screen"
+        );
+        // and it stays settled: more passes ask for nothing
+        assert_eq!(settle(&mut t, &on_screen, 5), Some(0));
+    }
+
+    /// Scrolling on: what left the screen goes first, the screen stays. The
+    /// cache holds 100 pictures; a screen shows 80 and a scroll step moves 40,
+    /// so what is kept is at most the budget or what the passes since the last
+    /// answer drew (the screen before the step and the one after: 120).
+    #[test]
+    fn scrolling_lets_go_of_what_left_the_screen() {
+        let _ = drain_wants();
+        let one = 128 * 128 * 4;
+        let mut t = Thumbs::with_bounds(100 * one, MEDIA_KEPT);
+        let all: Vec<Want> = (0..400)
+            .map(|i| picture(&format!("/s/{i}.png"), 64, (1, 10)))
+            .collect();
+        for start in (0..=320).step_by(40) {
+            let screen = &all[start..start + 80];
+            assert!(settle(&mut t, screen, 10).is_some());
+            for w in screen {
+                assert!(t.show(w.clone()).is_some(), "on screen: {:?}", w.path);
+            }
+            assert!(drain_wants().is_empty());
+            assert!(
+                t.picture_bytes() <= 120 * one,
+                "{}",
+                t.picture_bytes() / one
+            );
+            // what scrolled out two steps ago is gone
+            if start >= 80 {
+                assert!(t.images.state(&all[start - 80].source()).is_none());
+            }
+        }
+    }
+
+    /// HiDPI: a row drawn at 72 logical pixels on a scale-2 screen wants the
+    /// large (256 px) thumbnail, at scale 1 the normal one.
+    #[test]
+    fn the_cache_size_follows_device_pixels() {
+        assert_eq!(
+            picture("/a.png", 72, (1, 1)).source(),
+            ImageSource::thumbnail("/a.png", ThumbSize::Normal)
+        );
+        assert_eq!(
+            picture("/a.png", 144, (1, 1)).source(),
+            ImageSource::thumbnail("/a.png", ThumbSize::Large)
+        );
+    }
+
+    /// A picture made from an older file is asked for again when a row shows it
+    /// newer; a row that still shows it older (a pane not listed again yet)
+    /// never takes it back — no ping-pong between two panes.
+    #[test]
+    fn a_changed_picture_is_made_again_once_and_never_flips_back() {
+        let _ = drain_wants();
+        let mut t = Thumbs::default();
+        let old = picture("/c/x.png", 64, (1_000, 10));
+        let new = picture("/c/x.png", 64, (2_000, 12));
+        assert_eq!(settle(&mut t, std::slice::from_ref(&old), 5), Some(1));
+        // the file changed: a pane listed again shows it newer
+        assert!(t.show(new.clone()).is_some(), "the old picture meanwhile");
+        let asked = drain_wants();
+        assert_eq!(asked, vec![new.clone()]);
+        let _ = t.wanted(asked);
+        assert!(
+            t.images
+                .state(&new.source())
+                .is_some_and(|s| s.is_loading())
+        );
+        t.loaded(decoded(new.source()));
+        // both panes on screen: nothing more is asked, ever
+        assert_eq!(settle(&mut t, &[old.clone(), new.clone()], 5), Some(0));
+    }
+
+    /// Media thumbnails are kept per path and stamp: a changed clip is made
+    /// again; an undecodable one stays failed and is not asked for again.
+    #[test]
+    fn media_thumbnails_are_kept_per_stamp_and_a_failure_stays() {
+        let _ = drain_wants();
+        let mut t = Thumbs::default();
+        let clip = |stamp| Want {
+            path: PathBuf::from("/v/clip.mp4"),
             kind: FileKind::Video,
-            px: 16,
+            px: 64,
+            stamp,
         };
-        let _task = m.load(&want);
-        assert!(matches!(m.get(&path), Some(ImageState::Loading)));
-        let _again = m.load(&want); // no second job while one runs
-        assert!(m.pending.contains(&path) && m.ready.is_empty());
-        m.update(MediaLoaded {
-            path: path.clone(),
-            png: None,
-        });
-        assert!(matches!(m.get(&path), Some(ImageState::Failed)));
-        m.forget(&path);
-        assert_eq!(m.get(&path), None, "a changed file is asked for again");
+        assert!(t.show(clip((1, 1))).is_none());
+        let asked = drain_wants();
+        assert_eq!(asked.len(), 1);
+        let _ = t.wanted(asked.clone());
+        let _ = t.wanted(asked.clone()); // no second job while one runs
+        assert_eq!(t.pending.len(), 1);
+        assert!(t.show(clip((1, 1))).is_none());
+        assert!(drain_wants().is_empty(), "asked again while making it");
+        t.loaded(Loaded::Media(asked[0].media_key(), None));
+        assert!(t.show(clip((1, 1))).is_none());
+        assert!(drain_wants().is_empty(), "asked again after a failure");
+        // the clip changed: its new stamp is a new thumbnail
+        assert!(t.show(clip((2, 1))).is_none());
+        assert_eq!(drain_wants(), vec![clip((2, 1))]);
+    }
+
+    /// More media rows on screen than are kept: they all stay.
+    #[test]
+    fn media_on_screen_beyond_the_count_stays() {
+        let _ = drain_wants();
+        let mut t = Thumbs::with_bounds(PICTURE_BUDGET, 16);
+        let clips: Vec<Want> = (0..40)
+            .map(|i| Want {
+                path: PathBuf::from(format!("/m/{i}.mp4")),
+                kind: FileKind::Video,
+                px: 64,
+                stamp: (1, 1),
+            })
+            .collect();
+        for _ in 0..3 {
+            for w in &clips {
+                let _ = t.show(w.clone());
+            }
+            let wants = drain_wants();
+            let _ = t.wanted(wants.clone());
+            for w in wants {
+                t.loaded(Loaded::Media(w.media_key(), Some(vec![0])));
+            }
+        }
+        for w in &clips {
+            let _ = t.show(w.clone());
+        }
+        assert!(drain_wants().is_empty(), "a clip on screen was let go");
+        assert_eq!(t.media_len(), 40);
     }
 }

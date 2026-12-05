@@ -39,39 +39,25 @@ impl PaneTier {
     }
 }
 
-/// The thumbnail a row draws, by path (pictures from `Images`, the rest from
-/// `MediaThumbs`); `None` means "draw the glyph" — and ask for one, once: a
-/// picture nobody asked for yet (`Images::state` says `None`) is wanted, one
-/// that is loading is left alone.
+/// The thumbnail a row draws at `px` logical pixels (pictures from libewe's
+/// `Images`, the rest from the core's generator, both in `files.thumbs`);
+/// `None` means "draw the glyph". What is missing is asked for once, in device
+/// pixels (the window's scale: a 72px tile on a scale-2 screen wants the 256px
+/// thumbnail), for the row's file as it was listed (`mtime`, size).
 pub fn thumb_state(
     files: &Files,
     row: &crate::model::Row,
     px: u32,
 ) -> Option<ewe::widget::ImageState> {
-    use crate::model::FileKind;
-    use ewe::widget::ImageState;
     if !row.kind.wants_thumbnail() {
         return None;
     }
-    let state = if row.kind == FileKind::Image {
-        let want = crate::services::thumbs::Want {
-            path: row.path.clone(),
-            kind: row.kind,
-            px,
-        };
-        files.images.state(&want.source())
-    } else {
-        files.media.get(&row.path).cloned()
-    };
-    match state {
-        Some(ImageState::Ready(_)) => state,
-        // loading: wait; failed: the glyph stays (as the old `<img>`'s onerror did)
-        Some(_) => None,
-        None => {
-            crate::services::thumbs::want(&row.path, row.kind, px);
-            None
-        }
-    }
+    files.thumbs.show(crate::services::thumbs::Want {
+        path: row.path.clone(),
+        kind: row.kind,
+        px: (px as f32 * files.thumb_scale()).ceil() as u32,
+        stamp: (row.mtime, row.size),
+    })
 }
 
 pub fn view<'a>(
@@ -172,7 +158,7 @@ pub fn view<'a>(
 mod tests {
     use super::*;
     use crate::model::{Prefs, Row};
-    use crate::services::thumbs::{self, Want};
+    use crate::services::thumbs::{self, Loaded};
     use std::path::PathBuf;
 
     /// A folder with one undecodable picture burnt a core: `thumb_state` asked
@@ -193,17 +179,7 @@ mod tests {
         assert_eq!(asked.len(), 2, "{asked:?}");
 
         // asked (the loads started): no second want while they run
-        let want = Want {
-            path: picture.path.clone(),
-            kind: picture.kind,
-            px: 16,
-        };
-        let _ = files.images.load(want.source());
-        let _ = files.media.load(&Want {
-            path: clip.path.clone(),
-            kind: clip.kind,
-            px: 16,
-        });
+        let _ = files.thumbs.wanted(asked.clone());
         for _ in 0..3 {
             assert!(thumb_state(&files, &picture, 16).is_none());
             assert!(thumb_state(&files, &clip, 16).is_none());
@@ -213,15 +189,52 @@ mod tests {
             "asked again while loading"
         );
 
-        // the media one failed: the glyph stays, nothing is asked
-        files.media.update(crate::services::thumbs::MediaLoaded {
-            path: clip.path.clone(),
-            png: None,
-        });
+        // both failed: the glyph stays, nothing is asked
+        let pic = asked.iter().find(|w| w.path == picture.path).unwrap();
+        let vid = asked.iter().find(|w| w.path == clip.path).unwrap();
+        files
+            .thumbs
+            .loaded(Loaded::Picture(ewe::widget::ImageLoaded {
+                source: pic.source(),
+                result: Err(ewe::widget::ImageError::Unsupported),
+            }));
+        files.thumbs.loaded(Loaded::Media(
+            crate::services::thumbs::MediaKey {
+                path: vid.path.clone(),
+                stamp: vid.stamp,
+                px: ewe_app_core::thumbs::size_dir(vid.px).1,
+            },
+            None,
+        ));
+        assert!(thumb_state(&files, &picture, 16).is_none());
         assert!(thumb_state(&files, &clip, 16).is_none());
         assert!(
             thumbs::drain_wants().is_empty(),
             "asked again after a failure"
+        );
+    }
+
+    /// A scale-2 window asks for thumbnails in device pixels.
+    #[test]
+    fn thumbnails_are_asked_for_in_device_pixels() {
+        let prefs = Prefs::default();
+        let win = window::Id::unique();
+        let mut files = Files::new(prefs.clone(), PathBuf::from("/h")).with_window(
+            win,
+            crate::model::Pane::demo(crate::model::PaneId(1), "/h", vec![], &prefs),
+            Size::new(1280.0, 720.0),
+        );
+        let row = Row::demo("/h/a.png", false, 10, 1);
+        let _ = thumbs::drain_wants();
+        let _ = thumb_state(&files, &row, 72);
+        assert_eq!(thumbs::drain_wants()[0].px, 72);
+        files.windows.get_mut(&win).unwrap().scale = 2.0;
+        let _ = thumb_state(&files, &row, 72);
+        let w = thumbs::drain_wants().remove(0);
+        assert_eq!(w.px, 144);
+        assert_eq!(
+            w.source(),
+            ewe::widget::ImageSource::thumbnail("/h/a.png", ewe::widget::ThumbSize::Large)
         );
     }
 }

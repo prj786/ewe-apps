@@ -1199,8 +1199,10 @@ fn paste_into(dest: PathBuf) -> Task<Message> {
     clipboard::paste_files().map(move |clip| Message::Ops(Msg::Pasted(dest.clone(), clip)))
 }
 
-/// What the clipboard held, pasted into `dest` (`pasteInto`): a cut moves and
-/// the clipboard keeps the paths as a copy.
+/// What the clipboard held, pasted into `dest` (`pasteInto`): a cut moves,
+/// and then the clipboard is cleared — the paths it named are being moved
+/// away (0.7.0 put them back as a copy, of files that were no longer there;
+/// Nautilus clears).
 fn pasted(files: &mut Files, dest: PathBuf, clip: Option<FilesClip>) -> Task<Message> {
     let Some(clip) = clip.filter(|c| !c.paths.is_empty()) else {
         say(files, tr!("files-nothing-to-paste"));
@@ -1208,10 +1210,10 @@ fn pasted(files: &mut Files, dest: PathBuf, clip: Option<FilesClip>) -> Task<Mes
     };
     let win = some_window(files);
     let kind = if clip.cut { OpKind::Move } else { OpKind::Copy };
-    let mut tasks = vec![start_transfer(files, win, kind, clip.paths.clone(), dest)];
+    let mut tasks = vec![start_transfer(files, win, kind, clip.paths, dest)];
     if clip.cut {
         files.ops.cut.clear();
-        tasks.push(clipboard::copy_files(clip.paths, false).discard());
+        tasks.push(clipboard::clear().discard());
     }
     Task::batch(tasks)
 }

@@ -48,6 +48,27 @@ pub fn paste_files() -> Task<Option<FilesClip>> {
     ewe::transfer::paste_files().map(|clip| clip.or_else(stored))
 }
 
+/// Nothing is on the clipboard any more (a cut was pasted: the paths it named
+/// are gone, and a second paste must not move them again). The in-process
+/// store is cleared at once; the seat's selection is taken over by an empty
+/// text — libewe offers no way to release a files offer, and an owner of
+/// nothing is what Nautilus leaves behind too.
+pub fn clear() -> Task<()> {
+    store(None);
+    ewe::iced::clipboard::write(String::new())
+}
+
+/// Whether the in-process store holds files (tests).
+pub fn held() -> Option<FilesClip> {
+    stored()
+}
+
+/// Put files in the in-process store (tests: a clipboard the selection did
+/// not take).
+pub fn remember(clip: FilesClip) {
+    store(Some(clip));
+}
+
 /// Put plain text on the clipboard (Copy path).
 pub fn copy_text(text: String) -> Task<()> {
     ewe::iced::clipboard::write(text)

@@ -620,7 +620,9 @@ fn run_job(job: &Job, req: &OpRequest) -> Result<Vec<UndoAction>, Stop> {
 struct State {
     next_id: u64,
     jobs: HashMap<u64, Arc<Job>>,
-    undo: Vec<UndoRecord>,
+    /// The journal, oldest first: each record with the job that wrote it
+    /// (`None` for an instant change — a rename, a new folder).
+    undo: Vec<(Option<u64>, UndoRecord)>,
 }
 
 /// The queue. Clone it freely; it is one shared state.
@@ -690,10 +692,13 @@ impl Ops {
                     && undoable
                 {
                     let label = job.progress.lock().unwrap().label.clone();
-                    ops.state.lock().unwrap().undo.push(UndoRecord {
-                        label,
-                        actions: undo.clone(),
-                    });
+                    ops.push_record(
+                        Some(id),
+                        UndoRecord {
+                            label,
+                            actions: undo.clone(),
+                        },
+                    );
                 }
                 let mut p = job.progress.lock().unwrap();
                 match outcome {
@@ -782,8 +787,12 @@ impl Ops {
 
     /// Record an instant change (rename, new folder) so Ctrl+Z can take it back.
     pub fn push_undo(&self, record: UndoRecord) {
+        self.push_record(None, record);
+    }
+
+    fn push_record(&self, job: Option<u64>, record: UndoRecord) {
         let mut st = self.state.lock().unwrap();
-        st.undo.push(record);
+        st.undo.push((job, record));
         if st.undo.len() > 50 {
             st.undo.remove(0);
         }
@@ -795,12 +804,40 @@ impl Ops {
             .unwrap()
             .undo
             .last()
-            .map(|r| r.label.clone())
+            .map(|(_, r)| r.label.clone())
+    }
+
+    /// Whether job `id`'s change is still in the journal (a toast's Undo).
+    pub fn can_undo_job(&self, id: u64) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .undo
+            .iter()
+            .any(|(j, _)| *j == Some(id))
     }
 
     /// Take back the last change. Returns its label and the paths touched.
     pub fn undo(&self) -> io::Result<Option<(String, Vec<PathBuf>)>> {
         let record = self.state.lock().unwrap().undo.pop();
+        self.apply_undo(record.map(|(_, r)| r))
+    }
+
+    /// Take back what job `id` did — that record alone, wherever it is in the
+    /// journal (a toast's Undo is for ITS job, not the latest change). `Ok(None)`
+    /// when the journal no longer has it (undone already, or pushed out).
+    pub fn undo_job(&self, id: u64) -> io::Result<Option<(String, Vec<PathBuf>)>> {
+        let record = {
+            let mut st = self.state.lock().unwrap();
+            st.undo
+                .iter()
+                .rposition(|(j, _)| *j == Some(id))
+                .map(|i| st.undo.remove(i).1)
+        };
+        self.apply_undo(record)
+    }
+
+    fn apply_undo(&self, record: Option<UndoRecord>) -> io::Result<Option<(String, Vec<PathBuf>)>> {
         let Some(record) = record else {
             return Ok(None);
         };
@@ -1086,6 +1123,46 @@ mod tests {
         assert_eq!(touched, vec![dest.join("src")]);
         assert!(!dest.join("src").exists());
         assert!(o.undo().unwrap().is_none());
+    }
+
+    /// A toast's Undo takes back ITS job, not whatever the journal holds last:
+    /// a rename made after the move stays, and Ctrl+Z still finds it.
+    #[test]
+    fn a_job_is_undone_by_its_id_leaving_later_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = tree(dir.path());
+        let dest = dir.path().join("dest");
+        std::fs::create_dir(&dest).unwrap();
+        let o = ops();
+        let id = o.start(req(
+            OpKind::Move,
+            vec![src.clone()],
+            Some(dest.clone()),
+            dir.path(),
+        ));
+        done(&o, id);
+        assert!(o.can_undo_job(id));
+        // an instant change after it
+        let note = dir.path().join("note.txt");
+        std::fs::write(&note, "n").unwrap();
+        let renamed = dir.path().join("renamed.txt");
+        std::fs::rename(&note, &renamed).unwrap();
+        o.push_undo(UndoRecord {
+            label: "Rename".into(),
+            actions: vec![UndoAction::Rename {
+                from: renamed.clone(),
+                to: note.clone(),
+            }],
+        });
+        let (label, _) = o.undo_job(id).unwrap().expect("the move's record");
+        assert!(label.starts_with("Moving"), "{label}");
+        assert!(src.join("a.txt").is_file() && !dest.join("src").exists());
+        assert!(renamed.is_file(), "the later rename is left alone");
+        assert!(!o.can_undo_job(id));
+        assert!(o.undo_job(id).unwrap().is_none(), "gone from the journal");
+        assert_eq!(o.undo_label().as_deref(), Some("Rename"));
+        o.undo().unwrap().unwrap();
+        assert!(note.is_file());
     }
 
     #[test]

@@ -76,8 +76,10 @@ pub enum Msg {
     /// In the Trash view: Restore the selection; Empty the Trash (asks first).
     Restore(PaneId),
     EmptyTrash(window::Id),
-    /// Ctrl+Z.
+    /// Ctrl+Z: the journal's latest change.
     Undo(window::Id),
+    /// A toast's Undo: what THAT job did (wherever it is in the journal).
+    UndoJob(u64),
     /// Copy or move paths into a folder (drops, pastes from other apps).
     Transfer {
         paths: Vec<PathBuf>,
@@ -548,7 +550,8 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
             start(files, win, OpKind::Restore, paths, None, Asked::Nothing)
         }
         Msg::EmptyTrash(win) => empty_trash(files, win),
-        Msg::Undo(_) => undo(files),
+        Msg::Undo(_) => undo(files, None),
+        Msg::UndoJob(id) => undo(files, Some(id)),
         Msg::Transfer { paths, dest, copy } => transfer(files, paths, dest, copy),
         Msg::TogglePanel(win) => {
             if !files.ops.panel.remove(&win) {
@@ -961,10 +964,8 @@ fn ended(files: &mut Files, job: &Job) -> Task<Message> {
                     _ => tr!("files-moved-many", count = n),
                 };
                 let mut t = toast(text).success();
-                if job.undoable
-                    && let Some(w) = some_window(files)
-                {
-                    t = t.action(tr!("files-undo"), Message::Ops(Msg::Undo(w)));
+                if job.undoable {
+                    t = t.action(tr!("files-undo"), Message::Ops(Msg::UndoJob(job.id)));
                 }
                 files.toasts.push(t);
             }
@@ -1149,13 +1150,17 @@ fn empty_trash(files: &mut Files, win: window::Id) -> Task<Message> {
 
 // ---- undo ---------------------------------------------------------------------
 
-fn undo(files: &mut Files) -> Task<Message> {
+/// Ctrl+Z (`None`: the latest change) or a toast's Undo (`Some(job)`: that
+/// job's change alone — the one the toast speaks of, not whatever came after).
+fn undo(files: &mut Files, job: Option<u64>) -> Task<Message> {
     let queue = files.ops.queue.clone();
     ewe::desktop::blocking(move || {
-        queue
-            .undo()
-            .map(|r| r.map(|(label, _)| label))
-            .map_err(|e| fs::error_message(&e))
+        match job {
+            Some(id) => queue.undo_job(id),
+            None => queue.undo(),
+        }
+        .map(|r| r.map(|(label, _)| label))
+        .map_err(|e| fs::error_message(&e))
     })
     .map(|r| Message::Ops(Msg::Undone(r)))
 }

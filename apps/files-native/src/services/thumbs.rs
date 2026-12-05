@@ -64,6 +64,20 @@ pub fn want(path: &Path, kind: FileKind, px: u32) {
     });
 }
 
+/// Tests: every want sent so far (the subscription is not running there).
+#[cfg(test)]
+pub fn drain_wants() -> Vec<Want> {
+    let mut out = Vec::new();
+    if let Ok(mut g) = chan().rx.lock()
+        && let Some(rx) = g.as_mut()
+    {
+        while let Ok(w) = rx.try_recv() {
+            out.push(w);
+        }
+    }
+    out
+}
+
 /// The wants, batched: everything that queued up since the last batch.
 pub fn subscription() -> Subscription<Vec<Want>> {
     Subscription::run(stream)
@@ -103,6 +117,8 @@ impl Ord for Want {
         (&self.path, self.px).cmp(&(&other.path, other.px))
     }
 }
+
+static LOADING: ImageState = ImageState::Loading;
 
 /// Thumbnails that are not plain pictures (video frames, audio covers, HEIC),
 /// made by the core's generator and kept as handles, at most [`MediaThumbs::MAX`].
@@ -158,13 +174,45 @@ impl MediaThumbs {
         self.ready.insert(loaded.path, state);
     }
 
-    /// What a row shows: `None` until asked for, a state after.
+    /// What a row shows: `None` until asked for, `Loading` while the worker
+    /// has it, a state after. A row that sees `Some` must not ask again: asking
+    /// on every redraw (while a failed file stays failed) redrew for ever.
     pub fn get(&self, path: &Path) -> Option<&ImageState> {
-        self.ready.get(path)
+        self.ready
+            .get(path)
+            .or_else(|| self.pending.contains(path).then_some(&LOADING))
     }
 
     /// The file changed: make it again next time.
     pub fn forget(&mut self, path: &Path) {
         self.ready.remove(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_media_thumbnail_is_loading_while_the_worker_has_it_and_stays_failed() {
+        let mut m = MediaThumbs::default();
+        let path = PathBuf::from("/v/clip.mp4");
+        assert_eq!(m.get(&path), None, "nobody asked yet");
+        let want = Want {
+            path: path.clone(),
+            kind: FileKind::Video,
+            px: 16,
+        };
+        let _task = m.load(&want);
+        assert!(matches!(m.get(&path), Some(ImageState::Loading)));
+        let _again = m.load(&want); // no second job while one runs
+        assert!(m.pending.contains(&path) && m.ready.is_empty());
+        m.update(MediaLoaded {
+            path: path.clone(),
+            png: None,
+        });
+        assert!(matches!(m.get(&path), Some(ImageState::Failed)));
+        m.forget(&path);
+        assert_eq!(m.get(&path), None, "a changed file is asked for again");
     }
 }

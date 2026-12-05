@@ -40,7 +40,9 @@ impl PaneTier {
 }
 
 /// The thumbnail a row draws, by path (pictures from `Images`, the rest from
-/// `MediaThumbs`); `None` means "draw the glyph" (and ask for one).
+/// `MediaThumbs`); `None` means "draw the glyph" — and ask for one, once: a
+/// picture nobody asked for yet (`Images::state` says `None`) is wanted, one
+/// that is loading is left alone.
 pub fn thumb_state(
     files: &Files,
     row: &crate::model::Row,
@@ -57,16 +59,15 @@ pub fn thumb_state(
             kind: row.kind,
             px,
         };
-        files.images.get(&want.source())
+        files.images.state(&want.source())
     } else {
-        match files.media.get(&row.path) {
-            Some(s) => s.clone(),
-            None => ImageState::Loading,
-        }
+        files.media.get(&row.path).cloned()
     };
     match state {
-        ImageState::Ready(_) => Some(state),
-        _ => {
+        Some(ImageState::Ready(_)) => state,
+        // loading: wait; failed: the glyph stays (as the old `<img>`'s onerror did)
+        Some(_) => None,
+        None => {
             crate::services::thumbs::want(&row.path, row.kind, px);
             None
         }
@@ -154,4 +155,62 @@ pub fn view<'a>(
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Prefs, Row};
+    use crate::services::thumbs::{self, Want};
+    use std::path::PathBuf;
+
+    /// A folder with one undecodable picture burnt a core: `thumb_state` asked
+    /// again on every redraw while the picture was loading or had failed, and
+    /// every ask redrew. One ask per file, none after its answer.
+    #[test]
+    fn a_thumbnail_is_asked_for_once_until_it_answers_and_never_after_a_failure() {
+        crate::i18n();
+        let mut files = Files::new(Prefs::default(), PathBuf::from("/h"));
+        let picture = Row::demo("/h/broken.png", false, 10, 1);
+        let clip = Row::demo("/h/clip.mp4", false, 10, 1);
+        let _ = thumbs::drain_wants();
+
+        // never asked: one want each, and the glyph meanwhile
+        assert!(thumb_state(&files, &picture, 16).is_none());
+        assert!(thumb_state(&files, &clip, 16).is_none());
+        let asked = thumbs::drain_wants();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+
+        // asked (the loads started): no second want while they run
+        let want = Want {
+            path: picture.path.clone(),
+            kind: picture.kind,
+            px: 16,
+        };
+        let _ = files.images.load(want.source());
+        let _ = files.media.load(&Want {
+            path: clip.path.clone(),
+            kind: clip.kind,
+            px: 16,
+        });
+        for _ in 0..3 {
+            assert!(thumb_state(&files, &picture, 16).is_none());
+            assert!(thumb_state(&files, &clip, 16).is_none());
+        }
+        assert!(
+            thumbs::drain_wants().is_empty(),
+            "asked again while loading"
+        );
+
+        // the media one failed: the glyph stays, nothing is asked
+        files.media.update(crate::services::thumbs::MediaLoaded {
+            path: clip.path.clone(),
+            png: None,
+        });
+        assert!(thumb_state(&files, &clip, 16).is_none());
+        assert!(
+            thumbs::drain_wants().is_empty(),
+            "asked again after a failure"
+        );
+    }
 }

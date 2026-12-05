@@ -67,7 +67,7 @@ impl FileKind {
         match self {
             Folder => "folder",
             Image => "image",
-            Video => "video",
+            Video => "film",
             Audio => "music",
             Pdf | Text | Document => "file-text",
             Code => "code",

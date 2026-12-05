@@ -1,9 +1,10 @@
 //! The grid view: tiles of ONE height (a name keeps its two lines whether it
 //! fills them or not) in a virtual grid — only the rows in view exist. The
 //! columns stretch to share the width as `repeat(auto-fill, minmax(zoom + 16px,
-//! 1fr))` did, so the count is computed from the width the grid is given.
+//! 1fr))` did: libewe's `virtual_grid` stretches by itself (as many cells of
+//! at least `zoom + space-md` as fit, the first at x 0).
 
-use ewe::iced::widget::responsive;
+use ewe::icon::vector_icon;
 use ewe::prelude::*;
 use ewe::widget::{Corner, Fit, column, container, ellipsis, image, space, virtual_grid};
 
@@ -17,6 +18,10 @@ const ICON_BOX_W: f32 = 0.75;
 const ICON_BOX_H: f32 = 0.67;
 /// The glyph inside: `0.375 × zoom`.
 const GLYPH: f32 = 0.375;
+/// `.fm-tile .fm-icon svg { stroke-width: 1.5 }` on Lucide's 24-unit grid.
+const TILE_STROKE: f32 = 1.5;
+/// `.fm-tile .kind-folder svg { fill: color-mix(in srgb, var(--accent) 22%, transparent) }`.
+const FOLDER_FILL: f32 = 0.22;
 
 /// The grid's geometry for a zoom: the least cell width and the tile's height.
 pub fn geometry(zoom: f32) -> (f32, f32) {
@@ -24,13 +29,6 @@ pub fn geometry(zoom: f32) -> (f32, f32) {
     let min_cell = zoom + s.space_md;
     let tile = s.space_s + (zoom * ICON_BOX_H).round() + s.space_s + 2.0 * s.line_s + s.space_s;
     (min_cell, tile)
-}
-
-/// `floor((width + gap) / (min + gap))` columns, at least one, each stretched.
-pub fn columns(width: f32, min_cell: f32, gap: f32) -> (usize, f32) {
-    let cols = (((width + gap) / (min_cell + gap)).floor() as usize).max(1);
-    let cell = ((width - (cols as f32 - 1.0) * gap) / cols as f32).max(1.0);
-    (cols, cell)
 }
 
 pub fn view<'a>(files: &'a Files, pane: &'a Pane, vp: &ViewPrefs) -> Element<'a, Message> {
@@ -43,25 +41,19 @@ pub fn view<'a>(files: &'a Files, pane: &'a Pane, vp: &ViewPrefs) -> Element<'a,
         // `.fm-sub`: the Trash's tiles say where each came from, one line more
         tile_h += s.space_s + s.line_xs;
     }
-    let gap = s.space_xs;
-    let pad = s.space_md;
-    responsive(move |size| {
-        let (_, cell_w) = columns((size.width - 2.0 * pad).max(1.0), min_cell, gap);
-        let grid = virtual_grid(pane.rows.len(), move |i| tile(files, pane, i, zoom))
-            .cell(Size::new(cell_w, tile_h))
-            .gap(gap)
-            .selection(&pane.selection)
-            .on_select(move |pick| Message::Pane(id, Msg::Pick(pick)))
-            .on_activate(move |i| Message::Pane(id, Msg::Activate(i)))
-            .id(pane.list_id())
-            .radius(ewe::theme::tokens().shape.rounded);
-        container(grid)
-            .padding(pad)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    })
-    .into()
+    let grid = virtual_grid(pane.rows.len(), move |i| tile(files, pane, i, zoom))
+        .cell(Size::new(min_cell, tile_h))
+        .gap(s.space_xs)
+        .selection(&pane.selection)
+        .on_select(move |pick| Message::Pane(id, Msg::Pick(pick)))
+        .on_activate(move |i| Message::Pane(id, Msg::Activate(i)))
+        .id(pane.list_id())
+        .radius(t.shape.rounded);
+    container(grid)
+        .padding(s.space_md)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// `.fm-tile`: the picture box over two lines of name.
@@ -179,22 +171,14 @@ fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
         style::kind_tone(r.kind, r.is_executable())
     };
     let tone = if cut { style::faded(tone) } else { tone };
-    container(icon(r.icon()).px((zoom * GLYPH).round()).class(tone))
-        .center_x(w)
-        .center_y(h)
-        .into()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn eight_columns_in_the_reference_pane() {
-        // the 0.7.0 shot: a 1068px pane, 16px padding each side, 112px tiles, 4px gaps
-        let (cols, cell) = columns(1068.0 - 32.0, 112.0, 4.0);
-        assert_eq!(cols, 8);
-        assert!((cell - 126.0).abs() < 1.0, "{cell}");
-        assert_eq!(columns(50.0, 112.0, 4.0).0, 1);
+    // `.fm-tile .fm-icon svg { stroke-width: 1.5 }`, and a folder's body filled
+    // `color-mix(in srgb, var(--accent) 22%, transparent)` (`.kind-folder`)
+    let mut glyph = vector_icon(r.icon())
+        .px((zoom * GLYPH).round())
+        .stroke_width(TILE_STROKE)
+        .class(tone);
+    if r.dir && !r.hidden {
+        glyph = glyph.fill(Tone::Accent, FOLDER_FILL);
     }
+    container(glyph).center_x(w).center_y(h).into()
 }

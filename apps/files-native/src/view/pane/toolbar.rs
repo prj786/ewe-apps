@@ -61,6 +61,7 @@ pub fn view<'a>(
             Some(text) => text_field("", text.clone())
                 .id(pane.path_id())
                 .mono(true)
+                .borderless(true)
                 .size(ControlSize::Lg)
                 .on_input(move |v| Message::Pane(id, Msg::PathInput(v)))
                 .on_submit(m(Msg::PathSubmit))
@@ -85,6 +86,7 @@ pub fn view<'a>(
         let placeholder = tr!("files-filter");
         let mut f = search_field(placeholder, pane.filter.clone())
             .id(pane.filter_id())
+            .borderless(true)
             .size(ControlSize::Lg)
             .on_input(move |v| Message::Pane(id, Msg::Filter(v)))
             .on_clear(m(Msg::FilterClear))

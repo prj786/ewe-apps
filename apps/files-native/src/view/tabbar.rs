@@ -6,7 +6,7 @@ use ewe::iced::widget::button;
 use ewe::iced::window;
 use ewe::prelude::*;
 use ewe::tr;
-use ewe::widget::{container, ellipsis, icon_button, menu_button, row, space};
+use ewe::widget::{bounded, container, ellipsis, icon_button, menu_button, row, space};
 
 use super::{Layout, menus, ops};
 use crate::app::{Files, Message, Tier, Win, WinMsg};
@@ -58,6 +58,7 @@ pub fn view<'a>(
                 .width(Length::Fill),
         ]
         .spacing(s.space_xs)
+        .width(Length::Fill)
         .height(Length::Fill)
         .align_y(Alignment::Center);
         if selected {
@@ -70,28 +71,19 @@ pub fn view<'a>(
         } else {
             inner = inner.push(space().width(s.space_xs));
         }
-        // `.tab { flex: 0 1 auto; min-width: 96px; max-width: 360px }`: iced has no
-        // min-width, so the chip's width is estimated from its label (Geist 13px
-        // averages about half an em per letter) and clamped to the stylesheet's
+        // `.tab { flex: 0 1 auto; min-width: 96px; max-width: var(--panel-sm) }`:
+        // as wide as its label, bounded (`Fill` on every level down to the label,
+        // so at `max` the name truncates and the close button keeps its room)
         let min = 2.0 * s.control_2xl;
         let max = if layout.tier == Tier::Tiny && !selected {
             min
         } else {
             s.panel_sm
         };
-        let letters = tab.title.chars().count() as f32;
-        let estimate = s.space_s
-            + s.icon_md
-            + s.space_xs
-            + letters * s.font_md * 0.55
-            + s.space_xs
-            + s.icon_lg
-            + s.space_xs;
-        let width = estimate.clamp(min, max);
-        let chip = button(container(inner).center_y(Length::Fill))
+        let chip = button(container(inner).center_y(Length::Fill).width(Length::Fill))
             .class(style::tab(selected))
             .height(s.control_md)
-            .width(width)
+            .width(Length::Fill)
             .padding(Padding {
                 top: 0.0,
                 right: s.space_xs,
@@ -99,8 +91,7 @@ pub fn view<'a>(
                 left: s.space_s,
             })
             .on_press(Message::Win(id, WinMsg::SelectTab(tab.id)));
-        // `.fm-tabs .tab { min-width: calc(var(--control-2xl) * 2) }`
-        let chip = ewe::iced::widget::mouse_area(chip)
+        let chip = ewe::iced::widget::mouse_area(bounded(chip).min_width(min).max_width(max))
             .on_right_press(Message::Menu(menus::Msg::TabPress(id, tab.id)));
         strip = strip.push(chip);
     }

@@ -30,6 +30,7 @@ fn place_icon(name: &str) -> &str {
     match name {
         "file" => "file-text",
         "drive" => "hard-drive",
+        "video" => "film",
         other => other,
     }
 }

@@ -1,0 +1,33 @@
+[package]
+name = "ewe-files-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ewe Files — the file manager of the ewe desktop, on libewe"
+
+[lib]
+name = "ewe_files"
+path = "src/lib.rs"
+
+# `ewe-files-app` once the Tauri app is retired (docs/FILES-LIBEWE.md, phase 4)
+[[bin]]
+name = "ewe-files-next"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "628a2d55e590c53bbd270699d7ad5ee375174340" }
+ewe-app-core = { workspace = true, default-features = false }
+ewe-files-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# the GLib thread: a MainContext + MainLoop for GIO (launching, volumes, mounts)
+glib = "0.18"
+gio = "0.18"
+tokio = { version = "1", features = ["sync"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "628a2d55e590c53bbd270699d7ad5ee375174340", features = ["test-utils"] }
+tempfile = "3"

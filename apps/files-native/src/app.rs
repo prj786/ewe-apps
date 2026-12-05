@@ -1,0 +1,1207 @@
+//! The app: windows, tabs, panes, the places panel, keys, prefs, thumbnails, and
+//! the seams the phase-2 work plugs into. See "Architecture" in
+//! `docs/FILES-LIBEWE.md` for the map; the short version:
+//!
+//! - [`Message`] is a tree. Every window's chrome speaks `Win(id, WinMsg)`, every
+//!   pane `Pane(PaneId, pane::Msg)`, the places panel `Places(id, PlacesMsg)`,
+//!   the shortcut map `Key(Action)` (resolved against the focused window), the
+//!   back end's events `Event`, and each phase-2 area has one arm —
+//!   `Ops(ops::Msg)`, `Dialog(dialogs::Msg)`, `Menu(menus::Msg)`,
+//!   `Look(look::Msg)`, `Devices(devices::Msg)` — routed to its module's `update`.
+//! - Panes are global (`panes: HashMap<PaneId, Pane>`); a window's tabs name
+//!   them. A pane id is unique in the process: watch keys and list ids use it.
+//! - Nothing here touches the disk: every call is a `Task` (`ewe::desktop::blocking`
+//!   or the GLib thread) whose answer is a message.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ewe::app::{App, Args, Core, MAIN, Settings, Window, WindowSpec};
+use ewe::iced::{Size, Subscription, Task, keyboard, window};
+use ewe::prelude::*;
+use ewe::shortcuts::{Shortcut, Shortcuts};
+use ewe::tr;
+use ewe::widget::{ImageLoaded, Images, ToastEvent, Toasts, toast};
+use ewe_files_core::devices::Device;
+use ewe_files_core::places::Place;
+
+use crate::model::format::PathRoot;
+use crate::model::pane::{self, Pane, PaneId, TRASH};
+use crate::model::{Prefs, Row};
+use crate::services::events::Event;
+use crate::services::launch::{Launch, Open};
+use crate::services::thumbs::{MediaLoaded, MediaThumbs, Want};
+use crate::services::{events, glib, thumbs};
+use crate::view::devices as devices_view;
+use crate::view::{dialogs, look, menus, ops};
+
+/// The window's first size (the old `SPEC`).
+pub const WINDOW: Size = Size::new(1100.0, 700.0);
+
+/// A tab's id, unique in the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TabId(pub u64);
+
+/// One tab: one pane, or two side by side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tab {
+    pub id: TabId,
+    pub panes: Vec<PaneId>,
+    /// Which pane is the active one in a split tab.
+    pub active: usize,
+    pub title: String,
+}
+
+impl Tab {
+    pub fn active_pane(&self) -> PaneId {
+        self.panes[self.active.min(self.panes.len() - 1)]
+    }
+    pub fn is_split(&self) -> bool {
+        self.panes.len() > 1
+    }
+}
+
+/// One window's own state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Win {
+    pub tabs: Vec<Tab>,
+    pub active: TabId,
+    /// Compact windows: the places panel floats over the pane this session.
+    pub places_drawer: bool,
+    /// Compact windows: the preview floats over the pane this session.
+    pub preview_overlay: bool,
+    pub size: Size,
+}
+
+impl Win {
+    pub fn tab(&self) -> &Tab {
+        self.tabs
+            .iter()
+            .find(|t| t.id == self.active)
+            .unwrap_or(&self.tabs[0])
+    }
+    pub fn tab_mut(&mut self) -> &mut Tab {
+        let i = self
+            .tabs
+            .iter()
+            .position(|t| t.id == self.active)
+            .unwrap_or(0);
+        &mut self.tabs[i]
+    }
+    pub fn active_pane(&self) -> PaneId {
+        self.tab().active_pane()
+    }
+    /// The window's width tier (`winSize` in App.tsx).
+    pub fn tier(&self) -> Tier {
+        Tier::of(self.size.width)
+    }
+}
+
+/// The window tiers of files.css: wide ≥ 1100, medium 760–1100, compact < 760
+/// (places as a drawer, the preview as an overlay, the header folded into ⋯),
+/// tiny < 480 (the tab strip scrolls).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    Tiny,
+    Compact,
+    Medium,
+    Wide,
+}
+
+impl Tier {
+    // the breakpoints are the stylesheet's container queries, in CSS pixels
+    pub const COMPACT: f32 = 760.0; // ewe-lint: allow
+    pub const MEDIUM: f32 = 1100.0; // ewe-lint: allow
+    pub const TINY: f32 = 480.0; // ewe-lint: allow
+
+    pub fn of(width: f32) -> Tier {
+        if width < Self::TINY {
+            Tier::Tiny
+        } else if width < Self::COMPACT {
+            Tier::Compact
+        } else if width < Self::MEDIUM {
+            Tier::Medium
+        } else {
+            Tier::Wide
+        }
+    }
+    pub fn compact(self) -> bool {
+        matches!(self, Tier::Tiny | Tier::Compact)
+    }
+}
+
+/// What the window's chrome does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WinMsg {
+    NewTab,
+    CloseTab(TabId),
+    SelectTab(TabId),
+    NextTab,
+    PrevTab,
+    /// The pane that was clicked in a split tab becomes the active one.
+    ActivatePane(PaneId),
+    TogglePlaces,
+    TogglePreview,
+    ToggleSplit,
+    NewWindow,
+    /// A click outside the places drawer or the preview overlay closes them.
+    CloseOverlays,
+}
+
+/// What the places panel does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlacesMsg {
+    /// A place row (by its index in `places`).
+    Open(usize),
+    /// A device row: phase 2 (devices) mounts; now it opens a mounted one.
+    Device(String),
+    /// The plug button: Connect to a server… (a dialog, phase 2).
+    Connect,
+}
+
+/// The shortcut map's actions, resolved against the focused window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Back,
+    Forward,
+    Up,
+    Home,
+    Reload,
+    ToggleHidden,
+    EditPath,
+    Filter,
+    ViewGrid,
+    ViewList,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    Split,
+    Preview,
+    NewTab,
+    CloseTab,
+    NewWindow,
+    NextTab,
+    PrevTab,
+    Open,
+    SelectAll,
+    Escape,
+    /// Arrows and Home/End from outside the list (the list handles its own).
+    Move(ewe::selection::Step, bool),
+}
+
+/// The `--shot=` scene's steps (`runShot` in the old App.tsx).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShotStep {
+    /// 600 ms after the first listing: put the window into the scene.
+    Begin,
+    /// A split scene's other pane goes to Documents.
+    OtherPane,
+}
+
+/// Everything that can happen.
+#[derive(Debug, Clone)]
+pub enum Message {
+    Win(window::Id, WinMsg),
+    Pane(PaneId, pane::Msg),
+    Places(window::Id, PlacesMsg),
+    Key(Action),
+    /// A letter typed over the list of the focused window: type-ahead.
+    TypeAhead(window::Id, String),
+    /// A window got or lost the keyboard.
+    WindowFocus(window::Id, bool),
+    /// The back end spoke (`fs-changed`, `devices-changed`, `op-progress`…).
+    Event(Event),
+    PlacesLoaded(Vec<Place>),
+    DevicesLoaded(Vec<Device>),
+    /// A listing landed somewhere: the next frame is "painted".
+    Listed,
+    Painted,
+    /// Rows in view need these thumbnails.
+    ThumbsWanted(Vec<Want>),
+    Image(ImageLoaded),
+    Media(MediaLoaded),
+    /// Open this file with its default app.
+    OpenFile(PathBuf),
+    Opened(Result<(), String>),
+    PrefsSaved,
+    Toast(ToastEvent),
+    Shot(ShotStep),
+    // ---- phase-2 seams: one arm each, routed to the module's update ----------
+    Ops(ops::Msg),
+    Dialog(dialogs::Msg),
+    Menu(menus::Msg),
+    Look(look::Msg),
+    Devices(devices_view::Msg),
+}
+
+/// ewe Files.
+pub struct Files {
+    pub prefs: Prefs,
+    pub home: PathBuf,
+    pub windows: HashMap<window::Id, Win>,
+    pub panes: HashMap<PaneId, Pane>,
+    next_pane: u64,
+    next_tab: u64,
+    /// The window with the keyboard (shortcuts go to its active pane).
+    pub focused: Option<window::Id>,
+    pub places: Vec<Place>,
+    pub devices: Vec<Device>,
+    pub images: Images,
+    pub media: MediaThumbs,
+    pub toasts: Toasts<Message>,
+    paint_pending: bool,
+    /// Launches for windows asked for but not open yet (`window_opened` takes them).
+    pending_windows: VecDeque<Launch>,
+    shot: Option<String>,
+    shot_started: bool,
+    pub shot_size: (Option<f32>, Option<f32>),
+    // ---- phase-2 state, one slot each --------------------------------------
+    pub ops: ops::State,
+    pub dialog: Option<dialogs::Dialog>,
+    pub menu: Option<menus::Open>,
+    pub look: look::State,
+    pub devices_state: devices_view::State,
+}
+
+impl Files {
+    /// An app around these prefs with no window yet (tests and shots add one
+    /// with [`Files::with_window`]). Nothing is read from disk.
+    pub fn new(prefs: Prefs, home: PathBuf) -> Files {
+        Files {
+            prefs,
+            home,
+            windows: HashMap::new(),
+            panes: HashMap::new(),
+            next_pane: 1,
+            next_tab: 1,
+            focused: None,
+            places: Vec::new(),
+            devices: Vec::new(),
+            images: Images::new(),
+            media: MediaThumbs::default(),
+            toasts: Toasts::new(),
+            paint_pending: false,
+            pending_windows: VecDeque::new(),
+            shot: None,
+            shot_started: false,
+            shot_size: (None, None),
+            ops: ops::State::default(),
+            dialog: None,
+            menu: None,
+            look: look::State::default(),
+            devices_state: devices_view::State::default(),
+        }
+    }
+
+    /// The same, with a window whose first tab holds `pane` already listed
+    /// (tests, screenshots).
+    pub fn with_window(mut self, id: window::Id, pane: Pane, size: Size) -> Files {
+        let pane_id = pane.id;
+        self.next_pane = self.next_pane.max(pane_id.0 + 1);
+        let title = pane.title(&self.home, &self.place_labels());
+        self.panes.insert(pane_id, pane);
+        let tab = Tab {
+            id: self.new_tab_id(),
+            panes: vec![pane_id],
+            active: 0,
+            title,
+        };
+        self.windows.insert(
+            id,
+            Win {
+                active: tab.id,
+                tabs: vec![tab],
+                places_drawer: false,
+                preview_overlay: false,
+                size,
+            },
+        );
+        self.focused.get_or_insert(id);
+        self
+    }
+
+    /// The same, with these places.
+    pub fn with_places(mut self, places: Vec<Place>) -> Files {
+        self.places = places;
+        self
+    }
+
+    /// Add a pane to a window's tab (tests, screenshots: a split tab).
+    pub fn with_split(mut self, id: window::Id, pane: Pane) -> Files {
+        let pane_id = pane.id;
+        self.next_pane = self.next_pane.max(pane_id.0 + 1);
+        self.panes.insert(pane_id, pane);
+        if let Some(w) = self.windows.get_mut(&id) {
+            let tab = w.tab_mut();
+            tab.panes.push(pane_id);
+            tab.active = 1;
+        }
+        self
+    }
+
+    fn new_pane_id(&mut self) -> PaneId {
+        let id = PaneId(self.next_pane);
+        self.next_pane += 1;
+        id
+    }
+
+    fn new_tab_id(&mut self) -> TabId {
+        let id = TabId(self.next_tab);
+        self.next_tab += 1;
+        id
+    }
+
+    /// Every place's path and label (tab titles).
+    pub fn place_labels(&self) -> Vec<(PathBuf, String)> {
+        self.places
+            .iter()
+            .map(|p| (PathBuf::from(&p.path), p.label.clone()))
+            .collect()
+    }
+
+    /// Mounted devices as crumb roots ("Pixel › DCIM").
+    pub fn roots(&self) -> Vec<PathRoot> {
+        self.devices
+            .iter()
+            .filter(|d| d.mounted)
+            .filter_map(|d| {
+                d.path
+                    .as_ref()
+                    .filter(|p| p.as_str() != "/")
+                    .map(|p| PathRoot {
+                        label: d.label.clone(),
+                        path: PathBuf::from(p),
+                    })
+            })
+            .collect()
+    }
+
+    pub fn win(&self, id: window::Id) -> Option<&Win> {
+        self.windows.get(&id)
+    }
+
+    /// The focused window, else the main one.
+    pub fn focused_window(&self, core: &Core) -> Option<window::Id> {
+        self.focused
+            .filter(|id| self.windows.contains_key(id))
+            .or(core.window)
+            .filter(|id| self.windows.contains_key(id))
+    }
+
+    /// The active pane of a window.
+    pub fn active_pane_of(&self, id: window::Id) -> Option<PaneId> {
+        self.windows.get(&id).map(Win::active_pane)
+    }
+
+    fn pane_path(&self, id: PaneId) -> PathBuf {
+        self.panes
+            .get(&id)
+            .map(|p| p.path.clone())
+            .unwrap_or_else(|| self.home.clone())
+    }
+
+    /// A folder to open a new tab or window from: the pane's, Home for the Trash.
+    fn folder_from(&self, id: PaneId) -> PathBuf {
+        let p = self.pane_path(id);
+        if p.as_os_str() == TRASH || p.as_os_str().is_empty() {
+            self.home.clone()
+        } else {
+            p
+        }
+    }
+
+    /// Make a pane at `path` (listed by the returned task).
+    fn open_pane(&mut self, open: &Open) -> (PaneId, Task<Message>) {
+        let id = self.new_pane_id();
+        let mut pane = Pane::new(id, open.folder.clone());
+        let task = pane.go(open.folder.clone(), true, &self.prefs, &self.home);
+        let select = pane.select_paths(&open.select);
+        self.panes.insert(id, pane);
+        (id, Task::batch([task, select]))
+    }
+
+    /// Open a tab in a window.
+    fn open_tab(&mut self, win_id: window::Id, open: &Open, activate: bool) -> Task<Message> {
+        let (pane, task) = self.open_pane(open);
+        let title = self.panes[&pane].title(&self.home, &self.place_labels());
+        let tab = Tab {
+            id: self.new_tab_id(),
+            panes: vec![pane],
+            active: 0,
+            title,
+        };
+        let tab_id = tab.id;
+        if let Some(w) = self.windows.get_mut(&win_id) {
+            w.tabs.push(tab);
+            if activate {
+                w.active = tab_id;
+            }
+        }
+        task
+    }
+
+    /// A window's state from a launch: one tab per folder.
+    fn make_window(&mut self, win_id: window::Id, launch: &Launch, size: Size) -> Task<Message> {
+        self.windows.insert(
+            win_id,
+            Win {
+                tabs: Vec::new(),
+                active: TabId(0),
+                places_drawer: false,
+                preview_overlay: false,
+                size,
+            },
+        );
+        let mut tasks = Vec::new();
+        for (i, open) in launch.opens.iter().enumerate() {
+            tasks.push(self.open_tab(win_id, open, i == 0));
+        }
+        Task::batch(tasks)
+    }
+
+    fn drop_pane(&mut self, id: PaneId) {
+        crate::services::watch::set(id, None);
+        self.panes.remove(&id);
+    }
+
+    fn close_tab(&mut self, core: &Core, win_id: window::Id, tab: TabId) -> Task<Message> {
+        let Some(w) = self.windows.get_mut(&win_id) else {
+            return Task::none();
+        };
+        let Some(i) = w.tabs.iter().position(|t| t.id == tab) else {
+            return Task::none();
+        };
+        if w.tabs.len() == 1 {
+            return core.close_window(win_id);
+        }
+        let gone = w.tabs.remove(i);
+        if w.active == tab {
+            w.active = w
+                .tabs
+                .get(i)
+                .or_else(|| w.tabs.get(i.wrapping_sub(1)))
+                .map(|t| t.id)
+                .unwrap_or(w.tabs[0].id);
+        }
+        for p in gone.panes {
+            self.drop_pane(p);
+        }
+        Task::none()
+    }
+
+    fn step_tab(&mut self, win_id: window::Id, delta: i64) {
+        let Some(w) = self.windows.get_mut(&win_id) else {
+            return;
+        };
+        let n = w.tabs.len() as i64;
+        let i = w.tabs.iter().position(|t| t.id == w.active).unwrap_or(0) as i64;
+        w.active = w.tabs[((i + delta).rem_euclid(n)) as usize].id;
+    }
+
+    /// The pane's width and the places / preview columns for a window.
+    pub fn layout(&self, win: &Win) -> crate::view::Layout {
+        crate::view::Layout::of(self, win)
+    }
+
+    fn toggle_split(&mut self, win_id: window::Id) -> Task<Message> {
+        let Some(w) = self.windows.get(&win_id) else {
+            return Task::none();
+        };
+        let layout = self.layout(w);
+        let tab = w.tab().clone();
+        if tab.is_split() {
+            let keep = tab.active_pane();
+            let drop: Vec<PaneId> = tab.panes.iter().copied().filter(|p| *p != keep).collect();
+            for p in drop {
+                self.drop_pane(p);
+            }
+            let w = self.windows.get_mut(&win_id).expect("checked");
+            let t = w.tab_mut();
+            t.panes = vec![keep];
+            t.active = 0;
+            return Task::none();
+        }
+        if layout.main_width < 2.0 * crate::view::Layout::PANE_MIN {
+            self.toasts.push(toast(tr!("files-no-room-split")));
+            return Task::none();
+        }
+        let folder = self.folder_from(tab.active_pane());
+        let (pane, task) = self.open_pane(&Open {
+            folder,
+            select: Vec::new(),
+        });
+        let w = self.windows.get_mut(&win_id).expect("checked");
+        let t = w.tab_mut();
+        t.panes.push(pane);
+        t.active = 1;
+        task
+    }
+
+    fn save_prefs(&self) -> Task<Message> {
+        let prefs = self.prefs.clone();
+        ewe::desktop::blocking(move || {
+            let _ = prefs.save(&ewe::desktop::app_state());
+        })
+        .map(|_| Message::PrefsSaved)
+    }
+
+    /// Refresh the tab titles after a pane moved.
+    fn retitle(&mut self) {
+        let labels = self.place_labels();
+        let home = self.home.clone();
+        let titles: HashMap<PaneId, String> = self
+            .panes
+            .iter()
+            .map(|(id, p)| (*id, p.title(&home, &labels)))
+            .collect();
+        for w in self.windows.values_mut() {
+            for t in &mut w.tabs {
+                if let Some(title) = titles.get(&t.active_pane()) {
+                    t.title = title.clone();
+                }
+            }
+        }
+    }
+
+    fn update_pane(&mut self, id: PaneId, msg: pane::Msg) -> Task<Message> {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return Task::none();
+        };
+        let sorts_everyone = matches!(msg, pane::Msg::ToggleHidden);
+        let (task, prefs_changed) = pane.update(msg, &mut self.prefs, &self.home);
+        self.retitle();
+        if !prefs_changed {
+            return task;
+        }
+        // another pane on the same folder follows a sort or view change; a
+        // hidden toggle lists every pane again (it is global)
+        let mut tasks = vec![task, self.save_prefs()];
+        let others: Vec<PaneId> = self.panes.keys().copied().filter(|p| *p != id).collect();
+        for other in others {
+            let pane = self.panes.get_mut(&other).expect("listed");
+            if sorts_everyone {
+                tasks.push(pane.reload(&self.prefs, &self.home));
+            } else {
+                pane.rebuild(&self.prefs);
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    fn act(&mut self, core: &Core, action: Action) -> Task<Message> {
+        let Some(win_id) = self.focused_window(core) else {
+            return Task::none();
+        };
+        if self.dialog.is_some() || self.menu.is_some() {
+            return Task::none();
+        }
+        let pane = self.active_pane_of(win_id);
+        let pane_msg = |m: pane::Msg| Message::Pane(pane.expect("a window has a pane"), m);
+        let msg = match action {
+            Action::Back => pane_msg(pane::Msg::Back),
+            Action::Forward => pane_msg(pane::Msg::Forward),
+            Action::Up => pane_msg(pane::Msg::Up),
+            Action::Home => pane_msg(pane::Msg::Home),
+            Action::Reload => pane_msg(pane::Msg::Reload),
+            Action::ToggleHidden => pane_msg(pane::Msg::ToggleHidden),
+            Action::EditPath => pane_msg(pane::Msg::EditPath),
+            Action::Filter => pane_msg(pane::Msg::FilterOpen),
+            Action::ViewGrid => pane_msg(pane::Msg::SetView(crate::model::View::Grid)),
+            Action::ViewList => pane_msg(pane::Msg::SetView(crate::model::View::List)),
+            Action::ZoomIn => pane_msg(pane::Msg::Zoom(1)),
+            Action::ZoomOut => pane_msg(pane::Msg::Zoom(-1)),
+            Action::ZoomReset => pane_msg(pane::Msg::ZoomReset),
+            Action::Open => pane_msg(pane::Msg::OpenSelected),
+            Action::SelectAll => pane_msg(pane::Msg::SelectAll),
+            Action::Split => Message::Win(win_id, WinMsg::ToggleSplit),
+            Action::Preview => Message::Win(win_id, WinMsg::TogglePreview),
+            Action::NewTab => Message::Win(win_id, WinMsg::NewTab),
+            Action::CloseTab => {
+                let tab = self.windows[&win_id].active;
+                Message::Win(win_id, WinMsg::CloseTab(tab))
+            }
+            Action::NewWindow => Message::Win(win_id, WinMsg::NewWindow),
+            Action::NextTab => Message::Win(win_id, WinMsg::NextTab),
+            Action::PrevTab => Message::Win(win_id, WinMsg::PrevTab),
+            Action::Escape => {
+                let w = self.windows.get_mut(&win_id).expect("focused");
+                if w.places_drawer || w.preview_overlay {
+                    w.places_drawer = false;
+                    w.preview_overlay = false;
+                    return Task::none();
+                }
+                pane_msg(pane::Msg::Escape)
+            }
+            Action::Move(step, shift) => {
+                let Some(p) = pane.and_then(|p| self.panes.get(&p)) else {
+                    return Task::none();
+                };
+                let len = p.rows.len();
+                let target = step.target(
+                    p.selection.focus().or(p.selection.anchor()),
+                    len,
+                    1.max(len / 20),
+                );
+                let Some(target) = target else {
+                    return Task::none();
+                };
+                let mods = if shift {
+                    keyboard::Modifiers::SHIFT
+                } else {
+                    keyboard::Modifiers::empty()
+                };
+                pane_msg(pane::Msg::Pick(ewe::selection::Pick::Move(target, mods)))
+            }
+        };
+        self.update(core, msg)
+    }
+
+    fn update_win(&mut self, core: &Core, win_id: window::Id, msg: WinMsg) -> Task<Message> {
+        if !self.windows.contains_key(&win_id) {
+            return Task::none();
+        }
+        match msg {
+            WinMsg::NewTab => {
+                let folder = self.folder_from(self.windows[&win_id].active_pane());
+                self.open_tab(
+                    win_id,
+                    &Open {
+                        folder,
+                        select: Vec::new(),
+                    },
+                    true,
+                )
+            }
+            WinMsg::CloseTab(tab) => self.close_tab(core, win_id, tab),
+            WinMsg::SelectTab(tab) => {
+                let w = self.windows.get_mut(&win_id).expect("checked");
+                if w.tabs.iter().any(|t| t.id == tab) {
+                    w.active = tab;
+                }
+                Task::none()
+            }
+            WinMsg::NextTab => {
+                self.step_tab(win_id, 1);
+                Task::none()
+            }
+            WinMsg::PrevTab => {
+                self.step_tab(win_id, -1);
+                Task::none()
+            }
+            WinMsg::ActivatePane(pane) => {
+                let w = self.windows.get_mut(&win_id).expect("checked");
+                let t = w.tab_mut();
+                if let Some(i) = t.panes.iter().position(|p| *p == pane) {
+                    t.active = i;
+                }
+                self.retitle();
+                Task::none()
+            }
+            WinMsg::TogglePlaces => {
+                let compact = self.layout(&self.windows[&win_id]).tier.compact();
+                let w = self.windows.get_mut(&win_id).expect("checked");
+                if compact {
+                    w.places_drawer = !w.places_drawer;
+                    Task::none()
+                } else {
+                    self.prefs.places = !self.prefs.places;
+                    self.save_prefs()
+                }
+            }
+            WinMsg::TogglePreview => {
+                let compact = self.layout(&self.windows[&win_id]).tier.compact();
+                let w = self.windows.get_mut(&win_id).expect("checked");
+                if compact {
+                    w.preview_overlay = !w.preview_overlay;
+                    Task::none()
+                } else {
+                    self.prefs.preview = !self.prefs.preview;
+                    self.save_prefs()
+                }
+            }
+            WinMsg::ToggleSplit => self.toggle_split(win_id),
+            WinMsg::NewWindow => {
+                let folder = self.folder_from(self.windows[&win_id].active_pane());
+                self.pending_windows.push_back(Launch {
+                    opens: vec![Open {
+                        folder,
+                        select: Vec::new(),
+                    }],
+                    ..Default::default()
+                });
+                core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
+            }
+            WinMsg::CloseOverlays => {
+                let w = self.windows.get_mut(&win_id).expect("checked");
+                w.places_drawer = false;
+                w.preview_overlay = false;
+                Task::none()
+            }
+        }
+    }
+
+    fn update_places(&mut self, win_id: window::Id, msg: PlacesMsg) -> Task<Message> {
+        let Some(pane) = self.active_pane_of(win_id) else {
+            return Task::none();
+        };
+        if let Some(w) = self.windows.get_mut(&win_id) {
+            w.places_drawer = false;
+        }
+        match msg {
+            PlacesMsg::Open(i) => {
+                let Some(place) = self.places.get(i).cloned() else {
+                    return Task::none();
+                };
+                match place.state {
+                    "ready" => self.update_pane(pane, pane::Msg::Go(PathBuf::from(place.path))),
+                    "setup" => {
+                        self.toasts.push(toast(tr!("files-place-setup")));
+                        Task::none()
+                    }
+                    _ => Task::done(Message::Devices(devices_view::Msg::ConnectPlace(place.id))),
+                }
+            }
+            PlacesMsg::Device(id) => {
+                let Some(d) = self.devices.iter().find(|d| d.id == id).cloned() else {
+                    return Task::none();
+                };
+                match (d.mounted, d.path) {
+                    (true, Some(path)) => {
+                        self.update_pane(pane, pane::Msg::Go(PathBuf::from(path)))
+                    }
+                    _ => Task::done(Message::Devices(devices_view::Msg::Mount(id))),
+                }
+            }
+            PlacesMsg::Connect => Task::done(Message::Dialog(dialogs::Msg::Open(
+                dialogs::Dialog::Connect,
+            ))),
+        }
+    }
+
+    fn on_event(&mut self, event: Event) -> Task<Message> {
+        match event.name.as_str() {
+            "fs-changed" => {
+                let key = event.payload["key"].as_str().unwrap_or("");
+                match crate::services::watch::pane_of(key) {
+                    Some(id) => self.update_pane(id, pane::Msg::Changed),
+                    None => Task::none(),
+                }
+            }
+            "devices-changed" => devices_view::refresh(),
+            _ => Task::batch([
+                ops::on_event(self, &event),
+                look::on_event(self, &event),
+                devices_view::on_event(self, &event),
+            ]),
+        }
+    }
+
+    /// `--shot=<scene>`: put the window into the scene (`runShot` in App.tsx).
+    fn shot(&mut self, core: &Core, step: ShotStep) -> Task<Message> {
+        let Some(scene) = self.shot.clone() else {
+            return Task::none();
+        };
+        let Some(win_id) = core.window else {
+            return Task::none();
+        };
+        let pane = self.active_pane_of(win_id).expect("a window has a pane");
+        let first = self.panes[&pane]
+            .rows
+            .iter()
+            .position(|r| !r.dir)
+            .or(Some(0))
+            .filter(|_| !self.panes[&pane].rows.is_empty());
+        let select_first = |files: &mut Files| {
+            if let Some(i) = first {
+                files
+                    .panes
+                    .get_mut(&pane)
+                    .expect("pane")
+                    .selection
+                    .select_only(i);
+            }
+        };
+        let documents = self.home.join("Documents");
+        let list = pane::Msg::SetView(crate::model::View::List);
+        let grid = pane::Msg::SetView(crate::model::View::Grid);
+        let later = |step: ShotStep| {
+            Task::future(async move {
+                // the old runShot's own waits, not motion: 600 ms, then 400 ms
+                tokio::time::sleep(Duration::from_millis(400)).await; // ewe-lint: allow
+                Message::Shot(step)
+            })
+        };
+        match (scene.as_str(), step) {
+            ("list", ShotStep::Begin) => {
+                let t = self.update_pane(pane, list);
+                select_first(self);
+                t
+            }
+            ("grid", ShotStep::Begin) => self.update_pane(pane, grid),
+            ("split", ShotStep::Begin) => {
+                Task::batch([self.toggle_split(win_id), later(ShotStep::OtherPane)])
+            }
+            ("split-list", ShotStep::Begin) => {
+                let t = self.update_pane(pane, list);
+                self.prefs.set(
+                    &documents.to_string_lossy(),
+                    crate::model::prefs::PrefPatch::view(crate::model::View::List),
+                );
+                Task::batch([t, self.toggle_split(win_id), later(ShotStep::OtherPane)])
+            }
+            (_, ShotStep::OtherPane) => {
+                // the pane that was there goes to Documents; the new one (active) stays
+                let tab = self.windows[&win_id].tab();
+                let other = tab.panes.get(1 - tab.active.min(1)).copied();
+                match other {
+                    Some(o) => self.update_pane(o, pane::Msg::Go(documents)),
+                    None => Task::none(),
+                }
+            }
+            ("preview", ShotStep::Begin) => {
+                select_first(self);
+                self.update_win(core, win_id, WinMsg::TogglePreview)
+            }
+            ("grid-preview", ShotStep::Begin) => {
+                let t = self.update_pane(pane, grid);
+                select_first(self);
+                Task::batch([t, self.update_win(core, win_id, WinMsg::TogglePreview)])
+            }
+            ("places", ShotStep::Begin) => {
+                let compact = self.layout(&self.windows[&win_id]).tier.compact();
+                let w = self.windows.get_mut(&win_id).expect("main");
+                if compact {
+                    w.places_drawer = true;
+                }
+                Task::none()
+            }
+            ("tabs", ShotStep::Begin) => {
+                let mut tasks = Vec::new();
+                for name in ["Documents", "Pictures", "Music", "Downloads"] {
+                    tasks.push(self.open_tab(
+                        win_id,
+                        &Open {
+                            folder: self.home.join(name),
+                            select: Vec::new(),
+                        },
+                        name == "Music",
+                    ));
+                }
+                Task::batch(tasks)
+            }
+            ("more", ShotStep::Begin) => Task::done(Message::Menu(menus::Msg::Open(
+                menus::MenuKind::More(win_id),
+            ))),
+            _ => Task::none(),
+        }
+    }
+}
+
+impl App for Files {
+    type Message = Message;
+    const ID: &'static str = "ewe-files-app";
+    const NAME: &'static str = "ewe Files";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    fn settings() -> Settings {
+        // no minimum: Hyprland gives a tiled window its tile's size whatever it
+        // asks for (AGENTS.md, "A window has no minimum size")
+        Settings {
+            size: WINDOW,
+            min_size: None,
+            ..Settings::default()
+        }
+    }
+
+    fn init(core: &Core) -> (Self, Task<Message>) {
+        glib::start();
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let prefs = Prefs::load(&ewe::desktop::app_state());
+        let mut app = Files::new(prefs, home.clone());
+        let launch = Launch::parse(&core.args, &home, |p| p.is_dir());
+        app.shot = launch.shot.clone();
+        app.shot_size = launch.shot_size;
+        let mut tasks = Vec::new();
+        if let Some(id) = core.window {
+            app.focused = Some(id);
+            tasks.push(app.make_window(id, &launch, core.window_size));
+        }
+        tasks.push(
+            ewe::desktop::blocking(|| {
+                ewe_files_core::places::compute(&ewe_files_core::places::system_env())
+            })
+            .map(Message::PlacesLoaded),
+        );
+        tasks.push(devices_view::refresh());
+        ewe_app_core::trace::mark("window");
+        (app, Task::batch(tasks))
+    }
+
+    fn update(&mut self, core: &Core, message: Message) -> Task<Message> {
+        match message {
+            Message::Win(id, msg) => self.update_win(core, id, msg),
+            Message::Pane(id, msg) => self.update_pane(id, msg),
+            Message::Places(id, msg) => self.update_places(id, msg),
+            Message::Key(action) => self.act(core, action),
+            Message::TypeAhead(id, text) => match self.active_pane_of(id) {
+                Some(pane) if self.dialog.is_none() && self.menu.is_none() => {
+                    self.update_pane(pane, pane::Msg::TypeAhead(text))
+                }
+                _ => Task::none(),
+            },
+            Message::WindowFocus(id, focused) => {
+                if focused {
+                    self.focused = Some(id);
+                }
+                Task::none()
+            }
+            Message::Event(e) => self.on_event(e),
+            Message::PlacesLoaded(places) => {
+                self.places = places;
+                self.retitle();
+                Task::none()
+            }
+            Message::DevicesLoaded(devices) => {
+                self.devices = devices;
+                self.retitle();
+                Task::none()
+            }
+            Message::Listed => {
+                self.paint_pending = true;
+                match self.shot.take() {
+                    Some(scene) => {
+                        self.shot = Some(scene);
+                        // the scene is set up once, 600 ms after the first listing
+                        if !self.shot_started {
+                            self.shot_started = true;
+                            return Task::future(async {
+                                tokio::time::sleep(Duration::from_millis(600)).await; // ewe-lint: allow
+                                Message::Shot(ShotStep::Begin)
+                            });
+                        }
+                        Task::none()
+                    }
+                    None => Task::none(),
+                }
+            }
+            Message::Painted => {
+                if self.paint_pending {
+                    self.paint_pending = false;
+                    ewe_app_core::trace::mark("painted");
+                }
+                Task::none()
+            }
+            Message::ThumbsWanted(wants) => {
+                let mut tasks = Vec::new();
+                for w in wants {
+                    if w.kind == crate::model::FileKind::Image {
+                        tasks.push(self.images.load(w.source()).map(Message::Image));
+                    } else {
+                        tasks.push(self.media.load(&w).map(Message::Media));
+                    }
+                }
+                Task::batch(tasks)
+            }
+            Message::Image(loaded) => {
+                self.images.update(loaded);
+                Task::none()
+            }
+            Message::Media(loaded) => {
+                self.media.update(loaded);
+                Task::none()
+            }
+            Message::OpenFile(path) => {
+                let uri = path.to_string_lossy().into_owned();
+                glib::call(move || ewe_app_core::mime::launch(None, &[uri])).map(Message::Opened)
+            }
+            Message::Opened(result) => {
+                if let Err(e) = result {
+                    self.toasts.push(toast(e).danger());
+                }
+                Task::none()
+            }
+            Message::PrefsSaved => Task::none(),
+            Message::Toast(event) => match self.toasts.update(event) {
+                Some(m) => Task::done(m),
+                None => Task::none(),
+            },
+            Message::Shot(step) => self.shot(core, step),
+            Message::Ops(msg) => ops::update(self, core, msg),
+            Message::Dialog(msg) => dialogs::update(self, core, msg),
+            Message::Menu(msg) => menus::update(self, core, msg),
+            Message::Look(msg) => look::update(self, core, msg),
+            Message::Devices(msg) => devices_view::update(self, core, msg),
+        }
+    }
+
+    fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
+        match core.window {
+            Some(id) => crate::view::window(self, core, id),
+            None => ewe::widget::space().into(),
+        }
+    }
+
+    fn view_window<'a>(&'a self, core: &'a Core, window: &'a Window) -> Element<'a, Message> {
+        crate::view::window(self, core, window.id)
+    }
+
+    fn title(&self) -> String {
+        match self.windows.values().next() {
+            Some(w) if !w.tabs.is_empty() => format!("{} — {}", w.tab().title, Self::NAME),
+            _ => Self::NAME.to_string(),
+        }
+    }
+
+    fn window_title(&self, _core: &Core, window: &Window) -> String {
+        match self.windows.get(&window.id) {
+            Some(w) if !w.tabs.is_empty() => format!("{} — {}", w.tab().title, Self::NAME),
+            _ => Self::NAME.to_string(),
+        }
+    }
+
+    fn activate(&mut self, core: &Core, args: Args) -> Task<Message> {
+        let launch = Launch::parse(&args, &self.home, |p| p.is_dir());
+        if launch.tab
+            && let Some(win_id) = self.focused_window(core)
+        {
+            let mut tasks = Vec::new();
+            for open in &launch.opens {
+                tasks.push(self.open_tab(win_id, open, true));
+            }
+            return Task::batch([Task::batch(tasks), window::gain_focus(win_id)]);
+        }
+        self.pending_windows.push_back(launch);
+        core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
+    }
+
+    fn window_opened(&mut self, core: &Core, window: &Window) -> Task<Message> {
+        if self.windows.contains_key(&window.id) {
+            return Task::none();
+        }
+        let launch = self.pending_windows.pop_front().unwrap_or_else(|| Launch {
+            opens: vec![Open {
+                folder: self.home.clone(),
+                select: Vec::new(),
+            }],
+            ..Default::default()
+        });
+        self.focused = Some(window.id);
+        let _ = core;
+        self.make_window(window.id, &launch, window.size)
+    }
+
+    fn window_closed(&mut self, _core: &Core, window: Window) -> Task<Message> {
+        if let Some(w) = self.windows.remove(&window.id) {
+            for t in w.tabs {
+                for p in t.panes {
+                    self.drop_pane(p);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn shortcuts(&self) -> Shortcuts<Message> {
+        use ewe::selection::Step;
+        let k = |keys: &str, a: Action| Shortcut::new(keys, Message::Key(a));
+        Shortcuts::new([
+            k("Alt+Up", Action::Up),
+            k("Alt+Left", Action::Back),
+            k("Alt+Right", Action::Forward),
+            k("Alt+Home", Action::Home),
+            k("Backspace", Action::Back),
+            k("Ctrl+H", Action::ToggleHidden),
+            k("Ctrl+L", Action::EditPath).global(),
+            k("Ctrl+F", Action::Filter),
+            k("Ctrl+1", Action::ViewGrid),
+            k("Ctrl+2", Action::ViewList),
+            k("Ctrl+=", Action::ZoomIn),
+            k("Ctrl++", Action::ZoomIn),
+            k("Ctrl+-", Action::ZoomOut),
+            k("Ctrl+0", Action::ZoomReset),
+            k("F5", Action::Reload),
+            k("Ctrl+R", Action::Reload),
+            k("F3", Action::Split).global(),
+            k("F9", Action::Preview).global(),
+            k("Ctrl+T", Action::NewTab).global(),
+            k("Ctrl+W", Action::CloseTab).global(),
+            k("Ctrl+N", Action::NewWindow).global(),
+            k("Ctrl+Tab", Action::NextTab).global(),
+            k("Ctrl+Shift+Tab", Action::PrevTab).global(),
+            k("Enter", Action::Open),
+            k("Ctrl+A", Action::SelectAll),
+            k("Esc", Action::Escape).global(),
+            k("Down", Action::Move(Step::Next, false)),
+            k("Up", Action::Move(Step::Previous, false)),
+            k("Shift+Down", Action::Move(Step::Next, true)),
+            k("Shift+Up", Action::Move(Step::Previous, true)),
+            k("Home", Action::Move(Step::First, false)),
+            k("End", Action::Move(Step::Last, false)),
+            k("Shift+Home", Action::Move(Step::First, true)),
+            k("Shift+End", Action::Move(Step::Last, true)),
+        ])
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        let mut subs = vec![
+            events::subscription().map(Message::Event),
+            thumbs::subscription().map(Message::ThumbsWanted),
+            self.toasts.subscription().map(Message::Toast),
+            window::events().filter_map(|(id, e)| match e {
+                window::Event::Focused => Some(Message::WindowFocus(id, true)),
+                window::Event::Unfocused => Some(Message::WindowFocus(id, false)),
+                _ => None,
+            }),
+            ewe::iced::event::listen_with(type_ahead),
+        ];
+        if self.paint_pending {
+            // one frame after a listing: the mark that says "painted"
+            subs.push(window::frames().map(|_| Message::Painted));
+        }
+        Subscription::batch(subs)
+    }
+}
+
+/// A printable character no widget took, with no Ctrl or Alt: type-ahead into
+/// the filter (`e.key.length === 1` in the old `onKey`).
+fn type_ahead(
+    event: ewe::iced::Event,
+    status: ewe::iced::event::Status,
+    window: window::Id,
+) -> Option<Message> {
+    if status == ewe::iced::event::Status::Captured {
+        return None;
+    }
+    let ewe::iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        text: Some(text),
+        modifiers,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    let t = text.as_str();
+    if t.chars().count() != 1 || t.chars().any(char::is_control) || t == " " {
+        return None;
+    }
+    Some(Message::TypeAhead(window, t.to_string()))
+}
+
+/// Rows of a pane the preview pane shows (phase 2 fills the content in).
+pub fn preview_row(files: &Files, win: &Win) -> Option<Row> {
+    files
+        .panes
+        .get(&win.active_pane())
+        .and_then(|p| p.only_selected().cloned())
+}
+
+/// The home folder as `Path` for views.
+pub fn home(files: &Files) -> &Path {
+    &files.home
+}

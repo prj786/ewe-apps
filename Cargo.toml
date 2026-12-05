@@ -4,6 +4,7 @@ members = [
   "crates/core",
   "crates/files-core",
   "apps/files/src-tauri",
+  "apps/files-native",
   "apps/player/src-tauri",
   "apps/viewer/src-tauri",
 ]

@@ -99,5 +99,79 @@ files-free = { $size } free
 files-nothing-selected = Nothing selected
 files-nothing-selected-hint = Select one file to see it here.
 
+## Look: the preview pane's details
+files-type = Type
+files-version = Version
+files-open = Open
+files-close-preview = Close the preview (F9)
+
+## Look: quick look
+files-look-meta = { $index } of { $count } · { $size }
+files-open-default = Open with the default app
+files-close-esc = Close (Esc)
+files-previous = Previous
+files-next = Next
+files-cannot-show = This file cannot be shown here.
+files-loading = Loading…
+files-could-not-read = Could not read { $name }
+files-could-not-open = Could not open { $name }
+files-first-2mb = Showing the first 2 MB.
+files-read-as = Read as { $encoding }.
+files-md-preview = Preview
+files-md-source = Source
+files-first-pages = Showing the first 60 of { $count } pages.
+files-path-copied = Path copied
+files-play = Play
+files-pause = Pause
+files-mute = Mute
+files-unmute = Unmute
+files-back-15 = Skip back 15 seconds
+files-forward-15 = Skip forward 15 seconds
+
+## Look: search
+files-search = Search
+files-search-close = Close search
+files-search-everywhere = Search everywhere
+files-search-in = Search in { $place } and its folders
+files-search-anything = Anything
+files-search-folders = Folders
+files-search-images = Images
+files-search-videos = Videos
+files-search-audio = Audio
+files-search-documents = Documents
+files-search-archives = Archives
+files-search-code = Code
+files-search-any-time = Any time
+files-search-today = Today
+files-search-week = This week
+files-search-month = This month
+files-search-year = This year
+files-search-any-size = Any size
+files-search-small = Under 1 MB
+files-search-medium = 1–100 MB
+files-search-big = Over 100 MB
+files-search-hidden = Hidden files too
+files-plocate-yes = Uses plocate: the whole machine, fast
+files-plocate-no = plocate is not installed
+files-search-everywhere-label = Everywhere
+files-search-in-root = In { $place } and its folders
+files-search-last-days = last { $days } days
+files-back-to-folder = Back to the folder
+files-search-title = Search: { $query }
+files-search-status = { $count ->
+        [one] { $count } result
+       *[other] { $count } results
+    }{ $running ->
+        [yes] …
+       *[no] {""}
+    } for “{ $query }”{ $everywhere ->
+        [yes] {" "}everywhere
+       *[no] {""}
+    }
+files-nothing-found = Nothing found
+files-searching = Searching…
+files-col-where = Where
+files-narrow-down = Narrow down
+
 ## Until phase 2 lands
 files-soon = Not in this build yet

@@ -100,5 +100,79 @@ files-free = თავისუფალია { $size }
 files-nothing-selected = არაფერია არჩეული
 files-nothing-selected-hint = აირჩიეთ ერთი ფაილი, რომ აქ ნახოთ.
 
+## Look: the preview pane's details
+# TODO: native review
+files-type = ტიპი
+files-version = ვერსია
+files-open = გახსნა
+files-close-preview = გადახედვის დახურვა (F9)
+
+## Look: quick look
+# TODO: native review
+files-look-meta = { $index } / { $count } · { $size }
+files-open-default = ნაგულისხმევი აპით გახსნა
+files-close-esc = დახურვა (Esc)
+files-previous = წინა
+files-next = შემდეგი
+files-cannot-show = ამ ფაილის აქ ჩვენება ვერ ხერხდება.
+files-loading = იტვირთება…
+files-could-not-read = { $name } ვერ წავიკითხე
+files-could-not-open = { $name } ვერ გაიხსნა
+files-first-2mb = ნაჩვენებია პირველი 2 მბ.
+files-read-as = წაკითხულია როგორც { $encoding }.
+files-md-preview = გადახედვა
+files-md-source = წყარო
+files-first-pages = ნაჩვენებია { $count } გვერდიდან პირველი 60.
+files-path-copied = მისამართი დაკოპირდა
+files-play = დაკვრა
+files-pause = პაუზა
+files-mute = ხმის გამორთვა
+files-unmute = ხმის ჩართვა
+files-back-15 = 15 წამით უკან
+files-forward-15 = 15 წამით წინ
+
+## Look: search
+# TODO: native review
+files-search = ძიება
+files-search-close = ძიების დახურვა
+files-search-everywhere = ყველგან ძიება
+files-search-in = ძიება: { $place } და მისი საქაღალდეები
+files-search-anything = ყველაფერი
+files-search-folders = საქაღალდეები
+files-search-images = სურათები
+files-search-videos = ვიდეოები
+files-search-audio = აუდიო
+files-search-documents = დოკუმენტები
+files-search-archives = არქივები
+files-search-code = კოდი
+files-search-any-time = ნებისმიერ დროს
+files-search-today = დღეს
+files-search-week = ამ კვირაში
+files-search-month = ამ თვეში
+files-search-year = წელს
+files-search-any-size = ნებისმიერი ზომა
+files-search-small = 1 მბ-ზე ნაკლები
+files-search-medium = 1–100 მბ
+files-search-big = 100 მბ-ზე მეტი
+files-search-hidden = დამალული ფაილებიც
+files-plocate-yes = იყენებს plocate-ს: მთელი კომპიუტერი, სწრაფად
+files-plocate-no = plocate არ არის დაყენებული
+files-search-everywhere-label = ყველგან
+files-search-in-root = { $place } და მისი საქაღალდეები
+files-search-last-days = ბოლო { $days } დღე
+files-back-to-folder = საქაღალდეში დაბრუნება
+files-search-title = ძიება: { $query }
+files-search-status = { $count } შედეგი{ $running ->
+        [yes] …
+       *[no] {""}
+    } „{ $query }“{ $everywhere ->
+        [yes] {" "}ყველგან
+       *[no] {""}
+    }
+files-nothing-found = ვერაფერი მოიძებნა
+files-searching = ვეძებ…
+files-col-where = სად
+files-narrow-down = დავიწროება
+
 ## Until phase 2 lands
 files-soon = ამ ვერსიაში ჯერ არ არის

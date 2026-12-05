@@ -248,3 +248,183 @@ pub fn kind_tone(kind: crate::model::FileKind, executable: bool) -> theme::Text 
 }
 
 pub use ewe::theme::Tone;
+
+// ---- look (phase 2d): quick look, its documents, the search strip ----------
+
+/// `.mv`: the quick look over the window — `black` at 94 %, `neutral-50` text.
+pub fn viewer_backdrop() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let c = &t.tokens().color;
+        container::Style {
+            background: Some(bg(c.black.with_alpha(0.94))),
+            text_color: Some(color(c.neutral_50)),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.mv .iconbtn`: `neutral-300`; hover `neutral-0` at 12 % behind `neutral-0`.
+pub fn viewer_button() -> Button<'static> {
+    Button::custom(|t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        match status {
+            button::Status::Hovered | button::Status::Pressed => plain(
+                Some(c.neutral_0.with_alpha(0.12)),
+                c.neutral_0,
+                tk.shape.secondary,
+            ),
+            _ => plain(None, c.neutral_300, tk.shape.secondary),
+        }
+    })
+}
+
+/// `.mv-nav`: a round `control-2xl` button, `neutral-0` at 10 % (22 % on hover),
+/// `neutral-50` chevron.
+pub fn viewer_nav() -> Button<'static> {
+    Button::custom(|t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let a = match status {
+            button::Status::Hovered | button::Status::Pressed => 0.22,
+            _ => 0.10,
+        };
+        plain(Some(c.neutral_0.with_alpha(a)), c.neutral_50, tk.shape.full)
+    })
+}
+
+/// `.mv-image`: `secondary` corners and `0 space-s space-lg` of `black` at 60 %.
+pub fn picture_frame() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            border: rounded(tk.shape.secondary),
+            shadow: Shadow {
+                color: color(tk.color.black.with_alpha(0.6)),
+                offset: ewe::iced::Vector::new(0.0, tk.size.space_s),
+                blur_radius: tk.size.space_lg,
+            },
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.mv-video`: `black` behind the picture, `secondary` corners.
+pub fn video_frame() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.black)),
+            border: rounded(tk.shape.secondary),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// The media controls' bar over the picture (and under an audio file's name):
+/// `black` at 55 %, `primary` corners, `neutral-50` text.
+pub fn media_bar() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.black.with_alpha(0.55))),
+            text_color: Some(color(tk.color.neutral_50)),
+            border: rounded(tk.shape.primary),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.mv-audio-art`: `accent` 18 % into `black`, `rounded`, an `accent` glyph.
+pub fn audio_art() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.black.mix(c.accent, 0.18))),
+            text_color: Some(color(c.accent)),
+            border: rounded(tk.shape.rounded),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.tv`: the text or Markdown sheet — `surface-raised`, a `border-subtle`
+/// line, `rounded`, `text-primary`. (Its `shadow-float` fell on the 94 % black
+/// of the quick look and never showed; drawn under tiny-skia it darkened the
+/// sheet itself after a partial redraw, so it is left out.)
+pub fn sheet() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.surface_raised)),
+            text_color: Some(color(c.text_primary)),
+            border: outline(c.border_subtle, tk.shape.border_1, tk.shape.rounded),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.pdf`: the pages' well — `neutral-900`, `rounded`.
+pub fn pdf_well() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.neutral_900)),
+            border: rounded(tk.shape.rounded),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.pdf-page` / `.fm-preview-img.paper`: white paper with `shadow-float`.
+pub fn paper() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.neutral_0)),
+            shadow: shadow(tk.shadow.float),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.tv-note`: a `border-subtle` line above muted words.
+pub fn sheet_note() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            text_color: Some(color(tk.color.text_muted)),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.fm-searchbar`: the strip over search results — `accent-subtle` behind
+/// `accent-text`.
+pub fn search_strip() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let c = &t.tokens().color;
+        container::Style {
+            background: Some(bg(c.accent_subtle)),
+            text_color: Some(color(c.accent_text)),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.btn--ghost` inside the search strip: the strip's `accent-text`, a
+/// `surface-hover` fill on hover.
+pub fn strip_button() -> Button<'static> {
+    Button::custom(|t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        match status {
+            button::Status::Hovered | button::Status::Pressed => {
+                plain(Some(c.surface_hover), c.text_primary, tk.shape.secondary)
+            }
+            _ => plain(None, c.text_primary, tk.shape.secondary),
+        }
+    })
+}

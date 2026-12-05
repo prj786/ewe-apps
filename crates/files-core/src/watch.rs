@@ -97,6 +97,11 @@ impl Watches {
         );
     }
 
+    /// Whether `key` has a watch.
+    pub fn has(&self, key: &str) -> bool {
+        self.inner.lock().unwrap().contains_key(key)
+    }
+
     /// Drop every watch of a window (`<label>/…`).
     pub fn drop_window(&self, label: &str) {
         let prefix = format!("{label}/");

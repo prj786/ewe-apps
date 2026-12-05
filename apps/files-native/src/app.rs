@@ -303,6 +303,9 @@ pub enum Message {
     Media(MediaLoaded),
     /// Open this file with its default app.
     OpenFile(PathBuf),
+    /// A second launch's arguments, read off the UI thread (`is_dir` on each
+    /// path): what it asks for.
+    Activated(Launch),
     Opened(Result<(), String>),
     PrefsSaved,
     Toast(ToastEvent),
@@ -589,6 +592,25 @@ impl Files {
     pub fn open_window_with(&mut self, core: &Core, launch: Launch) -> Task<Message> {
         self.pending_windows.push_back(launch);
         core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
+    }
+
+    /// What a second launch asked for (`activate`, parsed off the UI thread):
+    /// `--tab` opens tabs in the focused window, `--install=` its small window,
+    /// anything else a window.
+    pub fn activated(&mut self, core: &Core, launch: Launch) -> Task<Message> {
+        if launch.tab
+            && let Some(win_id) = self.focused_window(core)
+        {
+            let mut tasks = Vec::new();
+            for open in &launch.opens {
+                tasks.push(self.open_tab(win_id, open, true));
+            }
+            return Task::batch([Task::batch(tasks), window::gain_focus(win_id)]);
+        }
+        if let Some(card) = launch.install.clone() {
+            return devices_view::open_install_window(self, core, card);
+        }
+        self.open_window_with(core, launch)
     }
 
     fn drop_pane(&mut self, id: PaneId) {
@@ -1248,6 +1270,7 @@ impl App for Files {
                 Task::none()
             }
             Message::OpenFile(path) => dialogs::open_file(self, core, path),
+            Message::Activated(launch) => self.activated(core, launch),
             Message::Opened(result) => {
                 if let Err(e) = result {
                     self.toasts.push(toast(e).danger());
@@ -1306,21 +1329,12 @@ impl App for Files {
         }
     }
 
-    fn activate(&mut self, core: &Core, args: Args) -> Task<Message> {
-        let launch = Launch::parse(&args, &self.home, |p| p.is_dir());
-        if launch.tab
-            && let Some(win_id) = self.focused_window(core)
-        {
-            let mut tasks = Vec::new();
-            for open in &launch.opens {
-                tasks.push(self.open_tab(win_id, open, true));
-            }
-            return Task::batch([Task::batch(tasks), window::gain_focus(win_id)]);
-        }
-        if let Some(card) = launch.install.clone() {
-            return devices_view::open_install_window(self, core, card);
-        }
-        self.open_window_with(core, launch)
+    fn activate(&mut self, _core: &Core, args: Args) -> Task<Message> {
+        // which paths are folders is a `stat` each — on a hung mount one that
+        // never answers: off the UI thread, then `Activated`
+        let home = self.home.clone();
+        ewe::desktop::blocking(move || Launch::parse(&args, &home, |p| p.is_dir()))
+            .map(Message::Activated)
     }
 
     fn window_opened(&mut self, core: &Core, window: &Window) -> Task<Message> {

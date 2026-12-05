@@ -176,9 +176,15 @@ fn f2_names_one_row_inline_and_several_in_rename_many() {
     }
 }
 
+/// While a row is being renamed the window's keys are held (Del is the field's,
+/// a letter is typed, not filtered) — but Esc always ends the rename and Enter
+/// always commits it, also when the key reaches the shortcut map alone because
+/// the field's row is scrolled out of the virtual list's window (the keyboard
+/// was dead there: nothing could end the rename).
 #[test]
-fn the_rename_field_keeps_the_keys_and_esc_only_stops_it() {
+fn the_rename_field_keeps_the_keys_and_esc_ends_it_from_anywhere() {
     let (mut app, core) = files();
+    let w = win(&core);
     select(&mut app, &core, &["README.md"]);
     let _ = app.update(&core, Message::Ops(Ops::Rename(PaneId(1))));
     assert!(app.ops.renaming.is_some());
@@ -186,16 +192,18 @@ fn the_rename_field_keeps_the_keys_and_esc_only_stops_it() {
     let del = key(&app, Key::Named(Named::Delete), Modifiers::empty());
     let _ = app.update(&core, del);
     assert_eq!(app.ops.asking(), 0, "no job was asked for");
-    let _ = app.update(&core, Message::TypeAhead(win(&core), "x".into()));
+    let _ = app.update(&core, Message::TypeAhead(w, "x".into()));
     assert_eq!(
         app.panes[&PaneId(1)].filter,
         "",
         "letters are the field's too"
     );
-    // Esc stops the rename; the map's Esc that follows it is spent
-    let _ = app.update(&core, Message::Ops(Ops::RenameCancel));
-    assert!(app.ops.renaming.is_none());
+    let tabs = app.windows[&w].tabs.len();
+    let _ = app.update(&core, Message::Key(Action::NewTab));
+    assert_eq!(app.windows[&w].tabs.len(), tabs, "Ctrl+T is held too");
+    // the map's Esc (the field is off screen): the rename ends, the selection stays
     let _ = app.update(&core, Message::Key(Action::Escape));
+    assert!(app.ops.renaming.is_none(), "Esc ends the rename");
     assert_eq!(
         app.panes[&PaneId(1)].selected()[0].name,
         "README.md",
@@ -204,6 +212,24 @@ fn the_rename_field_keeps_the_keys_and_esc_only_stops_it() {
     // the next Esc is the window's again
     let _ = app.update(&core, Message::Key(Action::Escape));
     assert!(app.panes[&PaneId(1)].selection.is_empty());
+
+    // the field's own Esc (on screen): it says RenameCancel, and the global
+    // Esc that echoes through the map is spent
+    select(&mut app, &core, &["README.md"]);
+    let _ = app.update(&core, Message::Ops(Ops::Rename(PaneId(1))));
+    let _ = app.update(&core, Message::Ops(Ops::RenameCancel));
+    assert!(app.ops.renaming.is_none());
+    let _ = app.update(&core, Message::Key(Action::Escape));
+    assert_eq!(app.panes[&PaneId(1)].selected()[0].name, "README.md");
+
+    // the map's Enter (the field is off screen): the typed name is committed,
+    // the row is not opened
+    let _ = app.update(&core, Message::Ops(Ops::Rename(PaneId(1))));
+    let _ = app.update(&core, Message::Ops(Ops::RenameInput("notes.md".into())));
+    let _ = app.update(&core, Message::Key(Action::Open));
+    assert!(app.ops.renaming.is_none(), "Enter commits the rename");
+    assert!(app.toasts.is_empty());
+    assert_eq!(app.panes[&PaneId(1)].selected()[0].name, "README.md");
 }
 
 #[test]

@@ -727,12 +727,11 @@ impl Files {
         let Some(win_id) = self.focused_window(core) else {
             return Task::none();
         };
-        if self.dialog.is_some()
-            || self.menu.is_some()
-            || self.look.viewing(win_id)
-            || ops::intercept(self, win_id, action)
-        {
+        if self.dialog.is_some() || self.menu.is_some() || self.look.viewing(win_id) {
             return Task::none();
+        }
+        if let Some(task) = ops::intercept(self, win_id, action) {
+            return task;
         }
         let pane = self.active_pane_of(win_id);
         let pane_msg = |m: pane::Msg| Message::Pane(pane.expect("a window has a pane"), m);

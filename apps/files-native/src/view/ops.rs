@@ -425,8 +425,14 @@ pub fn holds_keys(files: &Files, win: window::Id) -> bool {
     files.ops.waiting_in(win).is_some() || renaming_live(files)
 }
 
-/// `act`'s gate: `true` when the shortcut map must leave `action` alone.
-pub fn intercept(files: &mut Files, win: window::Id, action: Action) -> bool {
+/// `act`'s gate: `true` when the shortcut map must leave `action` alone — or
+/// the area took it: while a row is being renamed, Esc ends the rename and
+/// Enter commits it wherever the key lands. The field takes both itself while
+/// it is on screen; scrolled out of the virtual list's window it is gone, and
+/// the keys reach the map alone (0.7.0's unmounted `<input>` lost the typed
+/// name and left `renaming` set; here the name is kept and the keys still end
+/// it).
+pub fn intercept(files: &mut Files, win: window::Id, action: Action) -> Option<Task<Message>> {
     // Esc that stopped a rename comes back through the map (it is global): spent
     const ESC_ECHO: Duration = Duration::from_millis(400); // ewe-lint: allow
     if action == Action::Escape
@@ -436,9 +442,33 @@ pub fn intercept(files: &mut Files, win: window::Id, action: Action) -> bool {
             .take()
             .is_some_and(|t| t.elapsed() < ESC_ECHO)
     {
-        return true;
+        return Some(Task::none());
     }
-    holds_keys(files, win)
+    if renaming_live(files) {
+        return Some(match action {
+            Action::Escape => cancel_rename(files, false),
+            Action::Open => commit_renaming(files),
+            _ => Task::none(),
+        });
+    }
+    holds_keys(files, win).then(Task::none)
+}
+
+/// Esc: the rename stops, nothing changes. `eat`: the field's own Esc, whose
+/// echo through the global shortcut is spent next (`intercept`).
+fn cancel_rename(files: &mut Files, eat: bool) -> Task<Message> {
+    if files.ops.renaming.take().is_some() && eat {
+        files.ops.eaten_escape = Some(Instant::now());
+    }
+    Task::none()
+}
+
+/// Enter (or a press outside the field): the name typed is committed.
+fn commit_renaming(files: &mut Files) -> Task<Message> {
+    match files.ops.renaming.take() {
+        Some(r) => commit_rename(files, r),
+        None => Task::none(),
+    }
 }
 
 /// A rename whose row is still in its pane (one that is gone must not keep
@@ -613,16 +643,8 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
             }
             Task::none()
         }
-        Msg::RenameCommit => match files.ops.renaming.take() {
-            Some(r) => commit_rename(files, r),
-            None => Task::none(),
-        },
-        Msg::RenameCancel => {
-            if files.ops.renaming.take().is_some() {
-                files.ops.eaten_escape = Some(Instant::now());
-            }
-            Task::none()
-        }
+        Msg::RenameCommit => commit_renaming(files),
+        Msg::RenameCancel => cancel_rename(files, true),
         Msg::Renamed(pane, Ok(path)) => {
             reload(files, pane).chain(Task::done(Message::Ops(Msg::Select(pane, vec![path]))))
         }

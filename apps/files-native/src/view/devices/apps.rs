@@ -93,7 +93,9 @@ pub struct Apps {
     pub tiles: Vec<Activity>,
     live_key: String,
     heard: bool,
-    pub icons: HashMap<PathBuf, (IconStamp, Option<IconPair>)>,
+    /// Card icons by path and the stamp they were decoded for (two panes may
+    /// show one card at two stamps for a moment: each gets its own).
+    pub icons: HashMap<(PathBuf, IconStamp), Option<IconPair>>,
     next: u64,
     /// `eep open` requests → the "Opening…" toast their error replaces.
     opening: HashMap<u64, ToastId>,
@@ -455,17 +457,45 @@ fn icon_of<'a>(files: &'a Files, row: &Row) -> Option<&'a IconPair> {
         return None;
     }
     let stamp = (row.mtime, app.bundle);
-    match files.devices_state.apps.icons.get(&row.path) {
-        Some((s, pair)) if *s == stamp => pair.as_ref(),
-        Some(_) => {
-            crate::services::devices::forget_icon(&row.path);
-            crate::services::devices::want_icon(&row.path);
-            None
-        }
+    match files
+        .devices_state
+        .apps
+        .icons
+        .get(&(row.path.clone(), stamp))
+    {
+        Some(pair) => pair.as_ref(),
         None => {
-            crate::services::devices::want_icon(&row.path);
+            crate::services::devices::want_icon(&row.path, stamp);
             None
         }
+    }
+}
+
+/// Icons kept before the ones no pane shows are let go.
+const ICONS_KEPT: usize = 256;
+
+/// A card's icon was decoded for `stamp`: keep it; past [`ICONS_KEPT`], drop
+/// the icons of cards (or stamps) no pane shows any more.
+pub fn icon_loaded(files: &mut Files, path: PathBuf, stamp: IconStamp, pair: Option<IconPair>) {
+    crate::services::devices::answered_icon(&path, stamp);
+    let icons = &mut files.devices_state.apps.icons;
+    icons.insert((path, stamp), pair);
+    if icons.len() > ICONS_KEPT {
+        let shown: std::collections::HashSet<(&Path, IconStamp)> = files
+            .panes
+            .values()
+            .flat_map(|p| p.rows.iter())
+            .filter_map(|r| {
+                r.app
+                    .as_ref()
+                    .map(|a| (r.path.as_path(), (r.mtime, a.bundle)))
+            })
+            .collect();
+        files
+            .devices_state
+            .apps
+            .icons
+            .retain(|(p, s), _| shown.contains(&(p.as_path(), *s)));
     }
 }
 
@@ -1409,5 +1439,73 @@ mod tests {
     #[test]
     fn grey_keeps_alpha() {
         assert_eq!(grayscale(&[255, 0, 0, 128]), vec![54, 54, 54, 128]);
+    }
+
+    fn card_row(path: &str, mtime: i64) -> Row {
+        let mut r = Row::demo(path, false, 10, mtime);
+        r.app = Some(ewe_app_core::eep::AppCard {
+            name: "GIMP".into(),
+            id: "gimp".into(),
+            version: String::new(),
+            kind: String::new(),
+            icon: true,
+            system: false,
+            from: String::new(),
+            ready: true,
+            bundle: false,
+        });
+        r
+    }
+
+    /// Two panes that disagree about a card's mtime (one listed before the card
+    /// changed, one after) took the one icon slot from each other on every
+    /// frame: forget, ask, decode, forever. Each stamp is asked for once and
+    /// kept; once both are in, nothing is asked again.
+    #[test]
+    fn two_panes_at_two_stamps_of_a_card_ask_once_each() {
+        use crate::model::{PaneId, Prefs};
+        use crate::services::devices::icon_asked;
+        let path = "/Applications/icon-stamp-test/GIMP.eep";
+        let (old, new) = (card_row(path, 1_000), card_row(path, 2_000));
+        let prefs = Prefs::default();
+        let win = ewe::iced::window::Id::unique();
+        let files = Files::new(prefs.clone(), PathBuf::from("/h"))
+            .with_window(
+                win,
+                crate::model::Pane::demo(PaneId(1), "/Applications", vec![old.clone()], &prefs),
+                ewe::iced::Size::new(1280.0, 720.0),
+            )
+            .with_split(
+                win,
+                crate::model::Pane::demo(PaneId(2), "/Applications", vec![new.clone()], &prefs),
+            );
+        let mut files = files;
+        let (s_old, s_new) = ((1_000, false), (2_000, false));
+        assert!(icon_of(&files, &old).is_none());
+        assert!(icon_of(&files, &new).is_none());
+        let p = PathBuf::from(path);
+        assert!(
+            icon_asked(&p, s_old) && icon_asked(&p, s_new),
+            "one ask each"
+        );
+        // both answers land, in either order
+        icon_loaded(&mut files, p.clone(), s_new, None);
+        icon_loaded(&mut files, p.clone(), s_old, None);
+        for _ in 0..3 {
+            let _ = icon_of(&files, &old);
+            let _ = icon_of(&files, &new);
+        }
+        assert!(
+            !icon_asked(&p, s_old) && !icon_asked(&p, s_new),
+            "asked again after both answered"
+        );
+        assert!(
+            files
+                .devices_state
+                .apps
+                .icons
+                .contains_key(&(p.clone(), s_old))
+        );
+        assert!(files.devices_state.apps.icons.contains_key(&(p, s_new)));
     }
 }

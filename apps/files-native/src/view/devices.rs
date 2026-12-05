@@ -304,7 +304,7 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
             Task::none()
         }
         Msg::IconLoaded(path, stamp, pair) => {
-            files.devices_state.apps.icons.insert(path, (stamp, pair));
+            apps::icon_loaded(files, path, stamp, pair);
             Task::none()
         }
         Msg::OpenApp { path, .. } => apps::open_app(files, path),
@@ -458,9 +458,12 @@ pub fn on_event(files: &mut Files, event: &Event) -> Task<Message> {
             let Some(path) = p["path"].as_str().map(PathBuf::from) else {
                 return Task::none();
             };
-            let stamp = apps::row_at(files, &path)
-                .map(|r| (r.mtime, r.app.as_ref().is_some_and(|a| a.bundle)))
-                .unwrap_or_default();
+            // the stamp of the row that asked, never looked up again here: two
+            // panes that disagree about a card's mtime asked for one each
+            let stamp = (
+                p["mtime"].as_i64().unwrap_or_default(),
+                p["bundle"].as_bool().unwrap_or_default(),
+            );
             ewe::desktop::blocking(move || {
                 let pair = apps::decode_icon(&path);
                 (path, pair)

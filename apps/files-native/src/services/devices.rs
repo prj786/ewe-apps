@@ -6,7 +6,8 @@
 //!
 //! Also the queue of eep card icons the rows want: a row builder runs in `view`
 //! (or in a virtual list's `layout`), where no message can be sent, so it calls
-//! [`want_icon`] and the path comes back once as an `app-icon` event.
+//! [`want_icon`] and the path (with the row's stamp) comes back once as an
+//! `app-icon` event.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -72,30 +73,52 @@ pub fn file_manager_claimed() -> bool {
     FM1_CLAIMED.load(Ordering::SeqCst)
 }
 
-static ASKED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+/// The card icons asked for and not answered yet, by path and the stamp the
+/// row that asked carries (`mtime`, `bundle`).
+static ASKED: Mutex<Option<HashSet<IconKey>>> = Mutex::new(None);
 
-/// A row in view needs the icon its card embeds: asked once per path (until
-/// [`forget_icon`]), answered by an `app-icon {path}` event.
-pub fn want_icon(path: &Path) {
+/// A card icon: the card's path and the row's stamp (`mtime`, `bundle`).
+type IconKey = (PathBuf, (i64, bool));
+
+/// A row in view needs the icon its card embeds, as the row knows the card
+/// (`stamp`): asked once per path and stamp until [`answered_icon`], answered
+/// by an `app-icon {path, mtime, bundle}` event that carries the stamp back —
+/// never looked up again (two panes that disagree about a card's mtime each
+/// get theirs, instead of taking the slot from each other for ever).
+pub fn want_icon(path: &Path, stamp: (i64, bool)) {
     let Ok(mut asked) = ASKED.lock() else { return };
     if asked
         .get_or_insert_with(HashSet::new)
-        .insert(path.to_path_buf())
+        .insert((path.to_path_buf(), stamp))
     {
         events::emit(
             "app-icon",
-            serde_json::json!({ "path": path.to_string_lossy() }),
+            serde_json::json!({
+                "path": path.to_string_lossy(),
+                "mtime": stamp.0,
+                "bundle": stamp.1,
+            }),
         );
     }
 }
 
-/// Ask again next time (the card changed: a dropped card became its app's folder).
-pub fn forget_icon(path: &Path) {
+/// The icon of `path` at `stamp` landed: it is in the table now.
+pub fn answered_icon(path: &Path, stamp: (i64, bool)) {
     if let Ok(mut asked) = ASKED.lock()
         && let Some(set) = asked.as_mut()
     {
-        set.remove(path);
+        set.remove(&(path.to_path_buf(), stamp));
     }
+}
+
+/// Tests: whether `path` at `stamp` is asked for and not answered.
+#[cfg(test)]
+pub fn icon_asked(path: &Path, stamp: (i64, bool)) -> bool {
+    ASKED
+        .lock()
+        .ok()
+        .and_then(|a| a.as_ref().map(|s| s.contains(&(path.to_path_buf(), stamp))))
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

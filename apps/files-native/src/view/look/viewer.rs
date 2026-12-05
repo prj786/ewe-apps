@@ -147,6 +147,19 @@ pub struct Viewer {
     pub markdown: Option<Vec<ewe::widget::markdown::Item>>,
     /// The window's scale factor (device pixels per logical pixel).
     pub scale: f32,
+    /// The `look-ready` trace mark was taken for this file.
+    pub marked: bool,
+}
+
+impl Viewer {
+    /// `EWE_APPS_TRACE`: the file is on the stage (first picture, text, page or
+    /// frame) — `scripts/perf.sh` with `PERF_MARK=look-ready`.
+    pub fn ready(&mut self) {
+        if !self.marked {
+            self.marked = true;
+            ewe_app_core::trace::mark("look-ready");
+        }
+    }
 }
 
 impl Viewer {
@@ -226,8 +239,10 @@ pub fn open(files: &mut Files, win: window::Id, pane: PaneId) -> Task<Message> {
             md_source: false,
             markdown: None,
             scale,
+            marked: false,
         },
     );
+    ewe_app_core::trace::mark("look");
     Task::batch([
         load(files, win),
         window::scale_factor(win).map(move |f| Message::Look(Msg::ScaleFactor(win, f))),
@@ -258,6 +273,7 @@ pub fn go_to(files: &mut Files, win: window::Id, index: usize) -> Task<Message> 
     v.actual = false;
     v.md_source = false;
     v.markdown = None;
+    v.marked = false;
     v.content = Content::Loading;
     files.look.seq += 1;
     v.seq = files.look.seq;
@@ -996,7 +1012,6 @@ fn controls<'a>(win: window::Id, m: &'a MediaLook) -> Element<'a, Message> {
         .min(len.max(0.0));
     let time = |d: f32| {
         text(media::format_time(Duration::from_secs_f32(d.max(0.0))))
-            .font(ewe::font::MONO)
             .size(s.font_xs)
             .class(ewe::theme::Text::Role(c.neutral_300))
     };
@@ -1035,7 +1050,7 @@ fn controls<'a>(win: window::Id, m: &'a MediaLook) -> Element<'a, Message> {
         top: s.space_xxs,
         bottom: s.space_xxs,
     })
-    .class(style::media_bar())
+    .class(style::media_bar(m.video))
     .width(Length::Fill)
     .into()
 }

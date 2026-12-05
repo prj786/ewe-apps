@@ -326,10 +326,19 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
         }
         Msg::Picture(d) => {
             files.look.pictures.update((*d).clone());
+            if let Some(v) = files
+                .look
+                .viewers
+                .values_mut()
+                .find(|v| v.row().is_some_and(|r| r.path == d.path))
+            {
+                v.ready();
+            }
             Task::none()
         }
         Msg::Text(win, seq, r) => {
             if let Some(v) = with_viewer(files, win, seq) {
+                v.ready();
                 v.content = match r {
                     Ok(t) => {
                         v.markdown = t
@@ -396,6 +405,7 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
                     p.pages.insert(i, (*page).clone());
                 }
             }
+            v.ready();
             Task::none()
         }
         Msg::PdfScrolled(win, offset, height) => {
@@ -547,8 +557,16 @@ fn on_media(files: &mut Files, e: media::Event) -> Task<Message> {
         return Task::none();
     };
     match e {
-        media::Event::Frame(_, f) => m.frame = Some(f),
-        media::Event::Duration(_, d) => m.duration = Some(d),
+        media::Event::Frame(_, f) => {
+            m.frame = Some(f);
+            v.ready();
+        }
+        media::Event::Duration(_, d) => {
+            m.duration = Some(d);
+            if !m.video {
+                v.ready();
+            }
+        }
         media::Event::Position(_, p) => {
             if m.seeking.is_none() {
                 m.position = p;

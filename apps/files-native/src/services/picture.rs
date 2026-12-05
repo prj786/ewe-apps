@@ -86,8 +86,14 @@ pub fn decode(path: &Path, max: Option<u32>) -> Result<Picture, String> {
     if let Some(max) = max
         && (img.width() > max || img.height() > max)
     {
-        // Triangle (bilinear) is the speed/quality middle for a downscale this size
-        img = img.resize(max, max, image::imageops::FilterType::Triangle);
+        // far bigger than shown (a phone photo): the fast box average, which
+        // looks the same at a quarter of the size and costs a fraction of a
+        // filtered resize; near the size shown: bilinear (Triangle)
+        img = if img.width().max(img.height()) > 2 * max {
+            img.thumbnail(max, max)
+        } else {
+            img.resize(max, max, image::imageops::FilterType::Triangle)
+        };
     }
     let rgba = img.into_rgba8();
     let (width, height) = rgba.dimensions();

@@ -191,16 +191,20 @@ fn details<'a>(files: &'a Files, r: &Row) -> Element<'a, Message> {
         .map(|(k, _)| measure(k, s.font_xs))
         .fold(0.0, f32::max)
         .ceil();
+    // the page's line height (`.props-grid` only made the letters smaller)
+    let line = ewe::iced::widget::text::LineHeight::Absolute(s.line_md.into());
     let mut col = column![].spacing(s.space_xs);
     for (k, v) in pairs {
         col = col.push(
             row![
                 text(k)
                     .size(s.font_xs)
+                    .line_height(line)
                     .class(ewe::theme::Text::Muted)
                     .width(names_w),
                 text(v)
                     .size(s.font_xs)
+                    .line_height(line)
                     .wrapping(ewe::iced::widget::text::Wrapping::WordOrGlyph)
                     .width(Length::Fill),
             ]

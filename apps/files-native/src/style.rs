@@ -321,13 +321,19 @@ pub fn video_frame() -> Container<'static> {
     })
 }
 
-/// The media controls' bar over the picture (and under an audio file's name):
-/// `black` at 55 %, `primary` corners, `neutral-50` text.
-pub fn media_bar() -> Container<'static> {
-    Container::custom(|t: &Theme| {
+/// The media controls' bar, `primary` corners, `neutral-50` text: over a
+/// video `black` at 55 %; under an audio file's name (on the quick look's black)
+/// `neutral-0` at 16 %, the grey bar WebKit's audio controls were.
+pub fn media_bar(over_video: bool) -> Container<'static> {
+    Container::custom(move |t: &Theme| {
         let tk = t.tokens();
+        let fill = if over_video {
+            tk.color.black.with_alpha(0.55)
+        } else {
+            tk.color.neutral_0.with_alpha(0.16)
+        };
         container::Style {
-            background: Some(bg(tk.color.black.with_alpha(0.55))),
+            background: Some(bg(fill)),
             text_color: Some(color(tk.color.neutral_50)),
             border: rounded(tk.shape.primary),
             ..container::Style::default()

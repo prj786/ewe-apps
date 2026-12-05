@@ -142,9 +142,14 @@ impl Pictures {
         load(path.to_path_buf(), max)
     }
 
+    /// Keep `d`; at most one full-size decode (`max: None`) is ever kept — a
+    /// 100 % view of a 48-megapixel photo is 190 MB of pixels, and the one
+    /// shown is the only one that can be looked at.
     pub fn update(&mut self, d: Decoded) {
         self.pending.retain(|(p, m)| !(*p == d.path && *m == d.max));
-        self.kept.retain(|k| !(k.path == d.path && k.max == d.max));
+        self.kept.retain(|k| {
+            !(k.path == d.path && k.max == d.max) && !(d.max.is_none() && k.max.is_none())
+        });
         self.kept.push_front(d);
         self.kept.truncate(Self::KEEP);
     }
@@ -187,6 +192,32 @@ mod tests {
         let small = decode(&p, Some(2000)).unwrap();
         assert!(!small.is_reduced());
         assert!(decode(&dir.path().join("none.png"), None).is_err());
+    }
+
+    #[test]
+    fn at_most_one_full_size_decode_is_kept() {
+        let mut pics = Pictures::default();
+        let full = |i: u32| Decoded {
+            path: PathBuf::from(format!("/p/{i}.png")),
+            max: None,
+            result: Err("x".into()),
+        };
+        pics.update(full(1));
+        pics.update(Decoded {
+            path: PathBuf::from("/p/1.png"),
+            max: Some(10),
+            result: Err("x".into()),
+        });
+        pics.update(full(2));
+        assert!(pics.get(Path::new("/p/2.png"), None).is_some());
+        assert!(
+            pics.get(Path::new("/p/1.png"), None).is_none(),
+            "the earlier full-size decode went"
+        );
+        assert!(
+            pics.get(Path::new("/p/1.png"), Some(10)).is_some(),
+            "the fitted one stays"
+        );
     }
 
     #[test]

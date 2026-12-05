@@ -308,6 +308,10 @@ impl State {
     pub fn asking(&self) -> usize {
         self.asked.len()
     }
+    /// Whether the end of job `id` is still remembered (until it is dismissed).
+    pub fn remembers(&self, id: u64) -> bool {
+        self.settled.contains(&id)
+    }
     /// Test seam: a job as `op-progress` reported it.
     pub fn report(&mut self, job: Job) {
         match self.jobs.iter_mut().find(|j| j.id == job.id) {
@@ -580,6 +584,7 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
         Msg::Dismiss(id) => {
             files.ops.queue.dismiss(id);
             files.ops.jobs.retain(|j| j.id != id);
+            files.ops.settled.remove(&id);
             Task::none()
         }
         Msg::ClearFinished(win) => {
@@ -591,6 +596,7 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
                 .collect();
             for id in &done {
                 files.ops.queue.dismiss(*id);
+                files.ops.settled.remove(id);
             }
             files.ops.jobs.retain(|j| !done.contains(&j.id));
             Task::none()
@@ -743,6 +749,12 @@ pub fn update(files: &mut Files, _core: &Core, msg: Msg) -> Task<Message> {
             None => Task::none(),
         },
     }
+}
+
+/// The window was closed: its panel's state goes with it (its jobs stay in the
+/// queue and are reported like any other's).
+pub fn window_closed(files: &mut Files, win: window::Id) {
+    files.ops.panel.remove(&win);
 }
 
 /// List a pane's folder again (the Trash too).

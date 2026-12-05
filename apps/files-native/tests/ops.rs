@@ -428,6 +428,25 @@ fn shift_delete_asks_first() {
     assert_eq!(app.ops.asking(), 1, "the Delete job is asked for");
 }
 
+/// What the area remembers about a job goes with the job, and a window's panel
+/// state with the window (neither grew without bound before).
+#[test]
+fn a_dismissed_job_and_a_closed_window_are_forgotten() {
+    let (mut app, core) = files();
+    let w = win(&core);
+    let _ = app.update(&core, progress(w, 4, "copy", "done", serde_json::json!({})));
+    assert!(app.ops.remembers(4));
+    let _ = app.update(&core, Message::Ops(Ops::Dismiss(4)));
+    assert!(!app.ops.remembers(4));
+    let _ = app.update(&core, progress(w, 5, "copy", "done", serde_json::json!({})));
+    let _ = app.update(&core, Message::Ops(Ops::ClearFinished(w)));
+    assert!(!app.ops.remembers(5));
+    let _ = app.update(&core, Message::Ops(Ops::SetPanel(w, true)));
+    assert!(app.ops.panel_open(w));
+    ewe_files::view::ops::window_closed(&mut app, w);
+    assert!(!app.ops.panel_open(w));
+}
+
 #[test]
 fn empty_trash_says_how_many_go() {
     let (mut app, core) = app_at(TRASH, vec![], View::List);

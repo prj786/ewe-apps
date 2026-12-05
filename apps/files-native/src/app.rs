@@ -1345,6 +1345,7 @@ impl App for Files {
     fn window_closed(&mut self, _core: &Core, window: Window) -> Task<Message> {
         devices_view::window_closed(self, window.id);
         look::forget_window(self, window.id);
+        ops::window_closed(self, window.id);
         if let Some(w) = self.windows.remove(&window.id) {
             for t in w.tabs {
                 for p in t.panes {

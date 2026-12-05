@@ -40,6 +40,12 @@ apps/{files,player,viewer}          index.html, vite.config.ts (ports 5181/5182/
                                     App.tsx, app.css}; src-tauri/{Cargo.toml, tauri.conf.json,
                                     capabilities/default.json, icons/, src/lib.rs (SPEC + run)}
 apps/files                          ewe Files: see the section "ewe Files" below
+crates/files-core                   ewe-files-core: ewe Files' Tauri-free back end (fs, ops, trash,
+                                    archive, search, places, props, watch, apps, misc, devices, phones,
+                                    dbus; events through an `Emit` callback); the Tauri app re-exports it
+apps/files-native                   ewe Files on libewe (binary `ewe-files-next` until the switch):
+                                    docs/FILES-LIBEWE.md is its plan and architecture; the core is built
+                                    with `default-features = false` there (no Tauri, no GTK)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)

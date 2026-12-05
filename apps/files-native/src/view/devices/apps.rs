@@ -1116,22 +1116,39 @@ pub fn remove_apps(files: &mut Files, paths: Vec<PathBuf>) -> Task<Message> {
         );
     }
     if !cards.is_empty() {
-        let verb = removal_verb(files, &cards);
-        let first = cards[0].display.clone();
-        let n = cards.len();
-        let what: Vec<PathBuf> = cards.into_iter().map(|r| r.path).collect();
-        tasks.push(
-            ewe::desktop::blocking(move || trash_cards(&what)).map(move |r| {
-                Message::Devices(Msg::CardsTrashed {
-                    verb,
-                    first: first.clone(),
-                    n,
-                    result: r,
-                })
-            }),
-        );
+        let what: Vec<PathBuf> = cards.iter().map(|r| r.path.clone()).collect();
+        // through the operations' journal (Undo, the one toast) when a pane
+        // shows the cards; a card no pane shows goes straight
+        match pane_showing(files, &what[0]) {
+            Some(pane) => tasks.push(crate::view::ops::trash_in(files, pane, what)),
+            None => {
+                let verb = removal_verb(files, &cards);
+                let first = cards[0].display.clone();
+                let n = cards.len();
+                tasks.push(
+                    ewe::desktop::blocking(move || trash_cards(&what)).map(move |r| {
+                        Message::Devices(Msg::CardsTrashed {
+                            verb,
+                            first: first.clone(),
+                            n,
+                            result: r,
+                        })
+                    }),
+                );
+            }
+        }
     }
     Task::batch(tasks)
+}
+
+/// A pane that lists `path` (its row is there): the one its trash job forgets
+/// the row from.
+pub fn pane_showing(files: &Files, path: &Path) -> Option<crate::model::PaneId> {
+    files
+        .panes
+        .iter()
+        .find(|(_, p)| p.rows.iter().any(|r| r.path == path))
+        .map(|(id, _)| *id)
 }
 
 /// Cards to the Trash (off the UI thread).

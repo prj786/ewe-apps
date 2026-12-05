@@ -1037,6 +1037,13 @@ fn trash_paths(files: &mut Files, pane: PaneId, chosen: Vec<PathBuf>) -> Task<Me
     Task::batch(tasks)
 }
 
+/// Move `paths` of pane `pane` to the Trash the way Del does — the journal
+/// (Undo), the one toast ("Hid X", "Cancelled installing X" for cards in
+/// Applications). The devices area's Hide app / Cancel install come here.
+pub fn trash_in(files: &mut Files, pane: PaneId, paths: Vec<PathBuf>) -> Task<Message> {
+    trash_paths(files, pane, paths)
+}
+
 /// Shift+Del (`confirmDelete`): app folders to eep, the rest after a Confirm.
 fn confirm_delete(
     files: &mut Files,

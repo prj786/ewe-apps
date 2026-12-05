@@ -281,6 +281,18 @@ pub fn update(files: &mut Files, core: &ewe::app::Core, at: Where, msg: ViewMsg)
                 return Task::none();
             };
             v.cancelled = true;
+            let request = v.request;
+            // through the operations' journal (Undo, "Cancelled installing X")
+            // when a pane shows the card; the small --install= window has none
+            if let Some(pane) = apps::pane_showing(files, &path) {
+                let trash = crate::view::ops::trash_in(files, pane, vec![path]);
+                let closed = if request.is_none() {
+                    close(files, core, at)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([trash, closed]);
+            }
             ewe::desktop::blocking(move || apps::trash_cards(&[path]))
                 .map(move |r| Message::Devices(Msg::Install(at, ViewMsg::Cancelled(r))))
         }

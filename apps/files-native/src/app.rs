@@ -209,6 +209,8 @@ pub enum Action {
     QuickLook,
     /// Ctrl+Shift+F (look): search from this folder.
     Search,
+    /// The Menu key / Shift+F10 (menus): the selection's menu, else the background's.
+    Menu,
 }
 
 /// The `--shot=` scene's steps (`runShot` in the old App.tsx).
@@ -283,6 +285,8 @@ pub struct Files {
     pub menu: Option<menus::Open>,
     pub look: look::State,
     pub devices_state: devices_view::State,
+    /// The menus' own state (tools, templates, phones; 2b).
+    pub menu_state: menus::State,
 }
 
 impl Files {
@@ -312,6 +316,7 @@ impl Files {
             menu: None,
             look: look::State::default(),
             devices_state: devices_view::State::default(),
+            menu_state: menus::State::default(),
         }
     }
 
@@ -460,6 +465,38 @@ impl Files {
             }
         }
         task
+    }
+
+    /// Open in new tab (a menu): a tab at `folder`, behind the open one unless `activate`.
+    pub fn open_tab_at(
+        &mut self,
+        win_id: window::Id,
+        folder: PathBuf,
+        activate: bool,
+    ) -> Task<Message> {
+        self.open_tab(
+            win_id,
+            &Open {
+                folder,
+                select: Vec::new(),
+            },
+            activate,
+        )
+    }
+
+    /// Open in new window (a menu): a window with these folders as tabs.
+    pub fn open_window_at(&mut self, core: &Core, folders: Vec<PathBuf>) -> Task<Message> {
+        self.pending_windows.push_back(Launch {
+            opens: folders
+                .into_iter()
+                .map(|folder| Open {
+                    folder,
+                    select: Vec::new(),
+                })
+                .collect(),
+            ..Default::default()
+        });
+        core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
     }
 
     /// A window's state from a launch: one tab per folder.
@@ -617,6 +654,10 @@ impl Files {
         if self.dialog.is_some() || self.menu.is_some() {
             return Task::none();
         }
+        // the Esc that closed a menu or a dialog reaches the map too (Esc is global)
+        if action == Action::Escape && self.menu_state.swallows_escape() {
+            return Task::none();
+        }
         let pane = self.active_pane_of(win_id);
         let pane_msg = |m: pane::Msg| Message::Pane(pane.expect("a window has a pane"), m);
         let msg = match action {
@@ -680,6 +721,7 @@ impl Files {
                 Message::Look(crate::view::look::Msg::QuickLook(pane))
             }
             Action::Search => Message::Look(crate::view::look::Msg::ToggleSearch(win_id)),
+            Action::Menu => Message::Menu(menus::Msg::Key(win_id)),
             Action::Escape => {
                 let w = self.windows.get_mut(&win_id).expect("focused");
                 if w.places_drawer || w.preview_overlay {
@@ -849,6 +891,7 @@ impl Files {
                 ops::on_event(self, &event),
                 look::on_event(self, &event),
                 devices_view::on_event(self, &event),
+                dialogs::on_event(self, &event),
             ]),
         }
     }
@@ -949,6 +992,9 @@ impl Files {
             ("more", ShotStep::Begin) => Task::done(Message::Menu(menus::Msg::Open(
                 menus::MenuKind::More(win_id),
             ))),
+            (scene, ShotStep::Begin) if dialogs::SCENES.contains(&scene) => {
+                dialogs::shot(self, core, scene, win_id, pane)
+            }
             _ => Task::none(),
         }
     }
@@ -984,7 +1030,9 @@ impl App for Files {
         if let Some(id) = core.window {
             app.focused = Some(id);
             tasks.push(app.make_window(id, &launch, core.window_size));
+            tasks.push(dialogs::launch(&mut app, core, &launch));
         }
+        tasks.push(menus::load(home.clone()));
         tasks.push(
             ewe::desktop::blocking(|| {
                 ewe_files_core::places::compute(&ewe_files_core::places::system_env())
@@ -1069,10 +1117,7 @@ impl App for Files {
                 self.media.update(loaded);
                 Task::none()
             }
-            Message::OpenFile(path) => {
-                let uri = path.to_string_lossy().into_owned();
-                glib::call(move || ewe_app_core::mime::launch(None, &[uri])).map(Message::Opened)
-            }
+            Message::OpenFile(path) => dialogs::open_file(self, core, path),
             Message::Opened(result) => {
                 if let Err(e) = result {
                     self.toasts.push(toast(e).danger());
@@ -1145,8 +1190,8 @@ impl App for Files {
             ..Default::default()
         });
         self.focused = Some(window.id);
-        let _ = core;
-        self.make_window(window.id, &launch, window.size)
+        let made = self.make_window(window.id, &launch, window.size);
+        Task::batch([made, dialogs::launch(self, core, &launch)])
     }
 
     fn window_closed(&mut self, _core: &Core, window: Window) -> Task<Message> {
@@ -1210,6 +1255,8 @@ impl App for Files {
             k("Alt+Enter", Action::Properties),
             k("Space", Action::QuickLook),
             k("Ctrl+Shift+F", Action::Search),
+            k("ContextMenu", Action::Menu),
+            k("Shift+F10", Action::Menu),
         ])
     }
 

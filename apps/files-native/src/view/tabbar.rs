@@ -100,6 +100,8 @@ pub fn view<'a>(
             })
             .on_press(Message::Win(id, WinMsg::SelectTab(tab.id)));
         // `.fm-tabs .tab { min-width: calc(var(--control-2xl) * 2) }`
+        let chip = ewe::iced::widget::mouse_area(chip)
+            .on_right_press(Message::Menu(menus::Msg::TabPress(id, tab.id)));
         strip = strip.push(chip);
     }
     strip = strip.push(
@@ -120,10 +122,14 @@ pub fn view<'a>(
             .on_press(Message::Look(super::look::Msg::ToggleSearch(id))),
     );
     if compact {
-        bar = bar.push(menu_button(
-            icon_button("ellipsis", tr!("files-more")),
-            menus::more_menu(files, id),
-        ));
+        // its id: `--shot=more` opens the same menu under it
+        bar = bar.push(
+            container(menu_button(
+                icon_button("ellipsis", tr!("files-more")),
+                menus::more_menu(files, id),
+            ))
+            .id(menus::more_id(id)),
+        );
     } else {
         bar = bar.push(
             icon_button("columns-2", tr!("files-split-tip"))

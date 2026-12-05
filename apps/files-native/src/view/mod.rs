@@ -219,7 +219,7 @@ pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'
         .height(Length::Fill);
     let with_toasts = toaster(ground, &files.toasts, Message::Toast);
     let _ = core;
-    modal(with_toasts, dialogs::view(files))
+    menus::layer(files, id, modal(with_toasts, dialogs::view(files)))
 }
 
 /// A `surface-raised` column (places, preview, the top bar).

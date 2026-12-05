@@ -248,3 +248,32 @@ pub fn kind_tone(kind: crate::model::FileKind, executable: bool) -> theme::Text 
 }
 
 pub use ewe::theme::Tone;
+
+/// `.approw--more` ("Other apps…" in Open with): an app row's shape,
+/// `text-secondary`, `surface-hover` under the pointer.
+pub fn app_row_more() -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let r = tk.shape.secondary;
+        match status {
+            button::Status::Hovered | button::Status::Pressed => {
+                plain(Some(c.surface_hover), c.text_secondary, r)
+            }
+            _ => plain(None, c.text_secondary, r),
+        }
+    })
+}
+
+/// The kit's `.seg` well, stretched to a dialog body's width (its choices stay
+/// at the start): `surface-sunken`, a 1px `border-subtle`, the `primary` radius.
+pub fn segmented_well() -> Container<'static> {
+    Container::custom(move |t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.surface_sunken)),
+            border: theme::outline(tk.color.border_subtle, tk.shape.border_1, tk.shape.primary),
+            ..container::Style::default()
+        }
+    })
+}

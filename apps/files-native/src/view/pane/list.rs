@@ -191,7 +191,7 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
     if cols.kind {
         cells = cells.push(cell(tr!(r.kind.label_id()), KIND_WIDTH, false));
     }
-    let c = container(cells)
+    let mut c = container(cells)
         .height(s.control_lg)
         .padding(Padding {
             left: s.space_s,
@@ -200,11 +200,18 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
         })
         .width(Length::Fill)
         .align_y(Alignment::Center);
-    if selected {
+    if pane.selection.focus() == Some(i) {
+        // the Menu key opens the selection's menu under this row
+        c = c.id(crate::view::menus::cursor_id(pane.id));
+    }
+    let c: Element<'a, Message> = if selected {
         c.class(style::selected(t.shape.secondary)).into()
     } else {
         c.into()
-    }
+    };
+    ewe::iced::widget::mouse_area(c)
+        .on_right_press(Message::Menu(crate::view::menus::Msg::RowPress(pane.id, i)))
+        .into()
 }
 
 /// The row's 16px icon: a thumbnail when there is one, else the kind's glyph in

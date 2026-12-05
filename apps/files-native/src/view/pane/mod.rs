@@ -141,6 +141,9 @@ pub fn view<'a>(
         grid::view(files, pane, &vp)
     };
 
+    // a right press on no row: the background's menu (rows take theirs first)
+    let content = ewe::iced::widget::mouse_area(content)
+        .on_right_press(Message::Menu(crate::view::menus::Msg::BackgroundPress(id)));
     column![
         bar,
         divider().full(),

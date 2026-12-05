@@ -101,3 +101,164 @@ files-nothing-selected-hint = Select one file to see it here.
 
 ## Until phase 2 lands
 files-soon = Not in this build yet
+
+## Menus (phase 2b: App.tsx's entry, background, place, device and tab menus)
+files-open = Open
+files-open-in-new-tab = Open in new tab
+files-open-in-new-window = Open in new window
+files-open-in-other-pane = Open in the other pane
+files-quick-look = Quick look
+files-open-with = Open with…
+files-extract-here = Extract here
+files-extract-to = Extract to…
+files-make-app = Make an app
+files-run = Run…
+files-set-wallpaper = Set as wallpaper
+files-compress = Compress…
+files-cut = Cut
+files-copy = Copy
+files-paste = Paste
+files-paste-into = Paste into folder
+files-copy-to = Copy to “{ $name }”
+files-move-to = Move to “{ $name }”
+files-rename = Rename
+files-rename-many = Rename…
+files-create-link = Create link
+files-create-links = Create links
+files-copy-path = Copy path
+files-copy-paths = Copy paths
+files-open-terminal = Open in Terminal
+files-move-to-trash = Move to Trash
+files-delete-forever = Delete forever
+files-properties = Properties
+files-restore = Restore
+files-install-now = Install now
+files-try-again = Try again
+files-remove-app = Remove app
+files-remove-apps = Remove { $count } apps
+files-hide-app = Hide app
+files-hide-apps = Hide { $count } apps
+files-cancel-install = Cancel install
+files-cancel-installs = Cancel { $count } installs
+files-empty-trash = Empty Trash
+files-select-all = Select all
+files-get-apps = Get apps…
+files-refresh = Refresh
+files-new-file = New file
+files-empty-file = Empty file
+files-view = View
+files-duplicate-tab = Duplicate tab
+files-move-to-new-window = Move to new window
+files-close-tab = Close tab
+files-close-other-tabs = Close other tabs
+files-disconnect = Disconnect
+files-eject = Eject safely
+files-sync-keep = Keep in your account…
+files-sync-settings = Sync settings…
+files-send-to = Send to { $name }
+files-send-to-phone = Send to phone
+
+## What the menus say back
+files-path-copied = Path copied
+files-wallpaper-set = Wallpaper set
+files-sync-opening = Opening ewe Sync…
+files-sync-could-not-open = Could not open ewe Sync
+files-sync-missing = ewe Sync is not installed
+files-your-phone = your phone
+files-sending-to = Sending to { $name }…
+files-sent-one = Sent to { $name }
+files-sent-many = Sent { $count } files to { $name }
+files-sent-some = { $sent }; { $failed } of { $asked } could not be sent
+files-send-failed = Could not send to { $name }
+files-restore-first = Restore it first to open it
+files-compressing = Compressing…
+files-created = Created “{ $name }”
+files-extracted = Extracted “{ $name }”
+files-komble-opening = Komble is opening…
+files-now-opens = { $app } now opens { $kind }
+
+## Dialogs: Properties
+files-n-items = { $count } items
+files-about = About
+files-permissions = Permissions
+files-open-with-tab = Open with
+files-size = Size
+files-where = Where
+files-link-to = Link to
+files-type = Type
+files-modified = Modified
+files-accessed = Accessed
+files-changed = Changed
+files-on = On
+files-free-of = {" "}· { $free } free of { $total }
+files-counting = Counting…
+files-n-files = { $count ->
+    [one] { $count } file
+   *[other] { $count } files
+}
+files-n-folders = { $count ->
+    [one] { $count } folder
+   *[other] { $count } folders
+}
+files-owner = Owner
+files-group = Group
+files-others = Others
+files-mode = Mode
+files-perm-none = None
+files-perm-read = Read
+files-perm-read-write = Read and write
+files-can-open = Can open
+files-can-run = Can run
+files-only-owner = Only the owner can change these.
+files-type-opens-with = Files of this type ({ $kind }) open with { $app }.
+files-type-opens-with-none = Files of this type ({ $kind }) open with no app yet.
+files-no-app-says = No app says it opens this type.
+files-always-use-app = Always use this app
+files-done = Done
+
+## Dialogs: Open with
+files-open-with-title = Open with
+files-choose-app-for = Choose an app for “{ $name }”.
+files-default = Default
+files-other-apps = Other apps…
+files-find-app = Find an app
+files-no-app-named = No app with that name
+files-no-app-yet = No app opens this yet
+files-komble-can-find = Komble can find one.
+files-always-use = Always use this app for { $kind } files
+files-find-in-komble = Find an app in Komble…
+files-cancel = Cancel
+
+## Dialogs: Compress, archives, Extract to, Run
+files-compress-title = Compress
+files-compress-desc = { $count ->
+    [one] { $count } item into one archive, next to them.
+   *[other] { $count } items into one archive, next to them.
+}
+files-archive-name = Archive name
+files-archive-default = Archive
+files-zip-hint = Opens everywhere.
+files-tar-gz-hint = The classic for Linux.
+files-tar-zst-hint = Fast and small; for Linux.
+files-7z-hint = Smallest files; needs 7-Zip to open.
+files-create = Create
+files-reading-archive = Reading the archive…
+files-archive-summary = { $count ->
+    [one] { $count } file · { $size } unpacked
+   *[other] { $count } files · { $size } unpacked
+}
+files-and-more = and more…
+files-extract-makes-folder = Extract here makes a folder named after the archive.
+files-extract-makes-root = Extract here makes the folder “{ $root }”.
+files-extracting = Extracting…
+files-extract-to-title = Extract “{ $name }” to
+files-extract-to-desc = The folder to unpack into. It is created when it does not exist.
+files-folder = Folder
+files-extract = Extract
+files-is-a-program = “{ $name }” is a program
+files-appimage-desc = AppImages run straight from the file. Komble can install it so it shows up in the launcher and gets updates.
+files-program-desc = Run it, or look at what is inside. Only run programs you trust.
+files-show-text = Show the text
+files-run-terminal = Run in a terminal
+files-install-komble = Install with Komble
+files-run-button = Run

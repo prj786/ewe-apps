@@ -87,7 +87,7 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
         .spacing(s.space_s)
         .align_x(Alignment::Center)
         .width(Length::Fill);
-    let c = container(body)
+    let mut c = container(body)
         .padding(Padding {
             top: s.space_s,
             bottom: s.space_s,
@@ -95,11 +95,18 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
             right: s.space_xs,
         })
         .width(Length::Fill);
-    if selected {
+    if pane.selection.focus() == Some(i) {
+        // the Menu key opens the selection's menu under this tile
+        c = c.id(crate::view::menus::cursor_id(pane.id));
+    }
+    let c: Element<'a, Message> = if selected {
         c.class(style::selected(t.shape.rounded)).into()
     } else {
         c.into()
-    }
+    };
+    ewe::iced::widget::mouse_area(c)
+        .on_right_press(Message::Menu(crate::view::menus::Msg::RowPress(pane.id, i)))
+        .into()
 }
 
 /// The tile's picture box: a thumbnail filling it, else the kind's glyph.

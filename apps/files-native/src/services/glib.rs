@@ -25,10 +25,14 @@ fn context() -> &'static MainContext {
             .name("ewe-files-glib".into())
             .spawn(move || {
                 // GIO's thread-default context: everything created on this
-                // thread (monitors, operations) dispatches here
-                let _guard = for_thread.acquire().ok();
+                // thread (monitors, operations) dispatches here. Acquiring it is
+                // not enough: an async answer (a mount's result, `ask-password`,
+                // the volume monitor's signals) goes to the context that was the
+                // thread-default when the call was made — pushed, or never seen.
                 let main_loop = glib::MainLoop::new(Some(&for_thread), false);
-                main_loop.run();
+                for_thread
+                    .with_thread_default(|| main_loop.run())
+                    .expect("the GLib thread's context");
             })
             .expect("the GLib thread");
         ctx

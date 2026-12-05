@@ -75,10 +75,21 @@ pub struct TextFile {
     /// The WHATWG name of the encoding it was read as.
     pub encoding: String,
     pub truncated: bool,
-    /// A Markdown file (Preview / Source); parsed into the viewer when it lands
-    /// (iced's items are not `Sync`, so they never ride a message).
+    /// A Markdown file (Preview / Source).
     pub is_markdown: bool,
+    /// Its items, parsed on the worker with the rest (up to 2 MB of Markdown
+    /// is not parsed on the UI thread). iced's items are `Send` but not `Sync`:
+    /// the mutex lets them ride the message, and the viewer takes them out
+    /// once it lands.
+    pub markdown: std::sync::Mutex<Option<Vec<ewe::widget::markdown::Item>>>,
     pub colored: bool,
+}
+
+impl TextFile {
+    /// The parsed Markdown, taken out (once; `None` after, and for other text).
+    pub fn take_markdown(&self) -> Option<Vec<ewe::widget::markdown::Item>> {
+        self.markdown.lock().ok().and_then(|mut m| m.take())
+    }
 }
 
 /// A PDF being looked at.
@@ -409,11 +420,14 @@ pub fn read_text(path: &std::path::Path) -> Result<TextFile, String> {
         .map(|l| highlight(&decoded.text, l))
         .unwrap_or_default();
     let colored = !spans.is_empty();
+    let is_markdown = matches!(lang, Some(Lang::Markdown));
+    let markdown = is_markdown.then(|| ewe::widget::markdown::parse(&decoded.text).collect());
     Ok(TextFile {
         doc: Doc::new(&decoded.text, spans),
         encoding: decoded.encoding,
         truncated,
-        is_markdown: matches!(lang, Some(Lang::Markdown)),
+        is_markdown,
+        markdown: std::sync::Mutex::new(markdown),
         colored,
     })
 }
@@ -1197,5 +1211,22 @@ mod tests {
         let t = read_text(&md).unwrap();
         assert!(t.is_markdown);
         assert!(t.colored);
+    }
+
+    /// Markdown is parsed on the worker that reads the file (up to 2 MB of it
+    /// on the UI thread froze the window): the items come with the text, and
+    /// the viewer takes them out once.
+    #[test]
+    fn markdown_is_parsed_with_the_read_not_when_it_lands() {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("README.md");
+        std::fs::write(&md, "# Hi\n\ntext\n\n- one\n- two\n").unwrap();
+        let t = read_text(&md).unwrap();
+        let items = t.take_markdown().expect("parsed with the read");
+        assert_eq!(items.len(), 3, "{items:?}");
+        assert!(t.take_markdown().is_none(), "taken once");
+        let txt = dir.path().join("plain.txt");
+        std::fs::write(&txt, "# not markdown\n").unwrap();
+        assert!(read_text(&txt).unwrap().take_markdown().is_none());
     }
 }

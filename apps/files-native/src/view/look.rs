@@ -341,9 +341,8 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
                 v.ready();
                 v.content = match r {
                     Ok(t) => {
-                        v.markdown = t
-                            .is_markdown
-                            .then(|| ewe::widget::markdown::parse(&t.doc.text).collect());
+                        // parsed on the worker that read it (`read_text`)
+                        v.markdown = t.take_markdown();
                         Content::Text(t)
                     }
                     Err(_) => Content::Unreadable,

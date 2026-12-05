@@ -202,10 +202,19 @@ as the old `onKey` did.
   catalogue, copied verbatim from `dialogs.tsx`.
 - **Add a menu.** A variant in `view::menus::MenuKind`, its arm in `menus::build` (libewe
   `menu().item(menu_item(..).icon(..).shortcut(..).on_press(..))`). Toolbar menus open with
-  `menu_button(trigger, menus::build(files, kind))`; a right-click menu wraps the content:
-  `context_menu(content, menus::build(files, MenuKind::Background(pane)))` (the pane's content
-  container in `view/pane/mod.rs`, a row in `list.rs` / `grid.rs`). Items that need a dialog
-  send `Message::Dialog(..)`; items that act on files send `Message::Ops(..)`.
+  `menu_button(trigger, menus::build(files, kind))`. Right-click menus are app state
+  (`files.menu: Option<menus::Open { kind, window, at, keyboard }>`), drawn by ONE libewe
+  `menu_at` layer over each window (`menus::layer` in `view/mod.rs`): a row, the pane's
+  background, a place, a device or a tab chip is a `mouse_area(..).on_right_press(
+  Message::Menu(menus::Msg::{RowPress, BackgroundPress, PlacePress, DevicePress, TabPress}))`,
+  and the menu opens at the pointer (`MenuAt::Pointer`: libewe remembers where the right press
+  landed). The Menu key and Shift+F10 open the selection's menu under its row
+  (`MenuAt::Widget(menus::cursor_id(pane))`: the cursor row's container carries that id), else
+  the background's. Every way a `menu_at` closes — Esc, a press outside, an item (after the
+  item's message) — sends `Menu(Close)`. Items that need a dialog send `Message::Dialog(..)`;
+  items that act on files send `Message::Ops(..)`.
+- **The Esc that closes a menu or a dialog** reaches the shortcut map too (Esc is `.global()`):
+  `menus::State::swallows_escape` spends it, or it would clear the selection as well.
 - **Add an operation.** `ops::State` keeps the queue as the back end last reported it
   (`op-progress` events); `ops::panel()` returns the popover under the toolbar button and
   `ops::button()` the button (both `None` while the queue is empty — `tabbar.rs` and
@@ -300,9 +309,27 @@ a wrapper script that exports the variable and execs the binary (`new/run-tinysk
 - The first tab says "Home" (the old app said `home`, the folder's basename, and never retitled it).
 - An inactive pane's toolbar at 0.7 opacity (split view) is not drawn; its status line is muted.
 - Place rows and tab chips are iced `button`s, not libewe focusables: Tab does not reach them yet.
-- `--shot=more` cannot open the ⋯ menu: libewe menus open only from their trigger (`Anchored` is
-  `pub(crate)`); the scene shows the compact header with the ⋯ button.
+- ~~`--shot=more` cannot open the ⋯ menu~~: libewe's `menu_at` (phase 2b) opens it under the
+  ⋯ (`MenuAt::Widget(menus::more_id(win))`).
 - Hover on rows is `surface-hover` (the virtual list's); the stylesheet used `glass-hover`.
+
+### Phase 2b: menus and dialogs (2026-12-05, `files/dialogs`)
+
+- `view/menus.rs`: every menu of App.tsx (entry: file / folder / several / Trash row / app in
+  Applications by `devices::standing`; background: folder / Trash / Applications; place;
+  device; tab; sort; the ⋯ menus), "Send to <phone>" (`services/phone.rs`, `ewe-mobile
+  --status/--send`, from the unmerged `feat/send-to-phone` f979da3), what the computer has
+  (`services/tools.rs`: 7z, komble, eep ≥ 0.6, ewe-sync, ewe-conf; the Templates folder).
+- `view/dialogs.rs` + `dialogs/{props,open_with,forms,grid}.rs`: Properties (About with the
+  live size from `size-progress`, Permissions with `props::chmod`, Open with as app rows),
+  Open with (GIO on the GLib thread; icon files looked up there by libewe's `app_icon`),
+  Compress, the archive's card, Extract to (`Dialog::Path`), Run. `dialogs::open_file` routes
+  `Message::OpenFile`: archives → their card, programs / AppImages → Run, cards → devices,
+  the rest → the default app (and Open with when that fails). `--open-with=` / `--properties`
+  open their dialog over the launched window (`dialogs::launch`).
+- `.props-grid`'s `max-content 1fr` is `dialogs/grid.rs` (`key_grid`): iced has no such grid.
+- libewe (`feat/menu-at`): `menu_at(base, Some((MenuAt, menu))).on_close(..).from_keyboard(..)`
+  and `Dialog::action(label, msg)` (Run and the archive card have more than two answers).
 
 ## Status
 

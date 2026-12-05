@@ -11,7 +11,7 @@ use ewe::prelude::*;
 use ewe::tr;
 use ewe::widget::{
     Dialog, Segment, button, column, container, dialog, ellipsis, mouse_area, row, scrollable,
-    segmented, space, switch, text, text_field,
+    segmented, space, text, text_field,
 };
 use ewe_files_core::ops::{OpKind, Resolution};
 
@@ -82,24 +82,24 @@ pub fn conflict<'a>(job: &'a Job, all: bool) -> Dialog<'a, Message> {
         };
         format!("{what} · {}", when(mtime))
     };
+    // the card's lines stand at the page's normal line height (about 1.5 em):
+    // 16 / 20 / 18 for the 11 / 13 / 12px words
+    let lh = |px: f32| ewe::iced::widget::text::LineHeight::Absolute(px.into());
     let side = |head: String, file: &str, meta: String| -> Element<'a, Message> {
         container(
             column![
                 text(head)
                     .size(s.font_xs)
-                    .line_height(ewe::iced::widget::text::LineHeight::Absolute(
-                        s.line_xs.into()
-                    ))
+                    .line_height(lh(s.line_s))
                     .class(ewe::theme::Text::Muted),
                 ellipsis(base_name(Path::new(file)))
-                    .style(Type::Body)
+                    .size(s.font_md)
+                    .line_height(lh(s.line_lg))
                     .font(ewe::font::sans(ewe::iced::font::Weight::Medium))
                     .width(Length::Fill),
                 text(meta)
                     .size(s.font_s)
-                    .line_height(ewe::iced::widget::text::LineHeight::Absolute(
-                        s.line_s.into()
-                    ))
+                    .line_height(lh(s.line_md))
                     .class(ewe::theme::Text::Secondary),
             ]
             .spacing(s.space_xxs),
@@ -126,7 +126,7 @@ pub fn conflict<'a>(job: &'a Job, all: bool) -> Dialog<'a, Message> {
     .spacing(s.space_md)
     .align_y(Alignment::Center);
     let every = row![
-        switch(all).on_toggle(|on| ops(Msg::ForAll(on))),
+        kit_switch(all, ops(Msg::ForAll(!all))),
         mouse_area(
             text(tr!("files-conflict-all"))
                 .size(s.font_s)
@@ -150,6 +150,7 @@ pub fn conflict<'a>(job: &'a Job, all: bool) -> Dialog<'a, Message> {
             tr!("files-conflict-replace")
         })
         .primary()
+        .id(replace_id())
         .on_press(answer(Resolution::Replace)),
     ]
     .spacing(s.space_s)
@@ -161,6 +162,45 @@ pub fn conflict<'a>(job: &'a Job, all: bool) -> Dialog<'a, Message> {
         .description(description)
         .push(column![column![sides, every].spacing(s.space_s), foot].spacing(s.space_md))
         .on_close(answer(Resolution::Cancel))
+}
+
+/// The clash's Replace (Merge) button: the keyboard starts there, as the old
+/// card's focus went to its primary button.
+pub fn replace_id() -> ewe::iced::widget::Id {
+    ewe::iced::widget::Id::from("ops-conflict-replace")
+}
+
+/// The kit's Switch (`.switch`): a plain thumb when off, a check when on.
+fn kit_switch<'a>(on: bool, toggle: Message) -> Element<'a, Message> {
+    let s = &ewe::theme::tokens().size;
+    let t = ewe::theme::tokens();
+    let mut thumb = container(space()).center(s.icon_xs);
+    if on {
+        thumb = container(icon("check").px(s.space_s)).center(s.icon_xs);
+    }
+    let thumb = thumb.class(style::switch_thumb(on));
+    let track = ewe::iced::widget::button(
+        container(thumb)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(if on { Alignment::End } else { Alignment::Start })
+            .align_y(Alignment::Center),
+    )
+    .width(s.control_lg)
+    .height(s.line_md)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: s.space_xxs,
+        right: s.space_xxs,
+    })
+    .class(style::switch_track(on))
+    .on_press(toggle.clone());
+    ewe::focus::focusable(track)
+        .on_activate(toggle)
+        .ring(ewe::focus::Ring::Outside)
+        .radius(t.shape.full)
+        .into()
 }
 
 // ---- Confirm --------------------------------------------------------------------

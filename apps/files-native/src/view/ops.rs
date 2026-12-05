@@ -302,6 +302,10 @@ impl State {
     pub fn is_cut(&self, path: &Path) -> bool {
         !self.cut.is_empty() && self.cut.contains(path)
     }
+    /// How many jobs were asked for and have no id from the queue yet.
+    pub fn asking(&self) -> usize {
+        self.asked.len()
+    }
     /// Test seam: a job as `op-progress` reported it.
     pub fn report(&mut self, job: Job) {
         match self.jobs.iter_mut().find(|j| j.id == job.id) {
@@ -857,7 +861,17 @@ pub fn on_event(files: &mut Files, event: &Event) -> Task<Message> {
         return Task::none();
     };
     let ends = job.state.finished() && files.ops.settled.insert(job.id);
+    let was_waiting = files
+        .ops
+        .jobs
+        .iter()
+        .any(|j| j.id == job.id && j.state == JobState::Waiting);
+    let asks = job.state == JobState::Waiting && job.conflict.is_some() && !was_waiting;
     files.ops.report(job.clone());
+    if asks {
+        // a clash: its card opens over the window, the keyboard on Replace
+        return ewe::focus::to(dialogs::replace_id());
+    }
     if !ends {
         return Task::none();
     }
@@ -1205,26 +1219,71 @@ fn new_entry(
     let name = batch::unique_name(p.rows.iter().map(|r| r.name.as_str()), &base);
     let dir = p.path.clone();
     let queue = files.ops.queue.clone();
-    ewe::desktop::blocking(move || {
-        let made = if folder {
-            fs::mkdir(&dir, &name)
-        } else {
-            fs::create_file(&dir, &name, template.as_deref())
-        };
-        let path = made.map_err(|e| fs::error_message(&e))?;
-        if folder || template.is_none() {
-            queue.push_undo(UndoRecord {
-                label: if folder {
-                    format!("New folder “{name}”")
-                } else {
-                    format!("New file “{name}”")
-                },
-                actions: vec![UndoAction::RemoveEmpty { path: path.clone() }],
-            });
-        }
-        Ok(path)
-    })
-    .map(move |r| Message::Ops(Msg::Created(pane, r)))
+    ewe::desktop::blocking(move || make_entry(&queue, &dir, &name, template.as_deref(), folder))
+        .map(move |r| Message::Ops(Msg::Created(pane, r)))
+}
+
+/// Make the folder (or the file, empty or a template's copy) and record its
+/// undo (`make_folder` / `make_file`: a template's copy is not undone).
+fn make_entry(
+    queue: &Ops,
+    dir: &Path,
+    name: &str,
+    template: Option<&Path>,
+    folder: bool,
+) -> Result<PathBuf, String> {
+    let made = if folder {
+        fs::mkdir(dir, name)
+    } else {
+        fs::create_file(dir, name, template)
+    };
+    let path = made.map_err(|e| fs::error_message(&e))?;
+    if folder || template.is_none() {
+        queue.push_undo(UndoRecord {
+            label: if folder {
+                format!("New folder “{name}”")
+            } else {
+                format!("New file “{name}”")
+            },
+            actions: vec![UndoAction::RemoveEmpty { path: path.clone() }],
+        });
+    }
+    Ok(path)
+}
+
+/// Rename one row and record its undo (`rename_entry`).
+fn rename_one(queue: &Ops, from: &Path, name: &str) -> Result<PathBuf, String> {
+    let to = fs::rename(from, name).map_err(|e| fs::error_message(&e))?;
+    if to != from {
+        queue.push_undo(UndoRecord {
+            label: format!("Rename to “{name}”"),
+            actions: vec![UndoAction::Rename {
+                from: to.clone(),
+                to: from.to_path_buf(),
+            }],
+        });
+    }
+    Ok(to)
+}
+
+/// Rename many, one after the other: how many failed.
+fn rename_all(queue: &Ops, pairs: &[(PathBuf, String)]) -> usize {
+    pairs
+        .iter()
+        .filter(|(from, name)| rename_one(queue, from, name).is_err())
+        .count()
+}
+
+/// A link to each target in `dir`, each undoable (`make_link`).
+fn link_all(queue: &Ops, targets: &[PathBuf], dir: &Path) -> Result<(), String> {
+    for t in targets {
+        let link = fs::create_link(t, dir).map_err(|e| fs::error_message(&e))?;
+        queue.push_undo(UndoRecord {
+            label: "Create link".into(),
+            actions: vec![UndoAction::RemoveTree { path: link }],
+        });
+    }
+    Ok(())
 }
 
 /// F2: inline for one row, Rename many for several; nothing for apps (an app is
@@ -1316,20 +1375,8 @@ fn commit_rename(files: &mut Files, r: Renaming) -> Task<Message> {
     let queue = files.ops.queue.clone();
     let pane = r.pane;
     let from = r.path;
-    ewe::desktop::blocking(move || {
-        let to = fs::rename(&from, &next).map_err(|e| fs::error_message(&e))?;
-        if to != from {
-            queue.push_undo(UndoRecord {
-                label: format!("Rename to “{next}”"),
-                actions: vec![UndoAction::Rename {
-                    from: to.clone(),
-                    to: from,
-                }],
-            });
-        }
-        Ok(to)
-    })
-    .map(move |r| Message::Ops(Msg::Renamed(pane, r)))
+    ewe::desktop::blocking(move || rename_one(&queue, &from, &next))
+        .map(move |r| Message::Ops(Msg::Renamed(pane, r)))
 }
 
 /// Rename many's Rename (`renameMany`): one after the other, each undoable.
@@ -1344,24 +1391,8 @@ fn rename_many(files: &mut Files) -> Task<Message> {
     let pane = r.pane;
     files.dialog = None;
     let queue = files.ops.queue.clone();
-    ewe::desktop::blocking(move || {
-        let mut failed = 0;
-        for (from, name) in &pairs {
-            match fs::rename(from, name) {
-                Ok(to) if to != *from => queue.push_undo(UndoRecord {
-                    label: format!("Rename to “{name}”"),
-                    actions: vec![UndoAction::Rename {
-                        from: to,
-                        to: from.clone(),
-                    }],
-                }),
-                Ok(_) => {}
-                Err(_) => failed += 1,
-            }
-        }
-        (pairs.len(), failed)
-    })
-    .map(move |(n, failed)| Message::Ops(Msg::RenamedMany(pane, n, failed)))
+    ewe::desktop::blocking(move || (pairs.len(), rename_all(&queue, &pairs)))
+        .map(move |(n, failed)| Message::Ops(Msg::RenamedMany(pane, n, failed)))
 }
 
 /// Create link(s) to the selection in the pane's folder.
@@ -1378,17 +1409,8 @@ fn create_links(files: &mut Files, pane: PaneId) -> Task<Message> {
     }
     let dir = p.path.clone();
     let queue = files.ops.queue.clone();
-    ewe::desktop::blocking(move || {
-        for t in &targets {
-            let link = fs::create_link(t, &dir).map_err(|e| fs::error_message(&e))?;
-            queue.push_undo(UndoRecord {
-                label: "Create link".into(),
-                actions: vec![UndoAction::RemoveTree { path: link }],
-            });
-        }
-        Ok(())
-    })
-    .map(move |r| Message::Ops(Msg::Linked(pane, r)))
+    ewe::desktop::blocking(move || link_all(&queue, &targets, &dir))
+        .map(move |r| Message::Ops(Msg::Linked(pane, r)))
 }
 
 // ---- views --------------------------------------------------------------------
@@ -1501,10 +1523,80 @@ pub fn shot(
 mod tests {
     use super::*;
 
+    fn queue() -> Ops {
+        Ops::new(std::sync::Arc::new(|_, _| {}))
+    }
+
     #[test]
     fn a_window_names_itself_the_same_way_each_time() {
         let w = window::Id::unique();
         assert_eq!(key(w), key(w));
         assert_ne!(key(w), key(window::Id::unique()));
+    }
+
+    #[test]
+    fn new_folders_and_files_are_made_and_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = queue();
+        let folder = make_entry(&q, dir.path(), "New folder", None, true).unwrap();
+        assert!(folder.is_dir());
+        assert_eq!(q.undo_label().as_deref(), Some("New folder “New folder”"));
+        let file = make_entry(&q, dir.path(), "New file", None, false).unwrap();
+        assert!(file.is_file());
+        assert!(
+            make_entry(&q, dir.path(), "New file", None, false).is_err(),
+            "a name that is taken is refused, not overwritten"
+        );
+        // a template's copy is a file with content: not undone as "new"
+        let tpl = dir.path().join("Letter.odt");
+        std::fs::write(&tpl, "x").unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let copy = make_entry(&q, &sub, "Letter.odt", Some(&tpl), false).unwrap();
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "x");
+        assert_eq!(q.undo_label().as_deref(), Some("New file “New file”"));
+        q.undo().unwrap();
+        assert!(!file.exists());
+        q.undo().unwrap();
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn renames_are_undoable_one_by_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = queue();
+        let a = dir.path().join("a.txt");
+        let b = dir.path().join("b.txt");
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        let to = rename_one(&q, &a, "notes.txt").unwrap();
+        assert_eq!(to, dir.path().join("notes.txt"));
+        assert_eq!(q.undo_label().as_deref(), Some("Rename to “notes.txt”"));
+        let failed = rename_all(
+            &q,
+            &[
+                (b.clone(), "x-b.txt".into()),
+                (dir.path().join("gone.txt"), "y.txt".into()),
+            ],
+        );
+        assert_eq!(failed, 1, "a row that is gone fails, the rest are renamed");
+        assert!(dir.path().join("x-b.txt").exists());
+        q.undo().unwrap();
+        assert!(b.exists(), "Ctrl+Z takes the last rename back first");
+        q.undo().unwrap();
+        assert!(a.exists());
+    }
+
+    #[test]
+    fn links_are_made_next_to_the_folder_and_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = queue();
+        let t = dir.path().join("report.txt");
+        std::fs::write(&t, "r").unwrap();
+        link_all(&q, std::slice::from_ref(&t), dir.path()).unwrap();
+        let link = dir.path().join("Link to report.txt");
+        assert_eq!(std::fs::read_link(&link).unwrap(), t);
+        q.undo().unwrap();
+        assert!(std::fs::symlink_metadata(&link).is_err());
     }
 }

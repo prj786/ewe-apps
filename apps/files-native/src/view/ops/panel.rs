@@ -86,12 +86,21 @@ pub fn view<'a>(files: &'a Files, win: window::Id) -> Option<Element<'a, Message
     .width(s.panel_sm)
     .max_height(panel_max_height(files, win))
     .clip(true)
-    .class(style::floating());
+    .class(style::floating_flat());
+    // `box-shadow: shadow-float`, as rings (see `style::float_ring`)
+    let ring = style::float_ring_padding();
+    let mut shadowed: Element<'a, Message> = card.into();
+    for i in 0..3 {
+        shadowed = container(shadowed)
+            .padding(ring)
+            .class(style::float_ring(i))
+            .into();
+    }
 
-    let placed = container(watch(card).on_outside(ops(Msg::PanelOutside(win))))
+    let placed = container(watch(shadowed).on_outside(ops(Msg::PanelOutside(win))))
         .padding(Padding {
-            top: s.bar_height + t.shape.border_1 + s.space_xs,
-            right: s.space_s,
+            top: s.bar_height + t.shape.border_1 + s.space_xs - 3.0 * ring.top,
+            right: s.space_s - 3.0 * ring.right,
             bottom: 0.0,
             left: 0.0,
         })

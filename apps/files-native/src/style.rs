@@ -344,3 +344,100 @@ pub fn cut_veil() -> Container<'static> {
         }
     })
 }
+
+/// The kit's `.switch` track (`control-lg` × `line-height-md`): `surface-sunken`
+/// with a `border-strong` line (`text-secondary` on hover); on = `accent`
+/// (`accent-hover` on hover). Drawn from quads: libewe's switch strokes its
+/// off-mark as canvas geometry, which dims a modal card under tiny-skia.
+pub fn switch_track(on: bool) -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (fill, line) = match (on, hovered) {
+            (true, false) => (c.accent, c.accent),
+            (true, true) => (c.accent_hover, c.accent_hover),
+            (false, false) => (c.surface_sunken, c.border_strong),
+            (false, true) => (c.surface_sunken, c.text_secondary),
+        };
+        button::Style {
+            background: Some(bg(fill)),
+            text_color: color(if on { c.accent } else { c.surface_sunken }),
+            border: outline(line, tk.shape.border_1, tk.shape.full),
+            shadow: Shadow::default(),
+            snap: true,
+        }
+    })
+}
+
+/// `.switch-thumb`: an `icon-xs` disc, `text-secondary` (on: `on-accent`).
+pub fn switch_thumb(on: bool) -> Container<'static> {
+    Container::custom(move |t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(if on { c.on_accent } else { c.text_secondary })),
+            text_color: Some(color(if on { c.accent } else { c.surface_sunken })),
+            border: rounded(tk.shape.full),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.ops` without its shadow: `surface-overlay`, a `border-subtle` outline,
+/// `rounded` (the shadow is [`float_ring`]s around it).
+pub fn floating_flat() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.surface_overlay)),
+            text_color: Some(color(c.text_primary)),
+            border: outline(c.border_subtle, tk.shape.border_1, tk.shape.rounded),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// How much of `shadow-float`'s alpha each ring carries, inner first: the
+/// blur's fall-off (`1 - smoothstep(-blur, blur, d)`) sampled at a sixth, a
+/// half and five sixths of the blur, as nested layers.
+const RING_SHARE: [f32; 3] = [0.21, 0.124, 0.035];
+
+/// One ring (0 = inner) of `shadow-float` around a card that is redrawn in
+/// parts. iced's tiny-skia draws a quad's shadow without the clip of a partial
+/// redraw, so a card whose content changes (the operations panel ~8 times a
+/// second) got its own shadow painted over it again and again and dimmed;
+/// plain quads keep to the clip. Back to `shadow` once iced_tiny_skia clips it.
+pub fn float_ring(ring: usize) -> Container<'static> {
+    Container::custom(move |t: &Theme| {
+        let tk = t.tokens();
+        let Some(sh) = tk.shadow.float else {
+            return container::Style::default();
+        };
+        let step = sh.blur / RING_SHARE.len() as f32;
+        container::Style {
+            background: Some(bg(sh.color.with_alpha(sh.color.a * RING_SHARE[ring]))),
+            border: rounded(tk.shape.rounded + step * (ring as f32 + 1.0)),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// The rings' padding: `blur / 3` a side, `y` shifting them down.
+pub fn float_ring_padding() -> ewe::iced::Padding {
+    let t = ewe::theme::tokens();
+    match t.shadow.float {
+        Some(sh) => {
+            let step = sh.blur / RING_SHARE.len() as f32;
+            let dy = sh.y / RING_SHARE.len() as f32;
+            ewe::iced::Padding {
+                top: (step - dy).max(0.0),
+                bottom: step + dy,
+                left: step,
+                right: step,
+            }
+        }
+        None => ewe::iced::Padding::ZERO,
+    }
+}

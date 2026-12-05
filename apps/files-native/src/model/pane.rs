@@ -413,6 +413,19 @@ impl Pane {
         }
     }
 
+    /// List the folder again and select `paths` once it is in (a new archive,
+    /// what was just unpacked).
+    pub fn reload_selecting(
+        &mut self,
+        paths: Vec<PathBuf>,
+        prefs: &Prefs,
+        home: &Path,
+    ) -> Task<Message> {
+        self.pending_select = paths;
+        self.listed = false;
+        self.reload(prefs, home)
+    }
+
     /// List the folder again, keeping the selection and the scroll.
     pub fn reload(&mut self, prefs: &Prefs, home: &Path) -> Task<Message> {
         if self.is_trash() {

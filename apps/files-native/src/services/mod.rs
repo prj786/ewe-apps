@@ -5,5 +5,7 @@ pub mod clipboard;
 pub mod events;
 pub mod glib;
 pub mod launch;
+pub mod phone;
 pub mod thumbs;
+pub mod tools;
 pub mod watch;

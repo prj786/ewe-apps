@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use ewe_files_core::fs::Entry;
+use ewe_files_core::trash::TrashEntry;
 
 use super::kind::{FileKind, Sort};
 
@@ -27,6 +28,17 @@ pub struct Row {
     pub kind: FileKind,
     /// The row is an eep card (or an installed app's folder): an app.
     pub app: Option<ewe_app_core::eep::AppCard>,
+    /// A row of the Trash: where it came from and when it went.
+    pub trashed: Option<Trashed>,
+}
+
+/// Where a trashed row came from (the Trash view's Original location and
+/// Deleted columns).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trashed {
+    pub original: PathBuf,
+    /// ms since the epoch.
+    pub deleted: i64,
 }
 
 impl Row {
@@ -56,6 +68,41 @@ impl Row {
             kind,
             app: e.app,
             name: e.name,
+            trashed: None,
+        }
+    }
+
+    /// A row of the Trash view (`trash::list`).
+    pub fn from_trash(t: TrashEntry) -> Row {
+        let kind = if t.dir {
+            FileKind::Folder
+        } else if t.app.is_some() {
+            FileKind::App
+        } else {
+            FileKind::of_name(&t.name)
+        };
+        let display = t
+            .app
+            .as_ref()
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| t.name.clone());
+        Row {
+            display,
+            path: PathBuf::from(&t.path),
+            dir: t.dir,
+            link: false,
+            broken_link: false,
+            size: t.size,
+            mtime: t.mtime,
+            hidden: false,
+            mode: t.mode,
+            kind,
+            app: t.app,
+            name: t.name,
+            trashed: Some(Trashed {
+                original: PathBuf::from(t.original),
+                deleted: t.deleted,
+            }),
         }
     }
 
@@ -83,6 +130,7 @@ impl Row {
             mode: if dir { 0o755 } else { 0o644 },
             kind,
             app: None,
+            trashed: None,
         }
     }
 

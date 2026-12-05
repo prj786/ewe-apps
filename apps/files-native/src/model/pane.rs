@@ -370,20 +370,55 @@ impl Pane {
             self.hist_index = 0;
         }
         if self.is_trash() {
-            // phase 2 (ops) lists the Trash; until then it is an empty folder
-            self.loading = false;
-            self.listed = true;
-            self.parent = None;
             crate::services::watch::set(self.id, None);
-            return Task::none();
+            return self.trash_task();
         }
         let hidden = prefs.hidden || self.prefs(prefs).hidden;
         self.list_task(path, hidden, home.to_path_buf())
     }
 
+    /// The task that lists every trash (`trash::list`: the home trash and each
+    /// mount's); the answer is `Msg::Listed` like a folder's.
+    fn trash_task(&mut self) -> Task<Message> {
+        self.seq += 1;
+        let seq = self.seq;
+        let id = self.id;
+        self.loading = true;
+        ewe::desktop::blocking(move || {
+            let env = ewe_files_core::trash::TrashEnv::system(&ewe_app_core::xdg::data_home());
+            Ok(Listed {
+                path: PathBuf::from(TRASH),
+                parent: None,
+                rows: ewe_files_core::trash::list(&env)
+                    .into_iter()
+                    .map(Row::from_trash)
+                    .collect(),
+                writable: false,
+                free: None,
+            })
+        })
+        .map(move |r| Message::Pane(id, Msg::Listed(seq, r)))
+    }
+
+    /// Drop rows that are gone (trashed, deleted, moved away) without waiting
+    /// for the listing (`forget(paths)` in pane.tsx).
+    pub fn forget(&mut self, paths: &[PathBuf], prefs: &Prefs) {
+        if paths.is_empty() {
+            return;
+        }
+        let before = self.entries.len();
+        self.entries.retain(|r| !paths.contains(&r.path));
+        if self.entries.len() != before {
+            self.rebuild(prefs);
+        }
+    }
+
     /// List the folder again, keeping the selection and the scroll.
     pub fn reload(&mut self, prefs: &Prefs, home: &Path) -> Task<Message> {
-        if self.is_trash() || self.path.as_os_str().is_empty() {
+        if self.is_trash() {
+            return self.trash_task();
+        }
+        if self.path.as_os_str().is_empty() {
             return Task::none();
         }
         let hidden = prefs.hidden || self.prefs(prefs).hidden;
@@ -604,7 +639,9 @@ impl Pane {
                         self.entries = l.rows;
                         self.listed = true;
                         self.rebuild(prefs);
-                        crate::services::watch::set(self.id, Some(&self.path));
+                        if !self.is_trash() {
+                            crate::services::watch::set(self.id, Some(&self.path));
+                        }
                         ewe_app_core::trace::mark("listed");
                         let pending = std::mem::take(&mut self.pending_select);
                         let reveal = if pending.is_empty() {

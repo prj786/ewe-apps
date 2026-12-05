@@ -308,6 +308,9 @@ pub enum Message {
     Thumb(Loaded),
     /// Open this file with its default app.
     OpenFile(PathBuf),
+    /// The prefs and the first launch's arguments, read off the UI thread
+    /// (`init`): the first window is made with them.
+    Started(Box<(Prefs, Launch)>),
     /// A second launch's arguments, read off the UI thread (`is_dir` on each
     /// path): what it asks for.
     Activated(Launch),
@@ -345,6 +348,10 @@ pub struct Files {
     paint_pending: bool,
     /// Launches for windows asked for but not open yet (`window_opened` takes them).
     pending_windows: VecDeque<Launch>,
+    /// The first window is made (`Started` landed).
+    started: bool,
+    /// Second launches that came before it.
+    early_launches: Vec<Launch>,
     shot: Option<String>,
     shot_started: bool,
     bench: Option<Bench>,
@@ -378,6 +385,8 @@ impl Files {
             toasts: Toasts::new(),
             paint_pending: false,
             pending_windows: VecDeque::new(),
+            started: true,
+            early_launches: Vec::new(),
             shot: None,
             shot_started: false,
             bench: None,
@@ -606,6 +615,29 @@ impl Files {
     pub fn open_window_with(&mut self, core: &Core, launch: Launch) -> Task<Message> {
         self.pending_windows.push_back(launch);
         core.open_window(WindowSpec::new(MAIN).size(WINDOW).min_size(None))
+    }
+
+    /// The prefs and the first launch are in (`init` read them off the UI
+    /// thread): make the first window — a folder window, or the `--install=`
+    /// window — and open what the launch asks for over it; then the second
+    /// launches that came meanwhile.
+    fn started(&mut self, core: &Core, (prefs, launch): (Prefs, Launch)) -> Task<Message> {
+        self.prefs = prefs;
+        self.shot = launch.shot.clone();
+        self.shot_size = launch.shot_size;
+        self.started = true;
+        let mut tasks = Vec::new();
+        if let Some(id) = core.window {
+            tasks.push(match launch.install.clone() {
+                Some(card) => devices_view::install_launch(self, id, card),
+                None => self.make_window(id, &launch, core.window_size),
+            });
+            tasks.push(dialogs::launch(self, core, &launch));
+        }
+        for early in std::mem::take(&mut self.early_launches) {
+            tasks.push(self.activated(core, early));
+        }
+        Task::batch(tasks)
     }
 
     /// What a second launch asked for (`activate`, parsed off the UI thread):
@@ -1172,21 +1204,23 @@ impl App for Files {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"));
-        let prefs = Prefs::load(&ewe::desktop::app_state());
-        let mut app = Files::new(prefs, home.clone());
-        let launch = Launch::parse(&core.args, &home, |p| p.is_dir());
-        app.shot = launch.shot.clone();
-        app.shot_size = launch.shot_size;
-        let mut tasks = Vec::new();
-        if let Some(id) = core.window {
-            app.focused = Some(id);
-            app.main = Some(id);
-            tasks.push(match launch.install.clone() {
-                Some(card) => devices_view::install_launch(&mut app, id, card),
-                None => app.make_window(id, &launch, core.window_size),
-            });
-            tasks.push(dialogs::launch(&mut app, core, &launch));
-        }
+        let mut app = Files::new(Prefs::default(), home.clone());
+        app.started = false;
+        app.focused = core.window;
+        app.main = core.window;
+        // the prefs file and which launch paths are folders (a `stat` each — on
+        // a hung mount one that never answers) are read off the UI thread; the
+        // window is made when they are in (`Started`)
+        let args = core.args.clone();
+        let start_home = home.clone();
+        let mut tasks = vec![
+            ewe::desktop::blocking(move || {
+                let prefs = Prefs::load(&ewe::desktop::app_state());
+                let launch = Launch::parse(&args, &start_home, |p| p.is_dir());
+                Box::new((prefs, launch))
+            })
+            .map(Message::Started),
+        ];
         tasks.push(menus::load(home.clone()));
         tasks.push(
             ewe::desktop::blocking(|| {
@@ -1276,6 +1310,12 @@ impl App for Files {
                 Task::none()
             }
             Message::OpenFile(path) => dialogs::open_file(self, core, path),
+            Message::Started(started) => self.started(core, *started),
+            Message::Activated(launch) if !self.started => {
+                // a second launch before the first window is made waits for it
+                self.early_launches.push(launch);
+                Task::none()
+            }
             Message::Activated(launch) => self.activated(core, launch),
             Message::Opened(result) => {
                 if let Err(e) = result {
@@ -1344,7 +1384,9 @@ impl App for Files {
     }
 
     fn window_opened(&mut self, core: &Core, window: &Window) -> Task<Message> {
-        if self.windows.contains_key(&window.id) {
+        // the first window is made by `Started` (whenever it lands, before or
+        // after this), as a folder window or the `--install=` one
+        if self.windows.contains_key(&window.id) || self.main == Some(window.id) {
             return Task::none();
         }
         if let Some(task) = devices_view::window_opened(self, window) {
@@ -1497,4 +1539,61 @@ pub fn preview_row(files: &Files, win: &Win) -> Option<Row> {
 /// The home folder as `Path` for views.
 pub fn home(files: &Files) -> &Path {
     &files.home
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `init` reads nothing (the prefs file and the launch paths' `stat`s run
+    /// on a worker): the first window is made when `Started` lands, the main
+    /// window's `Opened` before that makes nothing, and a second launch that
+    /// came first waits for it.
+    #[test]
+    fn the_first_window_is_made_when_the_prefs_and_the_launch_are_in() {
+        crate::i18n();
+        let core = ewe::test::core_sized::<Files>(Size::new(1280.0, 720.0));
+        let main = core.window.expect("a main window");
+        let mut app = Files::new(Prefs::default(), PathBuf::from("/h"));
+        app.started = false;
+        app.main = Some(main);
+        app.focused = Some(main);
+        let main_window = core.windows.first().cloned().expect("the main window");
+        let _ = app.window_opened(&core, &main_window);
+        assert!(app.windows.is_empty(), "made before the launch was read");
+        let second = Launch {
+            opens: vec![Open {
+                folder: PathBuf::from("/h/Music"),
+                select: Vec::new(),
+            }],
+            tab: true,
+            ..Default::default()
+        };
+        let _ = app.update(&core, Message::Activated(second));
+        assert!(app.windows.is_empty());
+        let prefs = Prefs {
+            view: crate::model::View::List,
+            ..Prefs::default()
+        };
+        let first = Launch {
+            opens: vec![Open {
+                folder: PathBuf::from("/h/Documents"),
+                select: Vec::new(),
+            }],
+            ..Default::default()
+        };
+        let _ = app.update(&core, Message::Started(Box::new((prefs, first))));
+        assert_eq!(app.prefs.view, crate::model::View::List, "the prefs read");
+        let w = app.windows.get(&main).expect("the first window");
+        let folders: Vec<PathBuf> = w
+            .tabs
+            .iter()
+            .map(|t| app.panes[&t.panes[0]].path.clone())
+            .collect();
+        assert_eq!(
+            folders,
+            vec![PathBuf::from("/h/Documents"), PathBuf::from("/h/Music")],
+            "the first launch's folder, then the early second launch's tab"
+        );
+    }
 }

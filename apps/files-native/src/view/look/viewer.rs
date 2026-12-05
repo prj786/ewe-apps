@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use ewe::iced::keyboard::{Key, Modifiers, key::Named};
-use ewe::iced::widget::{mouse_area, opaque, scrollable, stack, svg};
+use ewe::iced::widget::{mouse_area, opaque, scrollable, stack};
 use ewe::iced::{ContentFit, Task, window};
 use ewe::prelude::*;
 use ewe::tr;
@@ -753,21 +753,8 @@ fn picture<'a>(
         Err(_) => return failed(win),
     };
     let toggle = Message::Look(Msg::ToggleActual(win));
+    // an SVG too: drawn into pixels on the worker (`picture::svg`)
     match pic {
-        Picture::Svg(path) => {
-            let handle = svg::Handle::from_path(path);
-            mouse_area(
-                container(
-                    svg(handle)
-                        .content_fit(ContentFit::ScaleDown)
-                        .width(Length::Shrink)
-                        .height(Length::Shrink),
-                )
-                .class(style::picture_frame()),
-            )
-            .on_press(toggle)
-            .into()
-        }
         Picture::Raster {
             handle, natural, ..
         } => {

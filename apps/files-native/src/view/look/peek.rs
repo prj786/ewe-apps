@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use ewe::iced::futures::{SinkExt, Stream};
-use ewe::iced::widget::svg;
 use ewe::iced::{Subscription, Task};
 use ewe::widget::Handle;
 use tokio::sync::mpsc;
@@ -53,9 +52,9 @@ impl Key {
 pub enum Stage {
     /// The kind's glyph.
     Glyph,
-    /// A picture (or a frame, a cover) and its natural size.
+    /// A picture (an SVG drawn into pixels too, a frame, a cover) and its
+    /// natural size.
     Picture(Handle, u32, u32),
-    Svg(svg::Handle),
     /// A PDF's first page (`.paper`).
     Paper(Handle, u32, u32),
     /// The first lines of a text file.
@@ -66,8 +65,8 @@ pub enum Stage {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppIcon {
+    /// The card's icon in pixels (an SVG one drawn on the worker).
     Raster(Handle),
-    Svg(svg::Handle),
 }
 
 /// One file's preview.
@@ -207,7 +206,10 @@ fn media_thumb(path: &Path, mtime_ms: i64) -> Option<(Handle, u32, u32)> {
 fn app_icon(path: &Path) -> Option<AppIcon> {
     let icon = ewe_app_core::eep::read_icon(path)?;
     if icon.mime.contains("svg") {
-        Some(AppIcon::Svg(svg::Handle::from_memory(icon.bytes)))
+        // the preview draws it at 2 × icon-3xl: as sharp as a scale-2 screen shows that
+        let side = 4.0 * ewe::theme::tokens().size.icon_3xl;
+        crate::services::picture::svg::rasterize(&icon.bytes, false, |_| side)
+            .map(|p| AppIcon::Raster(p.handle))
     } else {
         let img = image::load_from_memory(&icon.bytes).ok()?;
         Some(AppIcon::Raster(rgba(img).0))
@@ -247,9 +249,6 @@ pub fn make(row: Row) -> Task<Peek> {
                     Ok(crate::services::picture::Picture::Raster {
                         handle, natural, ..
                     }) => Stage::Picture(handle, natural.0, natural.1),
-                    Ok(crate::services::picture::Picture::Svg(p)) => {
-                        Stage::Svg(svg::Handle::from_path(p))
-                    }
                     Err(_) => Stage::Glyph,
                 },
                 FileKind::Video | FileKind::Audio => media_thumb(path, row.mtime)

@@ -18,7 +18,7 @@ use ewe::prelude::*;
 use ewe::selection::{Pick, Selection};
 use ewe::tr;
 use ewe::widget::{
-    Dialog as DialogCard, app_icon, button, column, container, dialog, ellipsis, empty_state, row,
+    Dialog as DialogCard, Handle, button, column, container, dialog, ellipsis, empty_state, row,
     search_field, space, switch, text, virtual_list,
 };
 
@@ -35,24 +35,63 @@ pub struct AppRow {
     pub name: String,
     /// The default for the type: it comes first, with "Default".
     pub default: bool,
-    /// The icon's file in the icon theme (`None`: the app glyph).
-    pub icon: Option<PathBuf>,
+    /// The icon from the icon theme, in pixels (`None`: the app glyph).
+    pub icon: Option<Handle>,
 }
 
-/// GIO's apps as rows, their icons looked up (GLib thread).
+/// Icon pixels per logical pixel: as sharp as a scale-2 screen shows them.
+const ICON_DENSITY: f32 = 2.0;
+
+/// GIO's apps as rows, their icons looked up (GLib thread) and drawn into
+/// pixels on a few threads beside it — iced's `svg` widget read and parsed
+/// each file in layout, on the UI thread (and scanned every system font the
+/// first time).
 pub fn rows_of(apps: Vec<ewe_app_core::mime::AppInfo>) -> Vec<AppRow> {
     let px = ewe::theme::tokens().size.icon_xl;
-    apps.into_iter()
+    let files: Vec<Option<PathBuf>> = apps
+        .iter()
         .map(|a| {
             let name = a.icon.clone().unwrap_or_else(|| a.id.clone());
-            AppRow {
-                icon: ewe::widget::app_icon::icon_file(&name, px),
-                id: a.id,
-                name: a.name,
-                default: a.default,
-            }
+            ewe::widget::app_icon::icon_file(&name, px)
+        })
+        .collect();
+    let side = (px * ICON_DENSITY).round() as u32;
+    let icons = draw_icons(&files, side);
+    apps.into_iter()
+        .zip(icons)
+        .map(|(a, icon)| AppRow {
+            icon,
+            id: a.id,
+            name: a.name,
+            default: a.default,
         })
         .collect()
+}
+
+/// Every icon file drawn `side` pixels, on up to four threads (every app of
+/// "Other apps…" is a few hundred).
+fn draw_icons(files: &[Option<PathBuf>], side: u32) -> Vec<Option<Handle>> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let chunk = files.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|f| {
+                            f.as_deref()
+                                .and_then(|f| crate::services::picture::svg::icon_file(f, side))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    })
 }
 
 /// The apps that open `content_type`, the default first (GLib thread).
@@ -319,9 +358,12 @@ fn app_row<'a>(app: &AppRow, selected: bool) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let icon_el: Element<'a, Message> = match &app.icon {
-        Some(f) => app_icon(app.id.clone())
-            .px(s.icon_xl)
-            .file(Some(f.clone()))
+        // what libewe's `app_icon(..).file(..)` drew, from pixels made off the UI thread
+        Some(h) => ewe::iced::widget::image(h.clone())
+            .width(s.icon_xl)
+            .height(s.icon_xl)
+            .content_fit(ewe::iced::ContentFit::Contain)
+            .filter_method(ewe::iced::widget::image::FilterMethod::Linear)
             .into(),
         None => container(
             icon("app-window")
@@ -469,4 +511,36 @@ pub fn view<'a>(files: &'a Files, ow: &'a OpenWith) -> DialogCard<'a, Message> {
         );
     }
     card
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The icons come back in the rows' order, drawn into pixels; a row with no
+    /// file, or a file that cannot be read, gets the app glyph.
+    #[test]
+    fn icons_are_drawn_in_order_off_the_ui_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let svg = dir.path().join("app.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>"#,
+        )
+        .unwrap();
+        let mut files = vec![Some(svg.clone()), None, Some(dir.path().join("gone.svg"))];
+        files.extend((0..9).map(|_| Some(svg.clone())));
+        let icons = draw_icons(&files, 64);
+        assert_eq!(icons.len(), files.len());
+        assert!(matches!(
+            icons[0],
+            Some(Handle::Rgba {
+                width: 64,
+                height: 64,
+                ..
+            })
+        ));
+        assert!(icons[1].is_none() && icons[2].is_none());
+        assert!(icons[3..].iter().all(Option::is_some));
+    }
 }

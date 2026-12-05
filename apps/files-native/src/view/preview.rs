@@ -5,7 +5,7 @@
 //! not exactly one row is. In a compact window it floats over the pane with a
 //! close button. The stage's content is made on a worker ([`super::look::peek`]).
 
-use ewe::iced::widget::{stack, svg};
+use ewe::iced::widget::stack;
 use ewe::iced::{ContentFit, window};
 use ewe::prelude::*;
 use ewe::tr;
@@ -86,14 +86,6 @@ fn stage<'a>(files: &'a Files, r: &Row, width: f32, max_h: f32) -> Element<'a, M
                     .filter_method(ewe::iced::widget::image::FilterMethod::Linear)
                     .into()
             }
-            Stage::Svg(h) => {
-                content_h = img_box.height;
-                svg(h.clone())
-                    .width(Length::Shrink)
-                    .height(Length::Shrink)
-                    .content_fit(ContentFit::ScaleDown)
-                    .into()
-            }
             Stage::Paper(h, w, ht) => {
                 let k = PAPER / (*w).max(*ht).max(1) as f32;
                 let size = fit((*w as f32 * k, *ht as f32 * k), img_box);
@@ -117,7 +109,6 @@ fn stage<'a>(files: &'a Files, r: &Row, width: f32, max_h: f32) -> Element<'a, M
                         .height(side)
                         .content_fit(ContentFit::Contain)
                         .into(),
-                    AppIcon::Svg(h) => svg(h.clone()).width(side).height(side).into(),
                 };
                 container(i).padding(s.space_lg).into()
             }

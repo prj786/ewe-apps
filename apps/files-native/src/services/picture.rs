@@ -2,11 +2,14 @@
 //! they are shown (`max` on the long side, device pixels) with the EXIF
 //! orientation applied. Phone pictures (HEIC/HEIF) go through the core's
 //! viewable JPEG copy (`picture::converted`, `heif-dec`), AVIF and JPEG XL
-//! through the core's converter; SVG is drawn by iced's `svg` from the file.
-//! [`Pictures`] keeps the last few, so ← → back and forth does not decode again.
+//! through the core's converter; SVG is drawn into pixels here too ([`svg`]:
+//! iced's `svg` widget read and parsed the file in layout, on the UI thread,
+//! and scanned every system font the first time). [`Pictures`] keeps the last
+//! few, so ← → back and forth does not decode again.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use ewe::iced::Task;
 use ewe::widget::Handle;
@@ -15,15 +18,14 @@ use ewe_app_core::{picture, thumbs};
 /// A decoded picture.
 #[derive(Debug, Clone)]
 pub enum Picture {
-    /// Pixels at (at most) the size asked for; `natural` is the file's own size.
+    /// Pixels at (at most) the size asked for; `natural` is the file's own size
+    /// (an SVG's in its own units).
     Raster {
         handle: Handle,
         width: u32,
         height: u32,
         natural: (u32, u32),
     },
-    /// A vector picture, drawn from the file.
-    Svg(PathBuf),
 }
 
 impl Picture {
@@ -31,7 +33,6 @@ impl Picture {
     pub fn is_reduced(&self) -> bool {
         match self {
             Picture::Raster { width, natural, .. } => *width < natural.0,
-            Picture::Svg(_) => false,
         }
     }
 }
@@ -55,11 +56,23 @@ fn is_svg(path: &Path) -> bool {
 pub fn decode(path: &Path, max: Option<u32>) -> Result<Picture, String> {
     use image::{DynamicImage, ImageDecoder, ImageReader};
     if is_svg(path) {
-        return if path.is_file() {
-            Ok(Picture::Svg(path.to_path_buf()))
-        } else {
-            Err("not found".into())
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        // as sharp as a scale-2 screen shows it at its own size; fitted: no
+        // more than the stage asks for
+        let side = |long: f32| {
+            let sharp = long * svg::DENSITY;
+            match max {
+                Some(m) => sharp.min(m as f32),
+                None => sharp.min(svg::FULL_MAX),
+            }
         };
+        let px = svg::rasterize(&bytes, true, side).ok_or("not a picture")?;
+        return Ok(Picture::Raster {
+            handle: px.handle,
+            width: px.width,
+            height: px.height,
+            natural: px.natural,
+        });
     }
     let root = picture::root_beside(&thumbs::Thumbs::default_root());
     let mut img: DynamicImage = if picture::needs_conversion(path) {
@@ -103,6 +116,104 @@ pub fn decode(path: &Path, max: Option<u32>) -> Result<Picture, String> {
         height,
         natural,
     })
+}
+
+/// SVG pictures and icons drawn into pixels off the UI thread (resvg, the
+/// renderer iced's own `svg` widget uses).
+pub mod svg {
+    use super::*;
+    use resvg::{tiny_skia, usvg};
+
+    /// Pixels per SVG unit a picture is drawn at for its own size: as sharp as
+    /// a scale-2 screen shows it (a scale-1 screen draws it at half).
+    pub const DENSITY: f32 = 2.0;
+    /// The longest side of a picture drawn whole (`max: None`, at 100 %).
+    pub const FULL_MAX: f32 = 8192.0;
+
+    /// An SVG in pixels.
+    #[derive(Debug, Clone)]
+    pub struct Pixels {
+        pub handle: Handle,
+        pub width: u32,
+        pub height: u32,
+        /// Its own size, in its units.
+        pub natural: (u32, u32),
+    }
+
+    /// The system's fonts, for the text in SVG pictures: scanned once, by the
+    /// first worker that needs them (iced scanned them on the UI thread).
+    fn fonts() -> Arc<usvg::fontdb::Database> {
+        static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+        FONTS
+            .get_or_init(|| {
+                let mut db = usvg::fontdb::Database::new();
+                db.load_system_fonts();
+                Arc::new(db)
+            })
+            .clone()
+    }
+
+    /// Draw `bytes` (SVG or SVGZ) with its long side `side(own long side)`
+    /// pixels, keeping its shape; `fonts`: with the system's fonts (pictures;
+    /// icons do without, as card icons always did). On this thread — call it
+    /// from a worker.
+    pub fn rasterize(bytes: &[u8], fonts: bool, side: impl FnOnce(f32) -> f32) -> Option<Pixels> {
+        let mut opt = usvg::Options::default();
+        if fonts {
+            opt.fontdb = self::fonts();
+        }
+        let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
+        let size = tree.size();
+        let long = size.width().max(size.height());
+        if long <= 0.0 {
+            return None;
+        }
+        let k = side(long).max(1.0) / long;
+        let (w, h) = (
+            (size.width() * k).round().max(1.0) as u32,
+            (size.height() * k).round().max(1.0) as u32,
+        );
+        let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(k, k),
+            &mut pixmap.as_mut(),
+        );
+        // tiny-skia keeps premultiplied pixels; an image handle takes straight ones
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for p in pixmap.pixels() {
+            let c = p.demultiply();
+            out.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+        }
+        Some(Pixels {
+            handle: Handle::from_rgba(w, h, out),
+            width: w,
+            height: h,
+            natural: (size.width().round() as u32, size.height().round() as u32),
+        })
+    }
+
+    /// An icon file (SVG or a raster the image crate reads) drawn `px` pixels on
+    /// its long side, fitted, never grown past its own pixels for a raster.
+    pub fn icon_file(path: &Path, px: u32) -> Option<Handle> {
+        let bytes = std::fs::read(path).ok()?;
+        let svg = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"));
+        if svg {
+            return rasterize(&bytes, false, |_| px as f32).map(|p| p.handle);
+        }
+        let img = image::load_from_memory(&bytes).ok()?;
+        let img = if img.width().max(img.height()) > px {
+            img.resize(px, px, image::imageops::FilterType::Triangle)
+        } else {
+            img
+        };
+        let rgba = img.into_rgba8();
+        let (w, h) = rgba.dimensions();
+        Some(Handle::from_rgba(w, h, rgba.into_raw()))
+    }
 }
 
 /// Decode on a worker.
@@ -186,12 +297,47 @@ mod tests {
                 assert_eq!((*width, *height), (200, 100));
                 assert_eq!(*natural, (800, 400));
             }
-            Picture::Svg(_) => panic!("raster"),
         }
         assert!(pic.is_reduced());
         let small = decode(&p, Some(2000)).unwrap();
         assert!(!small.is_reduced());
         assert!(decode(&dir.path().join("none.png"), None).is_err());
+    }
+
+    /// An SVG is drawn into pixels on the worker that decodes it (iced read and
+    /// parsed it in layout, on the UI thread): sharp at its own size, no more
+    /// than the stage asks for, its own size kept for 100 %.
+    #[test]
+    fn an_svg_is_drawn_into_pixels_on_the_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("logo.svg");
+        std::fs::write(
+            &p,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50" fill="#c84"/></svg>"##,
+        )
+        .unwrap();
+        let Picture::Raster {
+            width,
+            height,
+            natural,
+            ..
+        } = decode(&p, Some(1000)).unwrap();
+        assert_eq!((width, height), (200, 100), "twice its own size");
+        assert_eq!(natural, (100, 50));
+        let fitted = decode(&p, Some(80)).unwrap();
+        let Picture::Raster { width, height, .. } = &fitted;
+        assert_eq!((*width, *height), (80, 40));
+        assert!(fitted.is_reduced());
+        assert!(decode(&dir.path().join("none.svg"), None).is_err());
+        let icon = svg::icon_file(&p, 32).expect("an icon");
+        assert!(matches!(
+            icon,
+            Handle::Rgba {
+                width: 32,
+                height: 16,
+                ..
+            }
+        ));
     }
 
     #[test]

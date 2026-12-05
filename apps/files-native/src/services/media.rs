@@ -12,8 +12,13 @@
 //!   (the seek bar), which is also how an audio file's bar moves.
 //! - **Start-up.** `gst::init` (the plugin registry) and the pipeline are built
 //!   in [`start`] on a worker, not in `update`.
-//! - **The end.** Dropping the last [`Session`] stops its bus thread and sets the
-//!   pipeline to NULL on a thread of its own (that can take a moment).
+//! - **Commands.** Play, pause, seek, volume and mute go to the session's own
+//!   control thread, in order (a state change or a flushing seek waits on
+//!   GStreamer's threads: never on the UI thread); seeks queued behind each
+//!   other while the bar is dragged collapse to the last.
+//! - **The end.** Dropping the last [`Session`] stops its bus thread and has the
+//!   control thread set the pipeline to NULL (that can take a moment) after
+//!   whatever was asked before.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -119,9 +124,66 @@ fn stream() -> impl Stream<Item = Event> {
 /// A playing (or paused) file. Cloned handles share it; the last one stops it.
 pub struct Session {
     pub id: u64,
-    playbin: gst::Element,
+    /// The control thread's queue.
+    cmds: std::sync::mpsc::Sender<Cmd>,
     stop: Arc<AtomicBool>,
     pub has_video: bool,
+}
+
+/// What the control thread does to the pipeline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cmd {
+    Play,
+    Pause,
+    /// Jump to the time; `true`: exactly (on release), else to a key frame.
+    Seek(Duration, bool),
+    Volume(f64),
+    Mute(bool),
+    /// NULL, and the thread ends.
+    Stop,
+}
+
+/// What was queued, in order, with every run of seeks down to its last one
+/// (a dragged bar asks faster than a flushing seek answers).
+fn coalesce(cmds: impl IntoIterator<Item = Cmd>) -> Vec<Cmd> {
+    let mut out: Vec<Cmd> = Vec::new();
+    for c in cmds {
+        if matches!(c, Cmd::Seek(..)) && matches!(out.last(), Some(Cmd::Seek(..))) {
+            out.pop();
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The control thread: the session's commands, one after another.
+fn control(playbin: gst::Element, rx: std::sync::mpsc::Receiver<Cmd>) {
+    'session: while let Ok(first) = rx.recv() {
+        for c in coalesce(std::iter::once(first).chain(rx.try_iter())) {
+            match c {
+                Cmd::Play => {
+                    let _ = playbin.set_state(gst::State::Playing);
+                }
+                Cmd::Pause => {
+                    let _ = playbin.set_state(gst::State::Paused);
+                }
+                Cmd::Seek(at, exact) => {
+                    let flags = if exact {
+                        gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE
+                    } else {
+                        gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT
+                    };
+                    let _ = playbin
+                        .seek_simple(flags, gst::ClockTime::from_nseconds(at.as_nanos() as u64));
+                }
+                Cmd::Volume(v) => playbin.set_property("volume", v),
+                Cmd::Mute(m) => playbin.set_property("mute", m),
+                Cmd::Stop => break 'session,
+            }
+        }
+    }
+    // NULL joins GStreamer's threads
+    let _ = playbin.set_state(gst::State::Null);
 }
 
 impl std::fmt::Debug for Session {
@@ -133,41 +195,30 @@ impl std::fmt::Debug for Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let playbin = self.playbin.clone();
-        // NULL joins GStreamer's threads: never on the UI thread
-        let _ = std::thread::Builder::new()
-            .name("ewe-files-media-stop".into())
-            .spawn(move || {
-                let _ = playbin.set_state(gst::State::Null);
-            });
+        // NULL on the control thread, after what was asked before
+        let _ = self.cmds.send(Cmd::Stop);
     }
 }
 
 impl Session {
     pub fn play(&self) {
-        let _ = self.playbin.set_state(gst::State::Playing);
+        let _ = self.cmds.send(Cmd::Play);
     }
     pub fn pause(&self) {
-        let _ = self.playbin.set_state(gst::State::Paused);
+        let _ = self.cmds.send(Cmd::Pause);
     }
-    /// Jump to `at`; `exact` on release, a key frame while dragging.
+    /// Jump to `at`; `exact` on release, a key frame while dragging. The bar
+    /// shows `at` at once.
     pub fn seek(&self, at: Duration, exact: bool) {
-        let flags = if exact {
-            gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE
-        } else {
-            gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT
-        };
-        let _ = self
-            .playbin
-            .seek_simple(flags, gst::ClockTime::from_nseconds(at.as_nanos() as u64));
+        let _ = self.cmds.send(Cmd::Seek(at, exact));
         emit_news(Event::Position(self.id, at));
     }
     /// 0.0 – 1.0 (linear, as the `<audio>` element's volume).
     pub fn set_volume(&self, v: f64) {
-        self.playbin.set_property("volume", v.clamp(0.0, 1.0));
+        let _ = self.cmds.send(Cmd::Volume(v.clamp(0.0, 1.0)));
     }
     pub fn set_muted(&self, muted: bool) {
-        self.playbin.set_property("mute", muted);
+        let _ = self.cmds.send(Cmd::Mute(muted));
     }
 }
 
@@ -260,9 +311,17 @@ fn build(path: &std::path::Path, max_w: u32, max_h: u32, video: bool) -> Result<
     playbin
         .set_state(gst::State::Playing)
         .map_err(|e| e.to_string())?;
+    let (cmds, rx) = std::sync::mpsc::channel();
+    {
+        let playbin = playbin.clone();
+        std::thread::Builder::new()
+            .name("ewe-files-media-ctl".into())
+            .spawn(move || control(playbin, rx))
+            .map_err(|e| e.to_string())?;
+    }
     Ok(Session {
         id,
-        playbin,
+        cmds,
         stop,
         has_video: video,
     })
@@ -350,6 +409,29 @@ pub fn format_time(d: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seeks queued behind each other collapse to the last; nothing else moves
+    /// or goes (a seek then Play after the end stays in that order).
+    #[test]
+    fn queued_seeks_collapse_and_the_order_stays() {
+        let s = |n| Cmd::Seek(Duration::from_secs(n), false);
+        assert_eq!(
+            coalesce([
+                s(1),
+                s(2),
+                s(3),
+                Cmd::Pause,
+                s(4),
+                Cmd::Play,
+                Cmd::Mute(true),
+                s(5),
+                s(6)
+            ]),
+            vec![s(3), Cmd::Pause, s(4), Cmd::Play, Cmd::Mute(true), s(6)]
+        );
+        assert_eq!(coalesce([s(0), Cmd::Play]), vec![s(0), Cmd::Play]);
+        assert_eq!(coalesce([Cmd::Stop]), vec![Cmd::Stop]);
+    }
 
     #[test]
     fn times_read_like_the_old_controls() {

@@ -200,9 +200,11 @@ enum Asked {
         count: usize,
         dest: PathBuf,
     },
-    /// Move to Trash: ONE toast with Undo once it is done.
+    /// Move to Trash: ONE toast with Undo once it is done. `pane`: the pane
+    /// that shows the rows (they go at once when the job is done); `None`
+    /// when no pane of ours does (a drop from another app).
     Trash {
-        pane: PaneId,
+        pane: Option<PaneId>,
         paths: Vec<PathBuf>,
         text: String,
     },
@@ -954,13 +956,12 @@ fn finish_trash(files: &mut Files, job: &Job, asked: Asked) -> Task<Message> {
     };
     match job.state {
         JobState::Done => {
-            if let Some(p) = files.panes.get_mut(&pane) {
+            if let Some(p) = pane.and_then(|id| files.panes.get_mut(&id)) {
                 p.forget(&paths, &files.prefs);
             }
-            let mut t = toast(text).success();
-            if let Some(w) = some_window(files) {
-                t = t.action(tr!("files-undo"), Message::Ops(Msg::Undo(w)));
-            }
+            let t = toast(text)
+                .success()
+                .action(tr!("files-undo"), Message::Ops(Msg::UndoJob(job.id)));
             files.toasts.push(t);
         }
         JobState::Failed => {
@@ -984,13 +985,39 @@ fn trash_paths(files: &mut Files, pane: PaneId, chosen: Vec<PathBuf>) -> Task<Me
     if chosen.is_empty() {
         return Task::none();
     }
-    let win = window_of(files, pane);
     let Some(p) = files.panes.get(&pane) else {
         return Task::none();
     };
     if p.is_trash() {
+        // the selection IS trash: Del there is Delete forever
+        let win = window_of(files, pane);
         return confirm_delete(files, win, chosen);
     }
+    move_to_trash(files, Some(pane), chosen)
+}
+
+/// The pane that shows `paths` (the first of them), outside the Trash: whose
+/// rows go when the job is done. The active pane of the focused window first.
+fn pane_showing(files: &Files, paths: &[PathBuf]) -> Option<PaneId> {
+    let first = paths.first()?;
+    let shows = |id: &PaneId| {
+        files
+            .panes
+            .get(id)
+            .is_some_and(|p| !p.is_trash() && p.rows.iter().any(|r| r.path == *first))
+    };
+    some_window(files)
+        .and_then(|w| files.active_pane_of(w))
+        .filter(shows)
+        .or_else(|| files.panes.keys().find(|id| shows(id)).copied())
+}
+
+/// Move `chosen` to the Trash — whatever pane is active (a drop on the Trash
+/// place while the Trash view is open is still a move to the Trash, never
+/// "Delete forever": the dropped files came from another pane, window or app).
+/// An installed app's folder goes to eep instead; the rest to the Trash with
+/// ONE toast.
+fn move_to_trash(files: &mut Files, pane: Option<PaneId>, chosen: Vec<PathBuf>) -> Task<Message> {
     let (folders, paths): (Vec<PathBuf>, Vec<PathBuf>) =
         chosen.into_iter().partition(|c| app_folder_at(files, c));
     let mut tasks = Vec::new();
@@ -1172,11 +1199,10 @@ fn copy_path(files: &mut Files, pane: PaneId) -> Task<Message> {
 /// Drops and pastes from other apps (`dropOn`).
 fn transfer(files: &mut Files, paths: Vec<PathBuf>, dest: PathBuf, copy: bool) -> Task<Message> {
     if dest.as_os_str() == TRASH {
-        let pane = some_window(files).and_then(|w| files.active_pane_of(w));
-        return match pane {
-            Some(p) => trash_paths(files, p, paths),
-            None => Task::none(),
-        };
+        // never through the active pane's "Del in the Trash = Delete forever":
+        // what was dropped is not the Trash's selection
+        let pane = pane_showing(files, &paths);
+        return move_to_trash(files, pane, paths);
     }
     let sources: Vec<PathBuf> = paths
         .into_iter()

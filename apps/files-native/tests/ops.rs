@@ -253,6 +253,76 @@ fn ctrl_shift_n_does_nothing_in_the_trash() {
     assert!(app.ops.renaming.is_none());
 }
 
+/// A drop on the Trash place while the active pane shows the Trash: the dropped
+/// files (another pane's, another app's) go to the Trash — the "Del in the
+/// Trash = Delete forever" rule is the Trash's selection's alone.
+#[test]
+fn a_drop_on_the_trash_while_the_trash_is_shown_moves_to_the_trash() {
+    let (mut app, core) = app_at(TRASH, vec![], View::List);
+    let w = win(&core);
+    let holiday = PathBuf::from("/home/me/Pictures/holiday.jpg");
+    let _ = app.update(
+        &core,
+        Message::Ops(Ops::Transfer {
+            paths: vec![holiday.clone()],
+            dest: PathBuf::from(TRASH),
+            copy: false,
+        }),
+    );
+    assert!(app.dialog.is_none(), "no Delete forever: {:?}", app.dialog);
+    assert_eq!(app.ops.asking(), 1, "a Trash job is asked for");
+    // its one toast when the job is done, with Undo
+    let _ = app.update(&core, Message::Ops(Ops::Started { token: 1, id: 9 }));
+    let done = progress(
+        w,
+        9,
+        "trash",
+        "done",
+        serde_json::json!({"results": ["/home/me/.local/share/Trash/files/holiday.jpg"], "undoable": true}),
+    );
+    let _ = app.update(&core, done);
+    let mut ui = test::dark().app(&app, &core);
+    assert!(ui.has_text("Moved “holiday.jpg” to Trash"));
+    assert!(ui.has_text("Undo"));
+}
+
+/// Del on the Trash's own selection stays Delete forever.
+#[test]
+fn delete_on_the_trash_selection_still_asks_to_delete_forever() {
+    let trashed = Row::demo("/home/me/.local/share/Trash/files/old.txt", false, 3, 1);
+    let (mut app, core) = app_at(TRASH, vec![trashed], View::List);
+    app.panes
+        .get_mut(&PaneId(1))
+        .unwrap()
+        .selection
+        .select_only(0);
+    let _ = app.update(&core, Message::Ops(Ops::Trash(PaneId(1))));
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Ops(OpsDialog::Confirm(_)))
+    ));
+    assert_eq!(app.ops.asking(), 0);
+}
+
+/// `dropOn` in 0.7.0: a drop onto the folder the files are in does nothing, a
+/// Ctrl drop (copy) too — a paste is what makes "name (1)".
+#[test]
+fn a_drop_onto_the_files_own_folder_does_nothing_as_it_did() {
+    let (mut app, core) = files();
+    for copy in [false, true] {
+        let _ = app.update(
+            &core,
+            Message::Ops(Ops::Transfer {
+                paths: vec![PathBuf::from(format!("{HOME}/README.md"))],
+                dest: PathBuf::from(HOME),
+                copy,
+            }),
+        );
+    }
+    assert_eq!(app.ops.asking(), 0);
+    assert_eq!(app.toasts.ids().count(), 0);
+}
+
 #[test]
 fn delete_moves_to_the_trash_with_one_undo_toast_even_when_the_job_ends_first() {
     let (mut app, core) = files();

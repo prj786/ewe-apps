@@ -2942,8 +2942,6 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c267596d742714b1853cc10c3983a367762816fc4836bd3b79f76ce76787d6f8"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3687,11 +3685,15 @@ dependencies = [
  "jiff 1.1.0",
  "md-5",
  "png 0.18.1",
+ "raw-window-handle",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "smithay-client-toolkit 0.20.0",
  "tokio",
  "unicode-segmentation",
+ "wayland-backend",
  "zbus 5.19.0",
 ]
 

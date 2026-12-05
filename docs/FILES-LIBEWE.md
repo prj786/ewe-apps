@@ -169,6 +169,8 @@ Message::Dialog(view::dialogs::Msg)   // (b) dialogs::Dialog enum: one variant p
 Message::Menu(view::menus::Msg)       // (b) menus::MenuKind: one variant per menu; built as libewe Menu data
 Message::Look(view::look::Msg)        // (d) search panel + results, quick look, preview content
 Message::Devices(view::devices::Msg)  // (c) volumes, mounts, connect, phones, FileManager1, Applications/eep
+Message::Dnd(view::dnd::Msg)          // (3) a drop landed: paths, the target folder (or the Trash), copy
+Message::WindowResized(id, Size)      // (3) Win.size follows the compositor (tiers, --shot-width)
 ```
 
 Panes are global (`files.panes: HashMap<PaneId, Pane>`), a window's tabs name them
@@ -256,6 +258,11 @@ $F/theme-dark` prints the start-up marks (`main`, `window`, `listed`, `painted`)
 
 ### Renderer (measured 2026-12-05, release, headless cage, warm disk, dev box with an Intel LNL GPU)
 
+> Phase 3 found that under `scripts/shot.sh`'s cage (`WLR_RENDERER=pixman`) wgpu lands on
+> **llvmpipe**, not the Intel GPU: Mesa's Intel Vulkan WSI needs `linux-dmabuf`, which the
+> pixman compositor does not offer (`vulkaninfo` in the same session lists both devices). The
+> wgpu row below is software Vulkan; the real-GPU numbers are in "Measured (phase 3)".
+
 | | start-up to `painted` (median of 7) | PSS, fixture home | PSS, 3200-entry folder |
 |---|---|---|---|
 | 0.7.0 (Tauri + WebKit) | ~405 ms | ~213–230 MB | 229–238 MB |
@@ -300,18 +307,39 @@ a wrapper script that exports the variable and execs the binary (`new/run-tinysk
 - Shots and tests: `ewe::test` needs `Files::with_window(core.window, Pane::demo(..), size)`; a
   `Pane::demo` is "listed" with no task, `Files::new` reads nothing.
 
-### Known differences from 0.7.0 after phase 1 (to settle in phase 3)
+### Known differences from 0.7.0 (phase 3, 2026-12-05)
 
-- Folder glyphs: Lucide as a font has one stroke (2) and no fill; the old tile drew the folder at
-  stroke 1.5 with a 22 % accent fill. The list's 16px glyphs match.
-- The filter field (`search_field`) has libewe's `border-strong` outline; the old one was
-  borderless on `surface-sunken`. No borderless text-field class is public in libewe.
-- The first tab says "Home" (the old app said `home`, the folder's basename, and never retitled it).
+Settled in phase 3 (the app's doing, fixed): folder tiles at stroke 1.5 with the 22 % accent
+fill (`vector_icon`); the filter and the path field borderless on `surface-sunken`
+(`.borderless(true)`); tab chips bounded (`bounded(..).min_width(96).max_width(panel-sm)`)
+instead of a width guessed from the label; Videos = `film`; the ops panel, the compact preview
+card and the quick look's text sheet carry `shadow-float` again (the patched software renderer
+clips a quad's shadow to the damage); the clash dialog uses libewe's switch; the places column
+scrolls without a visible bar (a bar drawn over the rows sat on the chips); `--shot=more` opens
+the ⋯ menu.
+
+Still different, the app's doing, left on purpose:
+
+- The first tab says "Home" (0.7.0 said `home`, the folder's basename, and never retitled it).
 - An inactive pane's toolbar at 0.7 opacity (split view) is not drawn; its status line is muted.
-- Place rows and tab chips are iced `button`s, not libewe focusables: Tab does not reach them yet.
-- ~~`--shot=more` cannot open the ⋯ menu~~: libewe's `menu_at` (phase 2b) opens it under the
-  ⋯ (`MenuAt::Widget(menus::more_id(win))`).
+- Place rows and tab chips are iced `button`s, not libewe focusables: Tab does not reach them.
 - Hover on rows is `surface-hover` (the virtual list's); the stylesheet used `glass-hover`.
+
+Different because libewe's components follow the newer design-system cards (not changed here;
+for the owner to decide — the old page or the cards):
+
+- **Menu shortcuts are key caps** (`Ctrl` + `X` as `kbd`), where 0.7.0 wrote `Ctrl+X` in muted
+  mono text (every context menu, the ⋯ menu, `--shot=menu`, `app-menu`, `more`).
+- **The switch's knob**: libewe's off state shows a small ✕ mark on the knob and the on state a
+  check; 0.7.0's knob was plain (Open with "Always use this app", the clash's "Do this for
+  every clash").
+- **Dialog title and surface**: libewe's dialog title is one step larger (`title-md`) and its
+  card a touch lighter/rounder than `.dialog` was (Properties, Compress, the archive card,
+  Rename many, "Which one starts…").
+- **Toasts** carry a timer line under the text and an icon for the kind; 0.7.0's were a flat
+  pill (`--shot=open`'s "Opening…", the Trash's "Moved … to Trash").
+- **The Operations panel's close and the job rows** use libewe's icon buttons (`control-sm`),
+  a size up from the old `.iconbtn--xs`.
 
 ### Phase 2b: menus and dialogs (2026-12-05, `files/dialogs`)
 
@@ -331,6 +359,128 @@ a wrapper script that exports the variable and execs the binary (`new/run-tinysk
 - libewe (`feat/menu-at`): `menu_at(base, Some((MenuAt, menu))).on_close(..).from_keyboard(..)`
   and `Dialog::action(label, msg)` (Run and the archive card have more than two answers).
 
+### Phase 3: integration (2026-12-05, `feat/files-libewe`)
+
+- **Merged**: `files/look` (search, quick look, preview) on top of ops, menus/dialogs and
+  devices; catalogues deduplicated (`files-detail-version` is the preview's "Version" label).
+- **Drag and drop** (`view/dnd.rs`): rows and tiles are `drag_source(..).files(selection)`;
+  folders, crumbs, places (the Trash = move to Trash), mounted devices, tab chips and the
+  pane's own folder are `drop_target`s; one `drag_area(..).window(id)` per window turns in-app
+  and system drops alike into `ops::Msg::Transfer` with `dropOn`'s rules (Ctrl = copy, a card
+  out of Applications = copy, else move). Proven in headless cage with libewe's `transfer-peer`
+  (`scratchpad/files-port/new-int/dnd/`): a drop from a peer source onto the Documents row (a),
+  a drag out onto a peer sink as `x-special/gnome-copied-files` (b), Ctrl+C / Ctrl+X / Ctrl+V
+  against `wl-paste` / `wl-copy` (c), an in-window move onto a folder row and a Ctrl drag onto a
+  place that copies (d, f2). A held Ctrl must be a modifier state (`wtype -M ctrl`): a virtual
+  keyboard that exits releases its keys.
+- **Clipboard** (`services/clipboard.rs`): `ewe::transfer::{copy_files, paste_files}`; the
+  in-process store only answers when the selection could not be taken.
+- **libewe, on `int/files-port`** (each its own commit): `shortcuts::spend()` — a key press an
+  overlay closed on (Esc on a menu, a dialog, a popover, a drag) reaches no shortcut, global or
+  not (the app's 150 ms Esc guard is gone); the runtime routes `view()`/`title()` by the main
+  window's **id**, not its kind — a second window of the main kind (Ctrl+N, a second launch,
+  FileManager1) drew the first window's folder, which looked like "the new window never came to
+  the front" (it was mapped and focused all along: `dnd/e3`'s `WAYLAND_DEBUG` trace shows the
+  compositor's `wl_keyboard.enter` on the new surface).
+- **Bugs**: `Win.size` follows `window::Event::Resized`; `title()` names the first window;
+  a bare `.eep` argument opens the Install view, a bare archive its card, any other bare file
+  its default app (`Launch::bare`, as `applyLaunch` did); Hide app / Cancel install trash the
+  card through the operations' journal (`ops::trash_in`: Undo, the one toast) when a pane
+  shows it; the thumbnail loop (a row asked again on every redraw while a picture was loading
+  or failed, ~110 % of a core in a folder with one undecodable picture) is closed: `Images::state`
+  and a `MediaThumbs::get` that says `Loading` while the worker has the file; `live_phones`
+  lives in `ewe-files-core`.
+- **Looks**: the libewe adoptions (stretched `virtual_grid`, `bounded` tab chips, borderless
+  filter/path fields, `vector_icon` tiles with the folder fill, `film`), and the shadow
+  workarounds removed (the patched `iced_tiny_skia`: `new-int/dnd/g` toast 1 s vs 5 s differs
+  only in its timer line; `h` a dialog typed into differs only in its field).
+- **Parity** (`new-int/side-<scene>-<theme>.png`, 0.7.0 left, the port right, both themes;
+  the look scenes from `home-look`). "match" = the same layout, words, sizes and tokens, give
+  or take a pixel; the 0.7.0 references leaked prefs between scenes (a list or a preview where
+  the port starts fresh), which is not a difference. Every remaining difference is listed under
+  "Known differences" above.
+
+  | scene | verdict |
+  |---|---|
+  | default, list, grid, split, split-list, tabs, narrow, preview, grid-preview | match (grid tiles: app fixed — stroke 1.5 + folder fill; tab chips: app fixed — bounded) |
+  | places (compact drawer) | app fixed — the places column scrolls without a bar over its chips |
+  | more, menu, app-menu | match; libewe look — shortcuts as key caps |
+  | properties, compress, archive, openwith, rename, make-app, open, install, install-window | match; libewe look — dialog title one size up; openwith: switch knob |
+  | copy, ops-preview, conflict | match; conflict: libewe look — the switch's knob; the panel's shadow is back |
+  | trash (empty), trash-items | match; libewe look — the empty state draws its glyph in a disc and a bolder title |
+  | applications, applications-list | match (the port's column scrolls without a bar now) |
+  | search | match |
+  | quicklook: image, code, pdf, audio | match (the code and audio references show other fixture files) |
+  | quicklook: video | the look area hides the media bar while the video plays and the pointer rests; 0.7.0 showed WebKit's controls — for the look agent / owner to confirm |
+  | preview per kind, compact preview | no 0.7.0 reference for these states; the compact card carries its shadow again |
+- **Bench scenes**: `--shot=scroll-list` / `scroll-grid` scroll the pane 20 rows per frame for
+  240 frames and print `scroll frames=.. interval_ms median/p95/max cpu_ms_per_frame` to stderr
+  (`Bench` in app.rs; CPU = the process's utime+stime over the run ÷ frames, so GStreamer or
+  thumbnail workers would count too — in `big/10000` there are none).
+
+### Measured (phase 3, 2026-12-05 — release build, headless cage, warm disk, Intel LNL box)
+
+Harness: `scripts/perf.sh` (7 runs, `PERF_MARK=painted`), `scripts/shot.sh`'s PSS line, and
+the `--shot=scroll-list` / `scroll-grid` bench (240 frames of 20 rows in `big/10000`; the
+interval is frame to frame as `window::frames()` sees it, capped by cage's 60 Hz output; the
+CPU is the process's utime+stime ÷ frames). "2560×1440" = the root laid out at that size with
+`--shot-width/height` inside cage's 1280×720 output (the window itself cannot be larger: the
+headless output is fixed and nested Hyprland does not start under cage), so layout runs at the
+big size and drawing is clipped to 1280×720 — the numbers barely move, which says the cost is
+per frame, not per pixel. wgpu was measured with cage on `WLR_RENDERER=gles2`
+(`new-int/measure-wgpu.sh`), the only way the Intel GPU presents; `new-int/measure.log`,
+`measure-wgpu.log`, `measure-final.log` hold the raw runs.
+
+| | tiny-skia (release) | wgpu, Intel LNL (release) | 0.7.0 (Tauri + WebKit) |
+|---|---|---|---|
+| start-up to `painted`, median of 7 | **134 ms** (`listed` 115) | 332 ms (`listed` 326) | ~405 ms |
+| PSS, fixture home | **29 MB** | 69 MB | ~213–230 MB |
+| PSS, 3200 entries (list) | **31 MB** | 72 MB | 229–238 MB |
+| PSS, 10 000 entries (list / grid) | **38 / 38 MB** | 79 / 79 MB | — |
+| scroll 10 000, list, 1280×720 | 60 fps, **13.0 ms CPU/frame** | 60 fps, 4.0 ms | — |
+| scroll 10 000, grid, 1280×720 | 60 fps, **9.3 ms** | 60 fps, 4.8 ms | — |
+| scroll, list / grid, root at 2560×1440 | 60 fps, 13.0 / 9.0 ms | 60 fps, 3.9 / 4.4 ms | — |
+| quick look, 1080p video playing, main thread | 54 % of a core (+15 % GStreamer) | 12–15 % (+24 % GStreamer) | — |
+
+What the scrolling numbers took (all found with `perf record -e cpu-clock:u` on a `fast` build
+with symbols — no call graphs: `perf_event_paranoid = 2` refuses them — and the renderer's
+`EWE_TS_TRACE=1` frame lines):
+
+1. **`opt-level = "s"`** on the whole workspace: tiny-skia's pixel pipelines (`lowp::uniform_color`,
+   `mask_u8`) were 77 % of a frame; the list cost 21.9 ms/frame (47 fps). At opt-level 3 the same
+   list is 9.6 ms. The release profile now gives `tiny-skia`, `tiny-skia-path` and `iced_tiny_skia`
+   opt-level 3 (`Cargo.toml`); under fat LTO that lands at 13.0 ms (the whole app at 3: 9.6 ms —
+   the owner's call whether the size is worth it; the release binary is 18.8 MB).
+2. **The clip mask** (libewe `third_party/iced_tiny_skia`, commit "fill the clip mask once per
+   clip"): every primitive not wholly inside its layer cleared and refilled a window-sized mask.
+3. **Damage regions** (same commit): a scrolling grid damaged 47–89 tile rectangles a frame and
+   iced_tiny_skia walks every layer once per region — 40 ms/frame (24 fps) for the grid with the
+   list at 9. More than 8 regions now become their bounding rectangle: the grid is 9 ms at 60 fps.
+   The gallery's 34 goldens are pixel-identical after both changes.
+
+**Video in the quick look** (1080p clip, frames scaled by GStreamer to the stage): at
+opt-level "s" the UI thread was 101 % of a core (GStreamer's `vqueue:src` 10 %); after the
+renderer work it is 54 %. The frame trace says the damage is right (2 regions = the frame's
+746 kpx a frame, nothing else), so what remains is drawing a 1152×648 RGBA frame 30 times a
+second through tiny-skia's `highp` pipeline (`gather` + `transform` + `source_over_rgba`: a
+scaled, bilinear blit — `fit()` in `look/viewer.rs` scales the frame to the stage, and the
+rounded corners mask it) plus the compositor's copy. Options, cheapest first, none built now:
+(a) ask the appsink for the stage's exact size once it is known (a 1:1 blit takes tiny-skia's
+`lowp` memcpy-like path; the frame already arrives at most the stage's size) and drop the
+corner radius while playing — perhaps a third off; (b) `ICED_BACKEND=wgpu` for the quick look's
+window only (not possible: one renderer per process) or for the app when a video is opened
+(the Intel GPU draws it at 12–15 %, but every window then pays wgpu's 330 ms start and 70 MB);
+(c) a GStreamer `waylandsink` on a `wl_subsurface` of the window's `wl_surface` (libewe's
+transfer worker already shares the `wl_display`; the sink would scan out dmabuf frames with
+no copy and the UI thread would draw nothing per frame — the right answer for a Player, a
+day or two of libewe work for a viewer that shows a video for seconds).
+
+**Renderer: keep tiny-skia** (what `main.rs` picks when the environment does not). It starts
+2.5× faster than wgpu on the same GPU (134 vs 332 ms; 0.7.0: 405), uses 29 MB where wgpu
+uses 69 (and 0.7.0 230), and after the two renderer fixes scrolls a 10 000-entry list and grid
+at 60 fps on a third of a core. wgpu wins only while a video plays (12 % vs 54 %), which is
+the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
+
 ## Status
 
 - 2026-12-05: plan, reference shots of 0.7.0, worktree. Phase 1 + 1b started.
@@ -340,3 +490,11 @@ a wrapper script that exports the variable and execs the binary (`new/run-tinysk
   both themes beside 0.7.0's, start-up 130–139 ms / 25 MB PSS on tiny-skia (390 ms / 190 MB on wgpu).
   The phase-2 seams are in (`Message::{Ops, Dialog, Menu, Look, Devices}`); phase 1b (libewe
   Wayland drag and drop) is on its own worktree.
+- 2026-12-05: **phase 3 integrated** on `feat/files-libewe`: look merged, drag and drop (proven
+  with transfer-peer in cage), clipboard over `ewe::transfer`, the libewe adoptions, the shadow
+  workarounds removed, the Esc / second-window / resize / bare-`.eep` / Hide-Cancel / thumbnail-loop
+  bugs fixed (two of them in libewe `int/files-port`), parity shots of every scene in both themes
+  beside 0.7.0, start-up 134 ms / 29 MB PSS / 60 fps scrolling on tiny-skia with the renderer
+  fixes (see "Measured"). Open: the quick look's video cost (options above), the look area's
+  hidden media bar while a video plays (0.7.0 showed controls), the libewe-look differences for
+  the owner, phase 4 (the switch, PKGBUILD with `poppler-glib`).

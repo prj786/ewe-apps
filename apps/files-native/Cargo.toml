@@ -25,8 +25,22 @@ serde_json = { workspace = true }
 # the GLib thread: a MainContext + MainLoop for GIO (launching, volumes, mounts)
 glib = "0.18"
 gio = "0.18"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "macros"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# quick look: pictures decoded on a worker at the size the stage needs (the same
+# image crate libewe and the core decode with; EXIF orientation applied)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# quick look: video and audio — playbin with an appsink that hands RGBA frames
+# scaled to the stage (0.21 = the glib 0.18 the GLib thread already links)
+gstreamer = "0.21"
+gstreamer-app = "0.21"
+gstreamer-video = "0.21"
+# quick look and the preview: PDF pages through poppler-glib + cairo, opened with
+# dlopen the first time a PDF is looked at (no link-time dependency: the app
+# starts and builds without them; the package depends on poppler-glib)
+libloading = "0.8"
+# grapheme positions in quick look's text selection (already in the tree through libewe)
+unicode-segmentation = "1"
 
 [dev-dependencies]
 libewe = { git = "https://github.com/prj786/libewe", rev = "628a2d55e590c53bbd270699d7ad5ee375174340", features = ["test-utils"] }

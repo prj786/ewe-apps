@@ -46,6 +46,25 @@ pub enum Msg {
     // ---- the area's own messages below ----
 }
 
+/// Where an app card stands (`appStanding` in @ewe/shared): what its tile, its
+/// list row, its menu (Open / Install now / Try again · Remove app / Hide app /
+/// Cancel install) and the Applications place say. **Contract**: the menus (2b)
+/// and the pane read it; 2c computes it from eep's activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Ready,
+    Updating,
+    Waiting,
+    Installing,
+    Finishing,
+    Failed,
+}
+
+/// How the app card (or app folder) at `path` stands now.
+pub fn standing(_files: &Files, _path: &std::path::Path) -> Standing {
+    Standing::Ready
+}
+
 /// The devices area's dialogs (credentials, question, install, program), shown
 /// through `dialogs::Dialog::Devices`. Phase 2c adds the variants and [`dialog`]'s arms.
 #[derive(Debug, Clone, PartialEq)]

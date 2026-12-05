@@ -172,6 +172,7 @@ pub fn with_triplet(mode: u32, i: usize, v: u32) -> u32 {
 }
 
 pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
+    let scale = files.thumb_scale();
     let Some(super::Dialog::Properties(p)) = files.dialog.as_mut() else {
         return Task::none();
     };
@@ -191,7 +192,7 @@ pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
         Msg::Mime(m) => {
             let ct = m.content_type.clone();
             p.mime = Some(m);
-            open_with::apps_for(ct).map(|a| to(Msg::Apps(a)))
+            open_with::apps_for(ct, scale).map(|a| to(Msg::Apps(a)))
         }
         Msg::Apps(a) => {
             p.apps = Some(a);
@@ -259,7 +260,7 @@ pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
             files.toasts.push(t);
             // the new default comes first next time it is asked
             match p.mime.as_ref().map(|m| m.content_type.clone()) {
-                Some(ct) => open_with::apps_for(ct).map(|a| to(Msg::Apps(a))),
+                Some(ct) => open_with::apps_for(ct, scale).map(|a| to(Msg::Apps(a))),
                 None => Task::none(),
             }
         }

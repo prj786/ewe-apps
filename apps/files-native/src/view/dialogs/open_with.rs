@@ -39,14 +39,11 @@ pub struct AppRow {
     pub icon: Option<Handle>,
 }
 
-/// Icon pixels per logical pixel: as sharp as a scale-2 screen shows them.
-const ICON_DENSITY: f32 = 2.0;
-
 /// GIO's apps as rows, their icons looked up (GLib thread) and drawn into
-/// pixels on a few threads beside it — iced's `svg` widget read and parsed
-/// each file in layout, on the UI thread (and scanned every system font the
-/// first time).
-pub fn rows_of(apps: Vec<ewe_app_core::mime::AppInfo>) -> Vec<AppRow> {
+/// pixels for a screen of `scale` on a few threads beside it — iced's `svg`
+/// widget read and parsed each file in layout, on the UI thread (and scanned
+/// every system font the first time).
+pub fn rows_of(apps: Vec<ewe_app_core::mime::AppInfo>, scale: f32) -> Vec<AppRow> {
     let px = ewe::theme::tokens().size.icon_xl;
     let files: Vec<Option<PathBuf>> = apps
         .iter()
@@ -55,7 +52,7 @@ pub fn rows_of(apps: Vec<ewe_app_core::mime::AppInfo>) -> Vec<AppRow> {
             ewe::widget::app_icon::icon_file(&name, px)
         })
         .collect();
-    let side = (px * ICON_DENSITY).round() as u32;
+    let side = (px * scale.max(1.0)).round() as u32;
     let icons = draw_icons(&files, side);
     apps.into_iter()
         .zip(icons)
@@ -94,15 +91,16 @@ fn draw_icons(files: &[Option<PathBuf>], side: u32) -> Vec<Option<Handle>> {
     })
 }
 
-/// The apps that open `content_type`, the default first (GLib thread).
-pub fn apps_for(content_type: String) -> Task<Vec<AppRow>> {
-    glib::call_or_default(move || rows_of(ewe_app_core::mime::apps_for(&content_type)))
+/// The apps that open `content_type`, the default first (GLib thread), their
+/// icons for a screen of `scale`.
+pub fn apps_for(content_type: String, scale: f32) -> Task<Vec<AppRow>> {
+    glib::call_or_default(move || rows_of(ewe_app_core::mime::apps_for(&content_type), scale))
 }
 
 /// Every app that shows in a menu, by name (GLib thread).
-pub fn all_apps() -> Task<Vec<AppRow>> {
-    glib::call_or_default(|| {
-        let mut all = rows_of(ewe_app_core::mime::all_apps());
+pub fn all_apps(scale: f32) -> Task<Vec<AppRow>> {
+    glib::call_or_default(move || {
+        let mut all = rows_of(ewe_app_core::mime::all_apps(), scale);
         all.sort_by_key(|a| a.name.to_lowercase());
         all
     })
@@ -214,6 +212,7 @@ pub fn start(paths: &[PathBuf]) -> Task<Message> {
 
 pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
     let komble = files.menu_state.tools.komble;
+    let scale = files.thumb_scale();
     let Some(super::Dialog::OpenWith(ow)) = files.dialog.as_mut() else {
         return Task::none();
     };
@@ -222,7 +221,7 @@ pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
         Msg::Mime(m) => {
             let ct = m.content_type.clone();
             ow.mime = Some(m);
-            apps_for(ct).map(move |a| to(Msg::Apps(a)))
+            apps_for(ct, scale).map(move |a| to(Msg::Apps(a)))
         }
         Msg::Apps(a) => {
             ow.apps = Some(a);
@@ -240,7 +239,7 @@ pub fn update(files: &mut Files, msg: Msg) -> Task<Message> {
             ow.showing_all = true;
             ow.selection = Selection::single();
             let ask = if ow.all.is_none() {
-                all_apps().map(move |a| to(Msg::All(a)))
+                all_apps(scale).map(move |a| to(Msg::All(a)))
             } else {
                 Task::none()
             };

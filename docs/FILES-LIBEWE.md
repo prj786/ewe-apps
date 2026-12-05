@@ -142,9 +142,11 @@ services/
   glib.rs            the GLib thread: MainContext + MainLoop; call(f) -> Task<T>, spawn(f)
   events.rs          the event bus: emitter() (an Emit for the back end), emit(), subscription()
   watch.rs           folder watches keyed by PaneId ("pane/<n>"), through files-core::watch
-  thumbs.rs          want(path, kind, px) from row builders → subscription() batches → the app
-                     loads: pictures through libewe Images, video/audio/HEIC through
-                     ewe-app-core::thumbs::generate on a worker (MediaThumbs, ≤ 512 handles)
+  thumbs.rs          Thumbs::show(Want) from row builders (device px, the row's mtime+size) →
+                     want() → subscription() batches → Thumbs::wanted/loaded: pictures decoded
+                     by libewe Images (no budget of its own), video/audio/HEIC through
+                     ewe-app-core::thumbs::generate + a PNG decode on a worker; bounded by bytes
+                     (64 / 32 MB) by when each was last DRAWN, never what the latest pass drew
   launch.rs          Args → Launch { opens: [Open { folder, select }], tab, shot, shot_size, … }
 style.rs             the looks files.css had and no card has: place rows, tab chips, crumbs, the
                      view switch, column headers, the sunken wells, chips, the selected fill, the
@@ -186,8 +188,9 @@ as the old `onKey` did.
   .map(|r| Message::Pane(id, pane::Msg::Listed(seq, r)))` for plain file-system work, or
   `services::glib::call(move || gio_work())` for anything GIO (launching, volumes, mounts: GIO
   objects are not Send and need a running main context — the GLib thread has one). Never call
-  `std::fs` or GIO from `update` or `view` (listing is the one exception in `init`: `is_dir` on the
-  launch paths, like the old core did before the page).
+  `std::fs` or GIO from `update`, `view` or `init` — not even the prefs file or `is_dir` on the
+  launch paths (`init` reads both on a worker; `Message::Started` makes the first window) — nor
+  a GStreamer state change or seek (`media::Session` sends them to its control thread).
 - **Receive an event from the back end.** Hand the back end `services::events::emitter()` as its
   `Emit`; its events arrive as `Message::Event { name, payload }`. Match the names your area
   owns in your module's `on_event(files, &event)` — `Files::on_event` already calls
@@ -306,6 +309,22 @@ a wrapper script that exports the variable and execs the binary (`new/run-tinysk
   retitled) — compare grid against `default-dark`, list against `list-*`.
 - Shots and tests: `ewe::test` needs `Files::with_window(core.window, Pane::demo(..), size)`; a
   `Pane::demo` is "listed" with no task, `Files::new` reads nothing.
+
+### Gotchas met in the review fixes (2026-12-06)
+
+- **A cache that evicts by load time thrashes when the screen holds more than it does.** libewe's
+  `Images` trims by when a picture was loaded; with more tiles on screen than 64 MB (~1000: a
+  4K window at a small zoom, two windows, HiDPI's 256px thumbnails sooner) each answer evicted a
+  tile still on screen, its row asked again, for ever (a 4 MB budget with 72 tiles in cage:
+  290 % of a core, idle; now 0). `Thumbs` stamps what each pass draws (a `Cell` tick in `show`)
+  and never evicts what the latest pass drew.
+- **iced's `svg` widget reads and parses the file in layout** (`Handle::from_path`), and the first
+  SVG of the process scans every system font — on the UI thread. Draw SVG into pixels on a worker
+  (`picture::svg`); libewe's `app_icon(..).file(..)` does the same (a libewe matter for every app).
+- **A PNG `image::Handle::from_bytes` is decoded by tiny-skia while drawing**, on the UI thread, and
+  again whenever its raster cache let it go (a row scrolled back): decode to RGBA on the worker.
+- **The main window's `Opened` can come before `Started`**: `window_opened` must not make the
+  main window (it would open Home and then be made again).
 
 ### Known differences from 0.7.0 (phase 3, 2026-12-05)
 
@@ -498,3 +517,8 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
   fixes (see "Measured"). Open: the quick look's video cost (options above), the look area's
   hidden media bar while a video plays (0.7.0 showed controls), the libewe-look differences for
   the owner, phase 4 (the switch, PKGBUILD with `poppler-glib`).
+- 2026-12-06: **review fixes** (Fable's read-only review): Trash drops, inline rename keys,
+  pruning, Undo per toast, pasted cuts, places by id, PDFs closed, GIO panics, watch / second
+  launch / init / Markdown / SVG / media PNGs / GStreamer commands off the UI thread, one
+  full-size quick-look decode, thumbnails that stay on screen (no eviction loop) at the window's
+  scale, media thumbnails per stamp, card icons per stamp (no decode loop).

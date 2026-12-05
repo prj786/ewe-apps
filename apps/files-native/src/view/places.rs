@@ -100,12 +100,7 @@ pub fn view<'a>(
     let mut col = column![].spacing(s.space_xxs).width(Length::Fill);
     let mut first_group = true;
     for (group, label_id) in GROUPS {
-        let rows: Vec<(usize, &Place)> = files
-            .places
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.group == group)
-            .collect();
+        let rows: Vec<&Place> = files.places.iter().filter(|p| p.group == group).collect();
         let devices_here = group == "devices";
         if rows.is_empty() && !(devices_here && !extra.is_empty()) {
             continue;
@@ -129,7 +124,7 @@ pub fn view<'a>(
                 left: s.space_s,
             }),
         );
-        for (i, place) in rows {
+        for place in rows {
             let active = active_id == Some(place.id.as_str());
             let muted = matches!(place.state, "setup" | "offline");
             let chip = match place.state {
@@ -153,13 +148,14 @@ pub fn view<'a>(
                 active,
                 muted,
                 chip.filter(|_| chips),
-                Message::Places(id, PlacesMsg::Open(i)),
+                Message::Places(id, PlacesMsg::Open(place.id.clone())),
             );
             // a right press: the place's menu; a drop: into the place (the
             // Trash: move to Trash); a place that is not set up or not
             // connected takes none
-            let row = ewe::iced::widget::mouse_area(row)
-                .on_right_press(Message::Menu(crate::view::menus::Msg::PlacePress(id, i)));
+            let row = ewe::iced::widget::mouse_area(row).on_right_press(Message::Menu(
+                crate::view::menus::Msg::PlacePress(id, place.id.clone()),
+            ));
             let row = if !place.path.is_empty() && !muted {
                 crate::view::dnd::target(row, PathBuf::from(&place.path), true)
             } else {

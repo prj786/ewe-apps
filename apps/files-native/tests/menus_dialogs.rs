@@ -365,10 +365,14 @@ fn places_and_tabs_have_their_menus() {
     };
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Message::Menu(MMsg::PlacePress(_, 1)))),
+            .any(|m| matches!(m, Message::Menu(MMsg::PlacePress(_, id)) if id == "documents")),
         "{msgs:?}"
     );
-    send(&mut app, &core, Message::Menu(MMsg::PlacePress(w, 1)));
+    send(
+        &mut app,
+        &core,
+        Message::Menu(MMsg::PlacePress(w, "documents".into())),
+    );
     {
         let pin = test::dark();
         let mut ui = pin.app(&app, &core);
@@ -376,6 +380,30 @@ fn places_and_tabs_have_their_menus() {
             assert!(ui.has_text(word), "{word}");
         }
     }
+    // the places are computed again while the menu is open (a mount came):
+    // the menu is still the Documents row's, not whatever sits at its index now
+    let mut reordered = places();
+    reordered.reverse();
+    send(&mut app, &core, Message::PlacesLoaded(reordered));
+    assert!(
+        matches!(&app.menu, Some(m) if m.kind == MenuKind::Place("documents".into())),
+        "{:?}",
+        app.menu
+    );
+    {
+        let pin = test::dark();
+        let mut ui = pin.app(&app, &core);
+        assert!(ui.has_text("Open in new tab"));
+        ui.click_text("Open in new tab");
+        let msgs = ui.messages();
+        assert!(
+            msgs.iter().any(
+                |m| matches!(m, Message::Menu(MMsg::OpenTab(_, p, _)) if p.ends_with("Documents"))
+            ),
+            "{msgs:?}"
+        );
+    }
+    send(&mut app, &core, Message::Menu(MMsg::Close));
     let tab = app.win(w).unwrap().tabs[0].id;
     send(&mut app, &core, Message::Menu(MMsg::TabPress(w, tab)));
     let pin = test::dark();

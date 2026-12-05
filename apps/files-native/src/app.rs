@@ -152,8 +152,8 @@ pub enum WinMsg {
 /// What the places panel does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlacesMsg {
-    /// A place row (by its index in `places`).
-    Open(usize),
+    /// A place row, by its id (`Place.id`).
+    Open(String),
     /// A device row: phase 2 (devices) mounts; now it opens a mounted one.
     Device(String),
     /// The plug button: Connect to a server… (a dialog, phase 2).
@@ -923,8 +923,8 @@ impl Files {
             w.places_drawer = false;
         }
         match msg {
-            PlacesMsg::Open(i) => {
-                let Some(place) = self.places.get(i).cloned() else {
+            PlacesMsg::Open(id) => {
+                let Some(place) = self.places.iter().find(|p| p.id == id).cloned() else {
                     return Task::none();
                 };
                 match place.state {

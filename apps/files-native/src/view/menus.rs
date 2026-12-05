@@ -45,8 +45,9 @@ pub enum MenuKind {
     Entry(PaneId),
     /// The pane's background (no row under the pointer).
     Background(PaneId),
-    /// A place row, by its index in `files.places`.
-    Place(usize),
+    /// A place row, by its id (`Place.id`: the list may be computed again
+    /// while the menu is open; an index would then name another row).
+    Place(String),
     /// A device row, by its id.
     Device(String),
     /// A tab chip.
@@ -84,7 +85,7 @@ pub enum Msg {
     RowPress(PaneId, usize),
     /// The pane's background was right-clicked: the selection goes.
     BackgroundPress(PaneId),
-    PlacePress(window::Id, usize),
+    PlacePress(window::Id, String),
     DevicePress(window::Id, String),
     TabPress(window::Id, TabId),
     /// The Menu key or Shift+F10: the active pane's selection (else its background).
@@ -231,7 +232,7 @@ fn has_items(files: &Files, kind: &MenuKind) -> bool {
             .devices
             .iter()
             .any(|d| d.id == *id && (d.mounted || d.can_mount)),
-        MenuKind::Place(i) => *i < files.places.len(),
+        MenuKind::Place(id) => files.places.iter().any(|p| p.id == *id),
         MenuKind::Entry(p) => files.panes.get(p).is_some_and(|p| !p.selection.is_empty()),
         MenuKind::Background(p) | MenuKind::Sort(p) | MenuKind::PaneMore(p) => {
             files.panes.contains_key(p)
@@ -305,9 +306,13 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
                 ),
             ])
         }
-        Msg::PlacePress(win, i) => {
-            open(files, MenuKind::Place(i), MenuAt::Pointer, false, Some(win))
-        }
+        Msg::PlacePress(win, id) => open(
+            files,
+            MenuKind::Place(id),
+            MenuAt::Pointer,
+            false,
+            Some(win),
+        ),
         Msg::DevicePress(win, id) => open(
             files,
             MenuKind::Device(id),
@@ -516,7 +521,7 @@ pub fn build<'a>(files: &'a Files, kind: MenuKind) -> Menu<'a, Message> {
         MenuKind::More(win) => more_menu(files, win),
         MenuKind::Entry(pane) => entry_menu(files, pane),
         MenuKind::Background(pane) => background_menu(files, pane),
-        MenuKind::Place(i) => place_menu(files, i),
+        MenuKind::Place(id) => place_menu(files, &id),
         MenuKind::Device(id) => device_menu(files, &id),
         MenuKind::Tab(win, tab) => tab_menu(files, win, tab),
     }
@@ -1196,8 +1201,8 @@ pub fn background_menu<'a>(files: &'a Files, pane_id: PaneId) -> Menu<'a, Messag
 }
 
 /// The menu of a place row (`placeMenu` with a place).
-pub fn place_menu<'a>(files: &'a Files, index: usize) -> Menu<'a, Message> {
-    let Some(place) = files.places.get(index) else {
+pub fn place_menu<'a>(files: &'a Files, id: &str) -> Menu<'a, Message> {
+    let Some(place) = files.places.iter().find(|p| p.id == id) else {
         return menu();
     };
     let Some(win) = files
@@ -1211,7 +1216,7 @@ pub fn place_menu<'a>(files: &'a Files, index: usize) -> Menu<'a, Message> {
         .item(item(
             tr!("files-open"),
             "folder-open",
-            Message::Places(win, crate::app::PlacesMsg::Open(index)),
+            Message::Places(win, crate::app::PlacesMsg::Open(place.id.clone())),
         ))
         .item(item(
             tr!("files-open-in-new-tab"),

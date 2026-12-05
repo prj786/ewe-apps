@@ -159,7 +159,7 @@ fn a_click_on_a_place_opens_it() {
     assert!(
         matches!(
             &messages[..],
-            [Message::Places(_, ewe_files::app::PlacesMsg::Open(1))]
+            [Message::Places(_, ewe_files::app::PlacesMsg::Open(id))] if id == "documents"
         ),
         "{messages:?}"
     );

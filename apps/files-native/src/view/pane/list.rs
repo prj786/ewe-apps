@@ -12,7 +12,7 @@ use ewe::widget::{
 
 use crate::app::{Files, Message};
 use crate::model::format::{format_bytes, format_date};
-use crate::model::pane::{Msg, Pane};
+use crate::model::pane::{Mode, Msg, Pane};
 use crate::model::{Row, Sort, ViewPrefs};
 use crate::style;
 use crate::view::Layout;
@@ -21,6 +21,9 @@ use crate::view::Layout;
 const MTIME_WIDTH: f32 = 140.0; // ewe-lint: allow
 const SIZE_WIDTH: f32 = 88.0; // ewe-lint: allow
 const KIND_WIDTH: f32 = 112.0; // ewe-lint: allow
+/// Search results: `minmax(0, 1fr) minmax(0, 0.8fr)` for Name and Where.
+const WHERE_NAME: u16 = 5;
+const WHERE_PART: u16 = 4;
 /// The container queries that drop columns.
 const DROP_KIND: f32 = 760.0; // ewe-lint: allow
 const DROP_MTIME: f32 = 560.0; // ewe-lint: allow
@@ -114,17 +117,36 @@ fn header<'a>(pane: &'a Pane, vp: &ViewPrefs, cols: Columns) -> Element<'a, Mess
             None => b.width(Length::Fill).into(),
         }
     };
-    let mut r = row![head(Sort::Name, None, false)]
-        .spacing(s.space_s)
-        .align_y(Alignment::Center)
-        .height(Length::Fill);
+    let search = pane.mode() == Mode::Search;
+    let mut r = row![if search {
+        // search results: Name 1fr, Where 0.8fr, Modified, Size (no Type)
+        container(head(Sort::Name, None, false))
+            .width(Length::FillPortion(WHERE_NAME))
+            .into()
+    } else {
+        head(Sort::Name, None, false)
+    }]
+    .spacing(s.space_s)
+    .align_y(Alignment::Center)
+    .height(Length::Fill);
+    if search && cols.kind {
+        r = r.push(
+            container(
+                ewe::widget::text(tr!("files-col-where"))
+                    .size(s.font_xs)
+                    .font(ewe::font::sans(ewe::iced::font::Weight::Semibold))
+                    .class(ewe::theme::Text::Muted),
+            )
+            .width(Length::FillPortion(WHERE_PART)),
+        );
+    }
     if cols.mtime {
         r = r.push(head(Sort::Mtime, Some(MTIME_WIDTH), false));
     }
     if cols.size {
         r = r.push(head(Sort::Size, Some(SIZE_WIDTH), true));
     }
-    if cols.kind {
+    if cols.kind && !search {
         r = r.push(head(Sort::Kind, Some(KIND_WIDTH), false));
     }
     container(r)
@@ -173,7 +195,25 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
             .class(name_tone)
             .width(Length::Fill),
     );
-    let mut cells = row![line].spacing(s.space_s).align_y(Alignment::Center);
+    let search = pane.mode() == Mode::Search;
+    let mut cells = row![if search {
+        container(line)
+            .width(Length::FillPortion(WHERE_NAME))
+            .into()
+    } else {
+        Element::from(line)
+    }]
+    .spacing(s.space_s)
+    .align_y(Alignment::Center);
+    if search && cols.kind {
+        // `.fm-col-where`: the folder the hit is in
+        cells = cells.push(
+            ellipsis(crate::model::pane::search::where_of(&r.path, &files.home))
+                .size(s.font_s)
+                .class(ewe::theme::Text::Muted)
+                .width(Length::FillPortion(WHERE_PART)),
+        );
+    }
     if cols.mtime {
         cells = cells.push(cell(format_date(r.mtime), MTIME_WIDTH, false));
     }
@@ -188,7 +228,7 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
             true,
         ));
     }
-    if cols.kind {
+    if cols.kind && !search {
         cells = cells.push(cell(tr!(r.kind.label_id()), KIND_WIDTH, false));
     }
     let c = container(cells)

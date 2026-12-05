@@ -23,7 +23,7 @@ pub fn view<'a>(pane: &'a Pane, active_in_split: bool) -> Element<'a, Message> {
     ]
     .spacing(s.space_s)
     .align_y(Alignment::Center);
-    if pane.loading {
+    if pane.busy() {
         line = line.push(spinner().size(IconSize::Sm));
     }
     container(line)

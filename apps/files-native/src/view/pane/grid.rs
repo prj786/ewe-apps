@@ -39,6 +39,12 @@ pub fn view<'a>(files: &'a Files, pane: &'a Pane, vp: &ViewPrefs) -> Element<'a,
     let id = pane.id;
     let zoom = vp.zoom as f32;
     let (min_cell, tile_h) = geometry(zoom);
+    // search results: every tile one line taller for where it is (`.fm-sub`)
+    let tile_h = if pane.mode() == crate::model::pane::Mode::Search {
+        tile_h + s.space_s + s.line_xs
+    } else {
+        tile_h
+    };
     let gap = s.space_xs;
     let pad = s.space_md;
     responsive(move |size| {
@@ -83,10 +89,22 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
         .class(name_tone)
         .width(Length::Fill)
         .height(2.0 * s.line_s);
-    let body = column![tile_icon(files, r, zoom), name]
+    let mut body = column![tile_icon(files, r, zoom), name]
         .spacing(s.space_s)
         .align_x(Alignment::Center)
         .width(Length::Fill);
+    if pane.mode() == crate::model::pane::Mode::Search {
+        body = body.push(
+            ellipsis(crate::model::pane::search::where_of(&r.path, &files.home))
+                .size(s.font_xs)
+                .line_height(ewe::iced::widget::text::LineHeight::Absolute(
+                    s.line_xs.into(),
+                ))
+                .align_x(ewe::iced::alignment::Horizontal::Center)
+                .class(ewe::theme::Text::Muted)
+                .width(Length::Fill),
+        );
+    }
     let c = container(body)
         .padding(Padding {
             top: s.space_s,

@@ -116,7 +116,7 @@ pub fn view<'a>(
 
     bar = bar.push(
         icon_button("search", tr!("files-search-tip"))
-            .selected(files.look.search_open)
+            .selected(files.look.search_shown(id))
             .on_press(Message::Look(super::look::Msg::ToggleSearch(id))),
     );
     if compact {

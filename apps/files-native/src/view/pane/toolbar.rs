@@ -82,7 +82,11 @@ pub fn view<'a>(
 
     // the filter: a field (wide, or opened), else a button
     if filter_shown {
-        let placeholder = tr!("files-filter");
+        let placeholder = if pane.mode() == crate::model::pane::Mode::Search {
+            tr!("files-narrow-down")
+        } else {
+            tr!("files-filter")
+        };
         let mut f = search_field(placeholder, pane.filter.clone())
             .id(pane.filter_id())
             .size(ControlSize::Lg)

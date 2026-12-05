@@ -111,6 +111,14 @@ pub fn view<'a>(
                 "search",
                 tr!("files-nothing-matches", query = pane.filter.clone()),
             )
+        } else if let Some(run) = pane.searching() {
+            // search results (look): still walking, or nothing at all
+            let words = if run.done {
+                "files-nothing-found"
+            } else {
+                "files-searching"
+            };
+            ("search", tr!(words))
         } else if pane.is_trash() {
             ("trash-2", tr!("files-trash-empty"))
         } else {
@@ -118,7 +126,7 @@ pub fn view<'a>(
         };
         let mut e = empty_state(glyph, title);
         if pane.filter.is_empty()
-            && !pane.is_trash()
+            && pane.mode() == crate::model::pane::Mode::Folder
             && files
                 .places
                 .iter()
@@ -141,14 +149,15 @@ pub fn view<'a>(
         grid::view(files, pane, &vp)
     };
 
-    column![
-        bar,
-        divider().full(),
-        container(content).width(Length::Fill).height(Length::Fill),
-        divider().full(),
-        status::view(pane, active && split)
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    let mut col = column![bar, divider().full()];
+    // search results (look): what was looked for, and "Back to the folder"
+    if let Some(strip) = crate::view::look::search::strip(files, pane) {
+        col = col.push(strip);
+    }
+    col.push(container(content).width(Length::Fill).height(Length::Fill))
+        .push(divider().full())
+        .push(status::view(pane, active && split))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }

@@ -3,20 +3,13 @@
 //! ewe-app-core; this crate adds listing, the operations queue, Trash, archives,
 //! search, devices, Properties, the FileManager1 D-Bus service and many windows.
 
-pub mod apps;
-pub mod archive;
 pub mod clip;
-pub mod dbus;
-pub mod devices;
-pub mod fs;
-pub mod misc;
-pub mod ops;
-pub mod phones;
-pub mod places;
-pub mod props;
-pub mod search;
-pub mod trash;
-pub mod watch;
+
+// The Tauri-free back end lives in `ewe-files-core`; it is re-exported here so
+// `crate::fs::…` and friends keep resolving until the Tauri app is retired.
+pub use ewe_files_core::{
+    apps, archive, dbus, devices, fs, misc, ops, phones, places, props, search, trash, watch,
+};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

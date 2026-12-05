@@ -1178,6 +1178,7 @@ version = "0.7.0-beta"
 dependencies = [
  "chrono",
  "ewe-app-core",
+ "ewe-files-core",
  "futures-util",
  "gdk",
  "gio",
@@ -1190,6 +1191,26 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
+ "tokio",
+ "walkdir",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "ewe-files-core"
+version = "0.7.0-beta"
+dependencies = [
+ "chrono",
+ "ewe-app-core",
+ "futures-util",
+ "gio",
+ "glib",
+ "libc",
+ "notify",
+ "percent-encoding",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "walkdir",

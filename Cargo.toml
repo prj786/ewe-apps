@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/core",
+  "crates/files-core",
   "apps/files/src-tauri",
   "apps/player/src-tauri",
   "apps/viewer/src-tauri",
@@ -16,6 +17,7 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 ewe-app-core = { path = "crates/core" }
+ewe-files-core = { path = "crates/files-core" }
 # `tauri build` refuses an npm @tauri-apps/api whose major.minor differs from the
 # tauri crate: the apps' package.json pins @tauri-apps/api to the minor Cargo.lock
 # resolves here (2.12 at the time of writing). Bump both together.

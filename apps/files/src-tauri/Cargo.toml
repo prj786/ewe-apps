@@ -17,6 +17,7 @@ tauri-build = { workspace = true }
 [dependencies]
 tauri = { workspace = true }
 ewe-app-core = { workspace = true }
+ewe-files-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 glib = "0.18"

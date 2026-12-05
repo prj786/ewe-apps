@@ -331,7 +331,7 @@ fn worth_a_look(iface: &str) -> bool {
 
 /// Keep the rows true for the app's life.
 pub fn watch(emit: Emit) {
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let Ok(conn) = session().await else {
             return; // no session bus: no phones, and nothing to wait for
         };
@@ -468,7 +468,7 @@ pub fn act(id: &str, action: &str, emit: Emit) -> Result<(), String> {
         return Err("Unknown action".into());
     }
     let (id, action) = (id.to_string(), action.to_string());
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let done = match session().await {
             Err(e) => Err(e),
             Ok(conn) => {

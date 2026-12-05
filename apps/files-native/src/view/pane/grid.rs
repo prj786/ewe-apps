@@ -9,7 +9,7 @@ use ewe::prelude::*;
 use ewe::widget::{Corner, Fit, column, container, ellipsis, image, space, virtual_grid};
 
 use crate::app::{Files, Message};
-use crate::model::pane::{Msg, Pane};
+use crate::model::pane::{Mode, Msg, Pane};
 use crate::model::{Row, ViewPrefs};
 use crate::style;
 
@@ -37,8 +37,9 @@ pub fn view<'a>(files: &'a Files, pane: &'a Pane, vp: &ViewPrefs) -> Element<'a,
     let id = pane.id;
     let zoom = vp.zoom as f32;
     let (min_cell, mut tile_h) = geometry(zoom);
-    if pane.is_trash() {
-        // `.fm-sub`: the Trash's tiles say where each came from, one line more
+    if pane.is_trash() || pane.mode() == Mode::Search {
+        // `.fm-sub`: the Trash's tiles say where each came from, a search's
+        // where each is — one line more
         tile_h += s.space_s + s.line_xs;
     }
     let grid = virtual_grid(pane.rows.len(), move |i| tile(files, pane, i, zoom))
@@ -96,14 +97,22 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
         .spacing(s.space_s)
         .align_x(Alignment::Center)
         .width(Length::Fill);
-    if let Some(trashed) = &r.trashed {
+    // `.fm-sub`: where a trashed row came from, or where a search hit is
+    let sub = if let Some(trashed) = &r.trashed {
+        Some(super::list::where_of(&trashed.original, &files.home))
+    } else if pane.mode() == Mode::Search {
+        Some(crate::model::pane::search::where_of(&r.path, &files.home))
+    } else {
+        None
+    };
+    if let Some(sub) = sub {
         let tone = if cut {
             style::faded(ewe::theme::Text::Muted)
         } else {
             ewe::theme::Text::Muted
         };
         body = body.push(
-            ellipsis(super::list::where_of(&trashed.original, &files.home))
+            ellipsis(sub)
                 .size(s.font_xs)
                 .line_height(ewe::iced::widget::text::LineHeight::Absolute(
                     s.line_xs.into(),

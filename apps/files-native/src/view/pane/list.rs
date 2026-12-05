@@ -12,7 +12,7 @@ use ewe::widget::{
 
 use crate::app::{Files, Message};
 use crate::model::format::{format_bytes, format_date};
-use crate::model::pane::{Msg, Pane};
+use crate::model::pane::{Mode, Msg, Pane};
 use crate::model::{Row, Sort, ViewPrefs};
 use crate::style;
 use crate::view::Layout;
@@ -21,7 +21,8 @@ use crate::view::Layout;
 const MTIME_WIDTH: f32 = 140.0; // ewe-lint: allow
 const SIZE_WIDTH: f32 = 88.0; // ewe-lint: allow
 const KIND_WIDTH: f32 = 112.0; // ewe-lint: allow
-/// `cols-trash`: the name and Original location share `1fr` / `0.8fr`.
+/// `cols-trash` and search results: the name and Original location / Where
+/// share `1fr` / `0.8fr`.
 const NAME_SHARE: u16 = 5;
 const WHERE_SHARE: u16 = 4;
 /// The container queries that drop columns.
@@ -153,6 +154,30 @@ fn header<'a>(pane: &'a Pane, vp: &ViewPrefs, cols: Columns) -> Element<'a, Mess
         if cols.size {
             r = r.push(head(Sort::Size, Some(SIZE_WIDTH), true));
         }
+    } else if pane.mode() == Mode::Search {
+        // search results: Name 1fr, Where 0.8fr (no sort), Modified, Size — no Type
+        r = r.push(container(head(Sort::Name, None, false)).width(Length::FillPortion(NAME_SHARE)));
+        if cols.kind {
+            r = r.push(
+                container(
+                    ewe::widget::text(tr!("files-col-where"))
+                        .size(s.font_xs)
+                        .line_height(ewe::iced::widget::text::LineHeight::Absolute(
+                            s.line_xs.into(),
+                        ))
+                        .font(ewe::font::sans(ewe::iced::font::Weight::Semibold))
+                        .class(ewe::theme::Text::Muted),
+                )
+                .center_y(Length::Fill)
+                .width(Length::FillPortion(WHERE_SHARE)),
+            );
+        }
+        if cols.mtime {
+            r = r.push(head(Sort::Mtime, Some(MTIME_WIDTH), false));
+        }
+        if cols.size {
+            r = r.push(head(Sort::Size, Some(SIZE_WIDTH), true));
+        }
     } else {
         r = r.push(head(Sort::Name, None, false));
         if cols.mtime {
@@ -249,6 +274,24 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
         }
         if cols.mtime {
             cells = cells.push(cell(format_date(trashed.deleted), MTIME_WIDTH, false, cut));
+        }
+        if cols.size {
+            cells = cells.push(cell(size(), SIZE_WIDTH, true, cut));
+        }
+    } else if pane.mode() == Mode::Search {
+        // search results: Name 1fr, Where 0.8fr (`.fm-col-where`: the folder
+        // the hit is in), Modified, Size — no Type
+        cells = cells.push(container(line).width(Length::FillPortion(NAME_SHARE)));
+        if cols.kind {
+            cells = cells.push(cell(
+                crate::model::pane::search::where_of(&r.path, &files.home),
+                Length::FillPortion(WHERE_SHARE),
+                false,
+                cut,
+            ));
+        }
+        if cols.mtime {
+            cells = cells.push(cell(format_date(r.mtime), MTIME_WIDTH, false, cut));
         }
         if cols.size {
             cells = cells.push(cell(size(), SIZE_WIDTH, true, cut));

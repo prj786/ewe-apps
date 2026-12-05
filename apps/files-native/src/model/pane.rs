@@ -16,6 +16,9 @@ use super::kind::{Sort, View};
 use super::prefs::{PrefPatch, Prefs, ViewPrefs, ZOOMS};
 use crate::app::Message;
 
+/// Search results as a mode of the pane (phase 2d, look).
+pub mod search;
+
 /// The special folder of the Trash place.
 pub const TRASH: &str = "trash://";
 
@@ -119,6 +122,8 @@ pub struct Pane {
     /// Rows to select once the listing is in.
     pending_select: Vec<PathBuf>,
     seq: u64,
+    /// The search shown instead of the folder ([`search`]).
+    pub search: Option<search::SearchRun>,
 }
 
 impl Pane {
@@ -142,6 +147,7 @@ impl Pane {
             editing_path: None,
             pending_select: Vec::new(),
             seq: 0,
+            search: None,
         }
     }
 
@@ -158,7 +164,9 @@ impl Pane {
     }
 
     pub fn mode(&self) -> Mode {
-        if self.path.as_os_str() == TRASH {
+        if self.search.is_some() {
+            Mode::Search
+        } else if self.path.as_os_str() == TRASH {
             Mode::Trash
         } else {
             Mode::Folder
@@ -166,7 +174,7 @@ impl Pane {
     }
 
     pub fn is_trash(&self) -> bool {
-        self.mode() == Mode::Trash
+        self.path.as_os_str() == TRASH
     }
 
     /// The id of the pane's list or grid (`virtual_list::scroll_to`).
@@ -236,6 +244,12 @@ impl Pane {
 
     /// The tab's title for this path (`titleFor`).
     pub fn title(&self, home: &Path, place_labels: &[(PathBuf, String)]) -> String {
+        if let Some(s) = &self.search {
+            return ewe::tr!(
+                "files-search-title",
+                query = s.query.text.trim().to_string()
+            );
+        }
         if self.path == home {
             return ewe::tr!("files-home");
         }
@@ -350,6 +364,8 @@ impl Pane {
             fs::normalize(&fs::expand(&path.to_string_lossy(), home))
         };
         let changed = path != self.path;
+        // going anywhere leaves search results (and stops the walk)
+        self.search = None;
         self.path = path.clone();
         self.error = None;
         if changed {
@@ -431,7 +447,7 @@ impl Pane {
         if self.is_trash() {
             return self.trash_task();
         }
-        if self.path.as_os_str().is_empty() {
+        if self.path.as_os_str().is_empty() || self.search.is_some() {
             return Task::none();
         }
         let hidden = prefs.hidden || self.prefs(prefs).hidden;
@@ -636,6 +652,8 @@ impl Pane {
             Msg::Escape => {
                 if self.editing_path.is_some() {
                     self.editing_path = None;
+                } else if self.search.is_some() {
+                    return (self.stop_search(prefs, home), false);
                 } else if !self.filter.is_empty() || self.filter_open {
                     self.filter.clear();
                     self.filter_open = false;
@@ -702,6 +720,15 @@ impl Pane {
     /// (1.5 GB) · 14.8 GB free".
     pub fn status(&self) -> String {
         use super::format::{format_bytes, plural};
+        if let Some(s) = &self.search {
+            return ewe::tr!(
+                "files-search-status",
+                count = self.rows.len(),
+                running = if s.done { "no" } else { "yes" },
+                query = s.query.text.trim().to_string(),
+                everywhere = if s.everywhere { "yes" } else { "no" }
+            );
+        }
         if !self.listed && !self.is_trash() {
             return String::new();
         }

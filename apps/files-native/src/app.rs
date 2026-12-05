@@ -613,7 +613,7 @@ impl Files {
     }
 
     /// Refresh the tab titles after a pane moved.
-    fn retitle(&mut self) {
+    pub fn retitle(&mut self) {
         let labels = self.place_labels();
         let home = self.home.clone();
         let titles: HashMap<PaneId, String> = self
@@ -662,7 +662,11 @@ impl Files {
         let Some(win_id) = self.focused_window(core) else {
             return Task::none();
         };
-        if self.dialog.is_some() || self.menu.is_some() || ops::intercept(self, win_id, action) {
+        if self.dialog.is_some()
+            || self.menu.is_some()
+            || self.look.viewing(win_id)
+            || ops::intercept(self, win_id, action)
+        {
             return Task::none();
         }
         // the Esc that closed a menu or a dialog reaches the map too (Esc is global)
@@ -731,7 +735,8 @@ impl Files {
                 };
                 Message::Look(crate::view::look::Msg::QuickLook(pane))
             }
-            Action::Search => Message::Look(crate::view::look::Msg::ToggleSearch(win_id)),
+            // Ctrl+Shift+F opens the bar (the header's button toggles it)
+            Action::Search => Message::Look(crate::view::look::Msg::OpenSearch(win_id)),
             Action::Menu => Message::Menu(menus::Msg::Key(win_id)),
             Action::Escape => {
                 let w = self.windows.get_mut(&win_id).expect("focused");
@@ -975,7 +980,10 @@ impl Files {
                 }
             }
             ("preview", ShotStep::Begin) => {
-                select_first(self);
+                // `pane.selected()[0] ?? first`: a `--select=` row stays
+                if self.panes[&pane].selection.is_empty() {
+                    select_first(self);
+                }
                 self.update_win(core, win_id, WinMsg::TogglePreview)
             }
             ("grid-preview", ShotStep::Begin) => {
@@ -1011,9 +1019,9 @@ impl Files {
             (scene, ShotStep::Begin) if dialogs::SCENES.contains(&scene) => {
                 dialogs::shot(self, core, scene, win_id, pane)
             }
-            (scene, ShotStep::Begin) => {
-                devices_view::shot(self, scene, pane).unwrap_or_else(Task::none)
-            }
+            (scene, ShotStep::Begin) => devices_view::shot(self, scene, pane)
+                .or_else(|| look::shot(self, win_id, pane, scene))
+                .unwrap_or_else(Task::none),
         }
     }
 }
@@ -1236,6 +1244,7 @@ impl App for Files {
 
     fn window_closed(&mut self, _core: &Core, window: Window) -> Task<Message> {
         devices_view::window_closed(self, window.id);
+        look::forget_window(self, window.id);
         if let Some(w) = self.windows.remove(&window.id) {
             for t in w.tabs {
                 for p in t.panes {
@@ -1312,6 +1321,7 @@ impl App for Files {
                 _ => None,
             }),
             ewe::iced::event::listen_with(type_ahead),
+            look::subscription(),
         ];
         if self.paint_pending {
             // one frame after a listing: the mark that says "painted"

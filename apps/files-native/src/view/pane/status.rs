@@ -24,7 +24,7 @@ pub fn view<'a>(files: &'a Files, pane: &'a Pane, active_in_split: bool) -> Elem
     ]
     .spacing(s.space_s)
     .align_y(Alignment::Center);
-    if pane.loading {
+    if pane.busy() {
         line = line.push(spinner().size(IconSize::Sm));
     }
     container(line)

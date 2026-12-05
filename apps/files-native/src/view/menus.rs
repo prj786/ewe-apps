@@ -14,7 +14,6 @@
 //! items that act on files send the other areas' entry points.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use ewe::app::{App as _, Core};
 use ewe::iced::widget::Id;
@@ -126,19 +125,6 @@ pub struct State {
     pub tools: Tools,
     pub templates: Vec<Template>,
     pub phones: Vec<Phone>,
-    /// When a menu or a dialog last closed: the Esc that closed it reaches the
-    /// shortcut map too (Esc is global), and must not clear the selection.
-    pub closed: Option<Instant>,
-}
-
-impl State {
-    /// The Esc that closed a menu or a dialog, arriving at the shortcut map
-    /// right after (one event, two listeners).
-    pub fn swallows_escape(&self) -> bool {
-        // not a clock: one key press arrives twice within a frame
-        const SAME_PRESS: Duration = Duration::from_millis(150); // ewe-lint: allow
-        self.closed.is_some_and(|t| t.elapsed() < SAME_PRESS)
-    }
 }
 
 /// Ask for the tools and the templates (once, at start-up).
@@ -274,9 +260,7 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
         }
         Msg::OpenAt { kind, at, keyboard } => open(files, kind, at, keyboard, None),
         Msg::Close => {
-            if files.menu.take().is_some() {
-                files.menu_state.closed = Some(Instant::now());
-            }
+            files.menu = None;
             Task::none()
         }
         Msg::RowPress(pane, i) => {

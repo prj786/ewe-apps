@@ -543,6 +543,12 @@ pub fn act(files: &Files, action: crate::app::Action) -> Option<Task<Message>> {
 
 /// A launch with `--install=<card>` is an Install window, not a folder window:
 /// the first window becomes one (`init`).
+/// The Install view of a card over the focused window (a bare `.eep` launch
+/// argument, as 0.7.0's applyLaunch opened it).
+pub fn install_dialog(files: &mut Files, card: PathBuf) -> Task<Message> {
+    install::open_dialog(files, card)
+}
+
 pub fn install_launch(files: &mut Files, id: window::Id, card: PathBuf) -> Task<Message> {
     install::open_window(files, id, card)
 }

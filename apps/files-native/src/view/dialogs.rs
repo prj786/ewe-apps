@@ -213,9 +213,7 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
         }
         Msg::Close => {
             leave(files);
-            if files.dialog.take().is_some() {
-                files.menu_state.closed = Some(std::time::Instant::now());
-            }
+            files.dialog = None;
             Task::none()
         }
         Msg::PropertiesOf(pane) => {
@@ -322,6 +320,41 @@ pub fn open_file(files: &mut Files, core: &Core, path: PathBuf) -> Task<Message>
 pub fn launch(files: &mut Files, core: &Core, launch: &Launch) -> Task<Message> {
     if let Some(p) = &launch.open_with {
         return update(files, core, Msg::Open(Dialog::open_with(vec![p.clone()])));
+    }
+    // a file given bare (no --select): as 0.7.0's applyLaunch — an archive opens
+    // its card, a `.eep` the Install view ("a card is never handed back to its
+    // own handler: that is who sent it here"), anything else its default app
+    if !launch.properties && !launch.bare.is_empty() {
+        let mut tasks = Vec::new();
+        let mut dialog_shown = false;
+        for p in &launch.bare {
+            let name = crate::model::format::base_name(p);
+            let card = name.to_ascii_lowercase().ends_with(".eep");
+            let pane = files
+                .panes
+                .iter()
+                .find(|(_, pane)| Some(pane.path.as_path()) == p.parent())
+                .map(|(id, _)| *id);
+            if card && !dialog_shown {
+                dialog_shown = true;
+                tasks.push(crate::view::devices::install_dialog(files, p.clone()));
+            } else if card {
+                // one Install view at a time (the old page kept the last)
+            } else if FileKind::of_name(&name) == FileKind::Archive
+                && !dialog_shown
+                && let Some(pane) = pane
+            {
+                dialog_shown = true;
+                tasks.push(update(
+                    files,
+                    core,
+                    Msg::Open(Dialog::archive(p.clone(), pane)),
+                ));
+            } else {
+                tasks.push(Task::done(Message::OpenFile(p.clone())));
+            }
+        }
+        return Task::batch(tasks);
     }
     if launch.properties {
         let mut paths: Vec<PathBuf> = launch.opens.iter().flat_map(|o| o.select.clone()).collect();

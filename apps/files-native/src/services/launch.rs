@@ -27,6 +27,10 @@ pub struct Launch {
     pub shot: Option<String>,
     /// `--shot-width=` / `--shot-height=`: the root's size inside the window.
     pub shot_size: (Option<f32>, Option<f32>),
+    /// Files given as plain arguments (no `--select=`, no `--open-with=`): the
+    /// launch opens them as a click would (`applyLaunch`: an archive's card, a
+    /// card's Install view, else the default app).
+    pub bare: Vec<PathBuf>,
     /// `--properties`, `--open-with=`, `--install=`: phase 2 answers these.
     pub properties: bool,
     pub open_with: Option<PathBuf>,
@@ -39,6 +43,7 @@ impl Launch {
     pub fn parse(args: &Args, home: &Path, is_dir: impl Fn(&Path) -> bool) -> Launch {
         let folders = args.has("--folders");
         let mut paths = args.paths();
+        let select_mode = args.value("--select").is_some_and(|s| !s.is_empty());
         if let Some(sel) = args.value("--select").filter(|s| !s.is_empty()) {
             paths.push(PathBuf::from(sel));
         }
@@ -47,8 +52,12 @@ impl Launch {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
         let mut opens: Vec<Open> = Vec::new();
+        let mut bare: Vec<PathBuf> = Vec::new();
         for p in paths {
             let dir = folders || is_dir(&p);
+            if !dir && !select_mode && open_with.is_none() {
+                bare.push(p.clone());
+            }
             if dir {
                 opens.push(Open {
                     folder: p,
@@ -94,6 +103,7 @@ impl Launch {
         };
         Launch {
             opens,
+            bare,
             tab: args.has("--tab"),
             shot: args.value("--shot").map(String::from),
             shot_size: (num("--shot-width"), num("--shot-height")),

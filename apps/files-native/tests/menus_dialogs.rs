@@ -326,13 +326,12 @@ fn esc_closes_a_menu_without_clearing_the_selection() {
     );
     send(&mut app, &core, msgs[0].clone());
     assert!(app.menu.is_none());
-    // the same press reaches the shortcut map (Esc is global): it is spent
+    // that press was the menu's: libewe's overlay spends it and the runtime
+    // sends no `Key(Escape)` for it (shortcuts::spend), so the selection stays
+    assert_eq!(app.panes[&PaneId(1)].selection.only(), Some(i));
+    // the next Esc is the pane's: it clears the selection
     send(&mut app, &core, Message::Key(Action::Escape));
-    assert_eq!(
-        app.panes[&PaneId(1)].selection.only(),
-        Some(i),
-        "the selection stays"
-    );
+    assert_eq!(app.panes[&PaneId(1)].selection.only(), None);
 }
 
 #[test]

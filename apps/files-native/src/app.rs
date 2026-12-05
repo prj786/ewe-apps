@@ -272,6 +272,8 @@ pub struct Files {
     next_tab: u64,
     /// The window with the keyboard (shortcuts go to its active pane).
     pub focused: Option<window::Id>,
+    /// The first window (the runtime's main one): `title()` names it.
+    pub main: Option<window::Id>,
     pub places: Vec<Place>,
     pub devices: Vec<Device>,
     pub images: Images,
@@ -305,6 +307,7 @@ impl Files {
             next_pane: 1,
             next_tab: 1,
             focused: None,
+            main: None,
             places: Vec::new(),
             devices: Vec::new(),
             images: Images::new(),
@@ -348,6 +351,7 @@ impl Files {
             },
         );
         self.focused.get_or_insert(id);
+        self.main.get_or_insert(id);
         self
     }
 
@@ -671,10 +675,6 @@ impl Files {
             || self.look.viewing(win_id)
             || ops::intercept(self, win_id, action)
         {
-            return Task::none();
-        }
-        // the Esc that closed a menu or a dialog reaches the map too (Esc is global)
-        if action == Action::Escape && self.menu_state.swallows_escape() {
             return Task::none();
         }
         let pane = self.active_pane_of(win_id);
@@ -1059,6 +1059,7 @@ impl App for Files {
         let mut tasks = Vec::new();
         if let Some(id) = core.window {
             app.focused = Some(id);
+            app.main = Some(id);
             tasks.push(match launch.install.clone() {
                 Some(card) => devices_view::install_launch(&mut app, id, card),
                 None => app.make_window(id, &launch, core.window_size),
@@ -1195,13 +1196,16 @@ impl App for Files {
     }
 
     fn title(&self) -> String {
+        // the runtime asks this for the main window only (the others go
+        // through `window_title`): the first window opened, never whichever
+        // the map yields first
         if let Some(t) = self
-            .focused
+            .main
             .and_then(|id| devices_view::install_window_title(self, id))
         {
             return t;
         }
-        match self.windows.values().next() {
+        match self.main.and_then(|id| self.windows.get(&id)) {
             Some(w) if !w.tabs.is_empty() => format!("{} — {}", w.tab().title, Self::NAME),
             _ => Self::NAME.to_string(),
         }

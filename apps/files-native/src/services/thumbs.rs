@@ -1,7 +1,7 @@
 //! Thumbnails. Pictures are decoded by libewe's `Images` (worker threads, the
 //! freedesktop cache read first). Video, audio and HEIC go through
 //! `ewe-app-core::thumbs::generate` on a worker — it writes the freedesktop cache
-//! like the old app's media server did — and the PNG becomes an image handle.
+//! like the old app's media server did — and the PNG is decoded there too.
 //! Nothing decodes on the UI thread. [`Thumbs`] keeps both, bounded.
 //!
 //! **Who asks.** The virtual list builds only the rows in view, in `layout`, where
@@ -91,7 +91,10 @@ pub struct MediaKey {
 #[derive(Debug, Clone)]
 pub enum Loaded {
     Picture(ImageLoaded),
-    Media(MediaKey, Option<Vec<u8>>),
+    /// The thumbnail's pixels (decoded on the worker: a PNG handle would be
+    /// decoded by the software renderer on the UI thread, again each time a
+    /// row comes back into view) and their size in bytes; `None`: none.
+    Media(MediaKey, Option<(Handle, usize)>),
 }
 
 // ---------------------------------------------------------------------------
@@ -172,8 +175,8 @@ fn stream() -> impl Stream<Item = Vec<Want>> {
 /// latest pass drew.
 pub const PICTURE_BUDGET: usize = 64 * 1024 * 1024;
 
-/// Media thumbnails kept, beyond what the latest pass drew.
-pub const MEDIA_KEPT: usize = 512;
+/// Decoded media thumbnail pixels kept, beyond what the latest pass drew.
+pub const MEDIA_BUDGET: usize = 32 * 1024 * 1024;
 
 /// The app's thumbnails: pictures (libewe `Images`) and media handles, with
 /// what was drawn when.
@@ -185,8 +188,10 @@ pub struct Thumbs {
     pictures: HashMap<ImageSource, Cell<u64>>,
     /// The stamp each picture's entries were made from (the newest seen).
     stamps: HashMap<PathBuf, Stamp>,
-    /// Media thumbnails → (what it shows, the tick it was last drawn at).
-    media: HashMap<MediaKey, (ImageState, Cell<u64>)>,
+    /// Media thumbnails → (what it shows, its bytes, the tick it was last
+    /// drawn at).
+    media: HashMap<MediaKey, (ImageState, usize, Cell<u64>)>,
+    media_bytes: usize,
     /// Media thumbnails a worker is making.
     pending: HashSet<MediaKey>,
     /// Advanced by every draw.
@@ -196,30 +201,31 @@ pub struct Thumbs {
     /// Ticks above it were drawn by the latest pass: they stay.
     floor: u64,
     budget: usize,
-    media_kept: usize,
+    media_budget: usize,
 }
 
 impl Default for Thumbs {
     fn default() -> Self {
-        Thumbs::with_bounds(PICTURE_BUDGET, MEDIA_KEPT)
+        Thumbs::with_bounds(PICTURE_BUDGET, MEDIA_BUDGET)
     }
 }
 
 impl Thumbs {
-    /// A cache that keeps `budget` bytes of picture pixels and `media_kept`
-    /// media thumbnails beyond what is on screen.
-    pub fn with_bounds(budget: usize, media_kept: usize) -> Thumbs {
+    /// A cache that keeps `budget` bytes of picture pixels and `media_budget`
+    /// bytes of media thumbnails beyond what is on screen.
+    pub fn with_bounds(budget: usize, media_budget: usize) -> Thumbs {
         Thumbs {
             images: Images::with_budget(usize::MAX),
             pictures: HashMap::new(),
             stamps: HashMap::new(),
             media: HashMap::new(),
+            media_bytes: 0,
             pending: HashSet::new(),
             clock: Cell::new(0),
             seen: 0,
             floor: 0,
             budget,
-            media_kept,
+            media_budget,
         }
     }
 
@@ -263,7 +269,7 @@ impl Thumbs {
         } else {
             let key = w.media_key();
             match self.media.get(&key) {
-                Some((state, t)) => {
+                Some((state, _, t)) => {
                     t.set(self.tick());
                     state.is_ready().then(|| state.clone())
                 }
@@ -336,14 +342,17 @@ impl Thumbs {
                     self.trim_pictures();
                 }
             }
-            Loaded::Media(key, png) => {
+            Loaded::Media(key, pixels) => {
                 self.pending.remove(&key);
-                let state = match png {
-                    Some(bytes) => ImageState::Ready(Handle::from_bytes(bytes)),
-                    None => ImageState::Failed,
+                let (state, bytes) = match pixels {
+                    Some((handle, bytes)) => (ImageState::Ready(handle), bytes),
+                    None => (ImageState::Failed, 0),
                 };
                 let t = self.tick();
-                self.media.insert(key, (state, Cell::new(t)));
+                self.media_bytes += bytes;
+                if let Some((_, old, _)) = self.media.insert(key, (state, bytes, Cell::new(t))) {
+                    self.media_bytes = self.media_bytes.saturating_sub(old);
+                }
                 self.trim_media();
             }
         }
@@ -388,23 +397,28 @@ impl Thumbs {
         }
     }
 
-    /// Over the count: the same for media thumbnails.
+    /// Over its budget: the same for media thumbnails (failed ones weigh
+    /// nothing and stay: asking again would fail again).
     fn trim_media(&mut self) {
-        if self.media.len() <= self.media_kept {
+        if self.media_bytes <= self.media_budget {
             return;
         }
         let floor = self.floor;
         let mut old: Vec<(u64, MediaKey)> = self
             .media
             .iter()
-            .filter(|(_, (_, t))| t.get() <= floor)
-            .map(|(k, (_, t))| (t.get(), k.clone()))
+            .filter(|(_, (_, bytes, t))| *bytes > 0 && t.get() <= floor)
+            .map(|(k, (_, _, t))| (t.get(), k.clone()))
             .collect();
         old.sort_unstable_by_key(|(t, _)| *t);
-        let target = self.media_kept / 8 * 7;
-        let excess = self.media.len().saturating_sub(target);
-        for (_, k) in old.into_iter().take(excess) {
-            self.media.remove(&k);
+        let target = self.media_budget / 8 * 7;
+        for (_, k) in old {
+            if self.media_bytes <= target {
+                break;
+            }
+            if let Some((_, bytes, _)) = self.media.remove(&k) {
+                self.media_bytes = self.media_bytes.saturating_sub(bytes);
+            }
         }
     }
 
@@ -417,10 +431,16 @@ impl Thumbs {
     pub fn media_len(&self) -> usize {
         self.media.len()
     }
+
+    /// Decoded media thumbnail bytes held.
+    pub fn media_bytes(&self) -> usize {
+        self.media_bytes
+    }
 }
 
 /// Make a media thumbnail on a worker: the freedesktop cache first (checked
-/// against the file's mtime now), else the core's generator.
+/// against the file's mtime now), else the core's generator — and decode the
+/// PNG there too.
 fn media_task(key: MediaKey) -> Task<Loaded> {
     ewe::desktop::blocking(move || {
         let root = thumbs::Thumbs::default_root();
@@ -433,8 +453,17 @@ fn media_task(key: MediaKey) -> Task<Loaded> {
         let png = thumbs::find_cached(&root, &key.path, key.px, mtime)
             .and_then(|p| std::fs::read(p).ok())
             .or_else(|| thumbs::generate(&root, &key.path, key.px, mtime));
-        Loaded::Media(key, png)
+        Loaded::Media(key, png.and_then(|png| pixels_of(&png)))
     })
+}
+
+/// A PNG decoded into pixels the renderer only copies, and their size.
+fn pixels_of(png: &[u8]) -> Option<(Handle, usize)> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?;
+    let rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    let bytes = rgba.len();
+    Some((Handle::from_rgba(w, h, rgba.into_raw()), bytes))
 }
 
 #[cfg(test)]
@@ -518,7 +547,7 @@ mod tests {
     fn scrolling_lets_go_of_what_left_the_screen() {
         let _ = drain_wants();
         let one = 128 * 128 * 4;
-        let mut t = Thumbs::with_bounds(100 * one, MEDIA_KEPT);
+        let mut t = Thumbs::with_bounds(100 * one, MEDIA_BUDGET);
         let all: Vec<Want> = (0..400)
             .map(|i| picture(&format!("/s/{i}.png"), 64, (1, 10)))
             .collect();
@@ -608,11 +637,34 @@ mod tests {
         assert_eq!(drain_wants(), vec![clip((2, 1))]);
     }
 
-    /// More media rows on screen than are kept: they all stay.
+    /// A media thumbnail reaches the cache as pixels, not as a PNG the
+    /// software renderer would decode on the UI thread at every draw after
+    /// its raster cache let it go.
+    #[test]
+    fn a_media_thumbnail_is_decoded_on_the_worker() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([9, 8, 7, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let (handle, bytes) = pixels_of(&png).expect("a PNG");
+        assert_eq!(bytes, 4 * 3 * 4);
+        assert!(matches!(
+            handle,
+            Handle::Rgba {
+                width: 4,
+                height: 3,
+                ..
+            }
+        ));
+        assert!(pixels_of(b"not a png").is_none());
+    }
+
+    /// More media rows on screen than the budget holds (40 × 1 KiB against
+    /// 16 KiB): they all stay, and nothing is asked again.
     #[test]
     fn media_on_screen_beyond_the_count_stays() {
         let _ = drain_wants();
-        let mut t = Thumbs::with_bounds(PICTURE_BUDGET, 16);
+        let mut t = Thumbs::with_bounds(PICTURE_BUDGET, 16 * 1024);
         let clips: Vec<Want> = (0..40)
             .map(|i| Want {
                 path: PathBuf::from(format!("/m/{i}.mp4")),
@@ -628,7 +680,10 @@ mod tests {
             let wants = drain_wants();
             let _ = t.wanted(wants.clone());
             for w in wants {
-                t.loaded(Loaded::Media(w.media_key(), Some(vec![0])));
+                t.loaded(Loaded::Media(
+                    w.media_key(),
+                    Some((Handle::from_rgba(16, 16, vec![0; 1024]), 1024)),
+                ));
             }
         }
         for w in &clips {

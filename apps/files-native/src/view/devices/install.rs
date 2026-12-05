@@ -533,69 +533,18 @@ fn body<'a>(files: &'a Files, at: Where, v: &'a View) -> Element<'a, Message> {
     }
 
     // the buttons: the one that matters first, full width, `control-xl` tall
-    let big = |label: String, primary: bool, m: ViewMsg| -> Element<'a, Message> {
-        let b = button(label)
-            .size(ControlSize::Xl)
-            .width(Length::Fill)
-            .autofocus(true)
-            .on_press(send(m));
-        if primary {
-            b.primary().into()
-        } else {
-            b.into()
-        }
-    };
-    let ghost = |label: String, m: ViewMsg| -> Element<'a, Message> {
-        button(label)
-            .ghost()
-            .width(Length::Fill)
-            .on_press(send(m))
-            .into()
-    };
-    let mut actions = column![].spacing(s.space_xs).width(Length::Fill);
-    if !loading && (v.loaded().is_none() || v.absent()) {
-        actions = actions.push(big(tr!("files-close"), true, ViewMsg::Close));
-    } else {
-        match state {
-            Phase::Ask => {
-                let label = if v.loaded().is_some_and(|c| c.app.system) {
-                    tr!("files-add-to-applications")
-                } else {
-                    tr!("files-install")
-                };
-                let b = button(label)
-                    .size(ControlSize::Xl)
-                    .width(Length::Fill)
-                    .primary()
-                    .autofocus(true)
-                    .on_press_maybe((eep && !loading).then(|| send(ViewMsg::Install)));
-                actions = actions
-                    .push(b)
-                    .push(ghost(tr!("files-not-now"), ViewMsg::Close));
-            }
-            Phase::Installing => {
-                actions = actions.push(big(tr!("files-hide"), false, ViewMsg::Close));
-                if v.there(activity).is_some() {
-                    actions = actions.push(ghost(tr!("files-cancel"), ViewMsg::Cancel));
-                }
-            }
-            Phase::Done => {
-                actions = actions
-                    .push(big(tr!("files-open"), true, ViewMsg::Open))
-                    .push(ghost(tr!("files-done"), ViewMsg::Close));
-            }
-            Phase::Failed => {
-                actions = actions
-                    .push(big(tr!("files-try-again"), true, ViewMsg::Install))
-                    .push(ghost(tr!("files-close"), ViewMsg::Close));
-            }
-        }
+    let (main, second) = buttons(v, state, eep, activity);
+    let mut actions = column![big(main.0, main.1.map(send), main.2)]
+        .spacing(s.space_xs)
+        .width(Length::Fill);
+    if let Some((label, m)) = second {
+        actions = actions.push(button(label).ghost().width(Length::Fill).on_press(send(m)));
     }
     col = col.push(
         container(actions)
             .max_width(s.panel_sm - 2.0 * s.space_lg)
             .padding(Padding {
-                top: s.space_md - s.space_s,
+                top: s.space_md,
                 ..Padding::ZERO
             }),
     );
@@ -604,6 +553,89 @@ fn body<'a>(files: &'a Files, at: Where, v: &'a View) -> Element<'a, Message> {
 
 /// `.install-icon.dim`.
 const DIM: f32 = 0.6;
+
+/// The view's buttons: the one that matters (label, what it does — `None` while
+/// it cannot —, primary or not) and the ghost one under it.
+type Buttons = ((String, Option<ViewMsg>, bool), Option<(String, ViewMsg)>);
+
+fn buttons(v: &View, state: Phase, eep: bool, activity: &[Activity]) -> Buttons {
+    let loading = v.card.is_none();
+    if !loading && (v.loaded().is_none() || v.absent()) {
+        return ((tr!("files-close"), Some(ViewMsg::Close), true), None);
+    }
+    match state {
+        Phase::Ask => {
+            let label = if v.loaded().is_some_and(|c| c.app.system) {
+                tr!("files-add-to-applications")
+            } else {
+                tr!("files-install")
+            };
+            (
+                (label, (eep && !loading).then_some(ViewMsg::Install), true),
+                Some((tr!("files-not-now"), ViewMsg::Close)),
+            )
+        }
+        Phase::Installing => (
+            (tr!("files-hide"), Some(ViewMsg::Close), false),
+            v.there(activity)
+                .map(|_| (tr!("files-cancel"), ViewMsg::Cancel)),
+        ),
+        Phase::Done => (
+            (tr!("files-open"), Some(ViewMsg::Open), true),
+            Some((tr!("files-done"), ViewMsg::Close)),
+        ),
+        Phase::Failed => (
+            (tr!("files-try-again"), Some(ViewMsg::Install), true),
+            Some((tr!("files-close"), ViewMsg::Close)),
+        ),
+    }
+}
+
+/// Enter: the button that matters (`primary?.focus()` in install.tsx).
+pub fn enter(files: &Files, at: Where) -> Option<ViewMsg> {
+    let v = view_ref(files, at)?;
+    let apps = &files.devices_state.apps;
+    let state = v.state(&apps.activity);
+    buttons(v, state, apps.tools.eep, &apps.activity).0.1
+}
+
+/// `.install-actions .btn--primary` / `--secondary`: `control-xl` tall, the
+/// label at `font-size-md` (the kit's Xl button sets it larger), full width; a
+/// Tab stop with the ring.
+fn big<'a>(label: String, on_press: Option<Message>, primary: bool) -> Element<'a, Message> {
+    let t = ewe::theme::tokens();
+    let s = &t.size;
+    let content = container(
+        text(label)
+            .size(s.font_md)
+            .line_height(ewe::iced::widget::text::LineHeight::Absolute(
+                s.line_md.into(),
+            ))
+            .font(ewe::font::sans(ewe::iced::font::Weight::Medium))
+            .wrapping(ewe::iced::widget::text::Wrapping::None),
+    )
+    .center_x(Length::Fill)
+    .center_y(Length::Fill);
+    let b = ewe::iced::widget::button(content)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: s.space_md,
+            right: s.space_md,
+        })
+        .height(s.control_xl)
+        .width(Length::Fill)
+        .on_press_maybe(on_press.clone())
+        .class(if primary {
+            ewe::theme::Button::Primary
+        } else {
+            ewe::theme::Button::Secondary
+        });
+    ewe::focus::focusable(b)
+        .on_activate_maybe(on_press)
+        .radius(t.shape.primary)
+        .into()
+}
 
 /// The line under the name: what this is, or how far it is.
 fn line(v: &View, state: Phase, live: Option<&Activity>, eep: bool) -> String {

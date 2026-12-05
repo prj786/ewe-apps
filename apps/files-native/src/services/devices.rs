@@ -53,7 +53,7 @@ pub fn start() {
 /// ShowItemProperties as `fm1 {kind, paths}` events. zbus asks the bus not to
 /// queue (`DoNotQueue`): while Nemo holds the name and does not let it go, the
 /// request fails and Files serves nothing — "Show in folder" stays Nemo's.
-fn serve_file_manager(emit: ewe_files_core::Emit) {
+pub fn serve_file_manager(emit: ewe_files_core::Emit) {
     ewe_files_core::rt::spawn(async move {
         match ewe_files_core::dbus::serve(emit).await {
             Ok(conn) => {
@@ -95,5 +95,35 @@ pub fn forget_icon(path: &Path) {
         && let Some(set) = asked.as_mut()
     {
         set.remove(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gio::prelude::*;
+
+    /// GIO's async answers (a mount's result, a server's `ask-password`, the volume
+    /// monitor's signals) come back on the thread-default main context of the
+    /// thread that started them: the GLib thread's must be it, or they never come.
+    #[test]
+    fn gio_async_answers_reach_the_glib_thread() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::services::glib::spawn(move || {
+            let file = gio::File::for_path("/");
+            file.query_info_async(
+                "standard::type",
+                gio::FileQueryInfoFlags::NONE,
+                glib::Priority::DEFAULT,
+                None::<&gio::Cancellable>,
+                move |r| {
+                    let _ = tx.send((r.is_ok(), std::thread::current().name().map(String::from)));
+                },
+            );
+        });
+        let (ok, thread) = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the async answer never came");
+        assert!(ok);
+        assert_eq!(thread.as_deref(), Some("ewe-files-glib"));
     }
 }

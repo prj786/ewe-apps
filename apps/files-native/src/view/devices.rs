@@ -118,6 +118,8 @@ pub enum Msg {
     /// The program dialog: a row chosen, Make the app, Cancel.
     ProgramPick(usize),
     ProgramTake,
+    /// A double click on a program row: take that one.
+    ProgramTakeAt(usize),
     ProgramClose,
     /// An Install view (the dialog or an `--install=` window).
     Install(InstallAt, InstallMsg),
@@ -336,6 +338,12 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
             let program = p.programs.get(p.chosen).cloned();
             apps::make_app(files, p.archive, program, Some(p.name))
         }
+        Msg::ProgramTakeAt(i) => {
+            if let Some(Dialog::Devices(DevicesDialog::Program(p))) = files.dialog.as_mut() {
+                p.chosen = i.min(p.programs.len().saturating_sub(1));
+            }
+            update(files, core, Msg::ProgramTake)
+        }
         Msg::ProgramClose => {
             if matches!(
                 files.dialog,
@@ -493,11 +501,27 @@ pub fn changed() -> Task<Message> {
 /// The shortcut map while an Install view has the keyboard: Esc closes it,
 /// nothing else reaches the folder under it. `None`: not this area's key.
 pub fn act(files: &Files, action: crate::app::Action) -> Option<Task<Message>> {
+    // Make an app's programs: ↑ ↓ choose (Enter is the dialog's primary button)
+    if let Some(Dialog::Devices(DevicesDialog::Program(p))) = files.dialog.as_ref()
+        && let crate::app::Action::Move(step, _) = action
+    {
+        let i = match step {
+            ewe::selection::Step::Previous => p.chosen.saturating_sub(1),
+            ewe::selection::Step::First => 0,
+            ewe::selection::Step::Last => p.programs.len().saturating_sub(1),
+            _ => p.chosen + 1,
+        };
+        return Some(Task::done(Message::Devices(Msg::ProgramPick(i))));
+    }
     let at = install::escape(files, files.focused)?;
     Some(match action {
         crate::app::Action::Escape => {
             Task::done(Message::Devices(Msg::Install(at, InstallMsg::Close)))
         }
+        crate::app::Action::Open => match install::enter(files, at) {
+            Some(m) => Task::done(Message::Devices(Msg::Install(at, m))),
+            None => Task::none(),
+        },
         _ => Task::none(),
     })
 }
@@ -572,6 +596,33 @@ pub fn shot(files: &mut Files, scene: &str, pane: PaneId) -> Option<Task<Message
             let row = selected?;
             Some(apps::make_app(files, row.path, None, None))
         }
-        _ => None,
+        // the port's own scenes (the old app had none): the Connect dialog, a
+        // connection to an address (`connect:<uri>`: the server's questions show),
+        // the first phone in reach connected, the first mounted phone disconnected
+        "connect" => Some(Task::done(Message::Devices(Msg::Connect(
+            files
+                .focused
+                .or_else(|| files.windows.keys().next().copied())?,
+        )))),
+        "connect-phone" | "eject-phone" => {
+            let eject = scene == "eject-phone";
+            let d = files.devices.iter().find(|d| {
+                d.id.starts_with(ewe_files_core::phones::PREFIX)
+                    && if eject { d.mounted } else { d.can_mount }
+            })?;
+            Some(Task::done(Message::Devices(if eject {
+                Msg::Unmount(d.id.clone())
+            } else {
+                Msg::Mount(d.id.clone())
+            })))
+        }
+        _ => {
+            let uri = scene.strip_prefix("connect:")?.to_string();
+            files.devices_state.connect = Some(mounts::ConnectForm {
+                scheme: Scheme::Ftp,
+                uri,
+            });
+            Some(mounts::connect_submit(files))
+        }
     }
 }

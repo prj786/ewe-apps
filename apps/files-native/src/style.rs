@@ -231,6 +231,25 @@ pub fn thumb_frame(radius: f32) -> Container<'static> {
     })
 }
 
+/// `.approw` (the kit's app rows: Open with, Make an app's programs):
+/// `text-primary`, `surface-hover` on hover, the chosen one `accent-subtle`;
+/// `secondary` radius.
+pub fn app_row(selected: bool) -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let c = &t.tokens().color;
+        let r = t.tokens().shape.secondary;
+        if selected {
+            return plain(Some(c.accent_subtle), c.text_primary, r);
+        }
+        match status {
+            button::Status::Hovered | button::Status::Pressed => {
+                plain(Some(c.surface_hover), c.text_primary, r)
+            }
+            _ => plain(None, c.text_primary, r),
+        }
+    })
+}
+
 /// `.fm-place-eject`: a small round button in a device row — `text-muted`
 /// (`accent-text` in the active row, as every icon there), `surface-pressed` +
 /// `text-primary` on hover.

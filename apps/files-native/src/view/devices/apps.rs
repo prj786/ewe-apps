@@ -1235,28 +1235,59 @@ pub struct Program {
 /// glyph, the path, the chosen one `accent-subtle` with a check), ↑ ↓ choose,
 /// Enter or a double click takes one.
 pub fn program_dialog<'a>(p: &'a Program) -> ewe::widget::Dialog<'a, Message> {
-    let mut rows = Vec::new();
+    let t = ewe::theme::tokens();
+    let s = &t.size;
+    let mut rows = column![].spacing(s.space_xxs).width(Length::Fill);
     for (i, prog) in p.programs.iter().enumerate() {
         let on = i == p.chosen;
-        let mut r = ewe::widget::list_row(prog.clone())
-            .icon("app-window")
-            .selected(on)
-            .on_press(Message::Devices(Msg::ProgramPick(i)));
+        let mut name = ellipsis(prog.clone())
+            .style(Type::Body)
+            .class(ewe::theme::Text::Primary)
+            .width(Length::Fill);
         if on {
-            r = r.trailing(
+            name = name.font(ewe::font::sans(ewe::iced::font::Weight::Medium));
+        }
+        let mut line = ewe::widget::row![
+            container(
+                icon("app-window")
+                    .size(IconSize::Lg)
+                    .class(ewe::theme::Text::Secondary)
+            )
+            .center(s.icon_xl),
+            name
+        ]
+        .spacing(s.space_s + s.space_xs)
+        .height(Length::Fill)
+        .align_y(Alignment::Center);
+        if on {
+            line = line.push(
                 icon("check")
                     .size(IconSize::Md)
                     .class(ewe::theme::Text::Accent),
             );
         }
-        rows.push(Element::from(r));
+        let row = ewe::iced::widget::button(line)
+            .class(crate::style::app_row(on))
+            .height(s.control_2xl)
+            .width(Length::Fill)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 0.0,
+                left: s.space_s,
+                right: s.space_s,
+            })
+            .on_press(Message::Devices(Msg::ProgramPick(i)));
+        rows = rows.push(
+            ewe::iced::widget::mouse_area(row)
+                .on_double_click(Message::Devices(Msg::ProgramTakeAt(i))),
+        );
     }
     ewe::widget::dialog(tr!("files-which-starts", name = p.name.clone()))
         .description(tr!(
             "files-more-than-one-program",
             archive = base_name(&p.archive)
         ))
-        .push(ewe::widget::list(rows))
+        .push(rows)
         .secondary_action(tr!("files-cancel"), Message::Devices(Msg::ProgramClose))
         .primary_action_maybe(
             tr!("files-make-the-app"),

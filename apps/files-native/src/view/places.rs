@@ -132,6 +132,12 @@ pub fn view<'a>(
             let chip = match place.state {
                 "setup" => Some((tr!("files-set-up"), false)),
                 "offline" if place.mount.is_some() => Some((tr!("files-connect"), true)),
+                // the Trash says how much it holds
+                _ if place.path == TRASH => files
+                    .ops
+                    .trash_count
+                    .filter(|n| *n > 0)
+                    .map(|n| (n.to_string(), false)),
                 _ => None,
             };
             col = col.push(place_row(

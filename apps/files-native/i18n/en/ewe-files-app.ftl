@@ -99,5 +99,113 @@ files-free = { $size } free
 files-nothing-selected = Nothing selected
 files-nothing-selected-hint = Select one file to see it here.
 
+## Operations: the panel (ops-panel.tsx)
+files-ops-clear = Clear finished
+files-op-pause = Pause
+files-op-resume = Resume
+files-op-stop = Stop
+files-op-dismiss = Dismiss
+files-op-queued = Getting ready…
+files-op-waiting = Waiting for your answer
+files-op-done-bytes = { $size } · done
+files-op-done-items = { $count -> 
+    [one] { $count } item
+   *[other] { $count } items
+} · done
+files-op-failed = Failed
+files-op-stopped = Stopped
+files-op-of = { $done } of { $total }
+files-op-paused = paused
+files-op-speed = { $speed }/s
+files-op-left = { $time } left
+files-span-seconds = { $n }s
+files-span-minutes = { $n } min
+files-span-hours = { $h } h { $m } min
+
+## Operations: what they say when they end
+files-op-went-wrong = Something went wrong
+files-undo = Undo
+files-nothing-to-undo = Nothing to undo
+files-undid = Undid: { $label }
+files-copied-one = Copied “{ $name }”
+files-copied-many = Copied { $count } items
+files-moved-one = Moved “{ $name }”
+files-moved-many = Moved { $count } items
+files-cut-one = Cut “{ $name }”
+files-cut-many = Cut { $count } items
+files-trashed-one = Moved “{ $name }” to Trash
+files-trashed-many = Moved { $count } items to Trash
+files-trash-failed = Could not move to Trash
+files-removed-one = Removed { $name }
+files-removed-many = Removed { $count } apps
+files-hid-one = Hid { $name }
+files-hid-many = Hid { $count } apps
+files-cancelled-one = Cancelled installing { $name }
+files-cancelled-many = Cancelled installing { $count } apps
+files-installing-one = Installing the app…
+files-installing-many = Installing { $count } apps…
+files-show = Show
+files-apps-stay = Apps stay in Applications
+files-apps-stay-remove = Apps stay in Applications. To remove one, use Remove app.
+files-nothing-to-paste = Nothing to paste
+files-path-copied = Path copied
+files-name-slash = A name cannot contain /
+files-renamed-many = Renamed { $count } items
+files-renamed-some = Renamed { $done }, { $failed } failed
+files-new-folder-name = New folder
+files-new-file-name = New file
+
+## Operations: a name clash (ConflictDialog)
+files-conflict-replace-title = Replace “{ $name }”?
+files-conflict-merge-title = Merge folder “{ $name }”?
+files-conflict-file-desc = A file with that name is already there.
+files-conflict-folder-desc = A folder with that name is already there. Merging puts the files into it; you will be asked about files inside that clash.
+files-conflict-there = Already there
+files-conflict-copying = Copying in
+files-conflict-moving = Moving in
+files-conflict-all = Do this for every clash in this operation
+files-conflict-stop = Stop
+files-conflict-skip = Skip
+files-conflict-keep-both = Keep both
+files-conflict-replace = Replace
+files-conflict-merge = Merge
+
+## Operations: confirmations (ConfirmDialog)
+files-cancel = Cancel
+files-cannot-undo = This cannot be undone.
+files-delete-forever = Delete forever
+files-delete-one-title = Delete “{ $name }” forever?
+files-delete-many-title = Delete { $count } items forever?
+files-empty-trash = Empty Trash
+files-empty-trash-title = Empty Trash?
+files-empty-trash-desc = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+} will be deleted for good.
+
+## Operations: Rename many (RenameManyDialog)
+files-rename-many-title = Rename { $count } items
+files-rename-many-desc = The extension stays as it is. { "{n}" } in a name is where the number goes.
+files-rename-find = Find
+files-rename-replace = Replace with
+files-rename-before = Add before
+files-rename-after = Add after
+files-rename-numbering = Numbering
+files-rename-off = Off
+files-rename-start = Start at
+files-rename-case = Case
+files-rename-keep = Keep
+files-rename-lower = lower
+files-rename-upper = UPPER
+files-rename-title-case = Title
+files-rename-more = and { $count } more…
+files-rename-problems = { $count } of the new names clash or are not allowed.
+files-rename-action = Rename
+files-rename-action-n = Rename { $count }
+
+## The Trash view's columns
+files-col-original = Original location
+files-col-deleted = Deleted
+
 ## Until phase 2 lands
 files-soon = Not in this build yet

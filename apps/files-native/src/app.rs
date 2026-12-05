@@ -614,7 +614,7 @@ impl Files {
         let Some(win_id) = self.focused_window(core) else {
             return Task::none();
         };
-        if self.dialog.is_some() || self.menu.is_some() {
+        if self.dialog.is_some() || self.menu.is_some() || ops::intercept(self, win_id, action) {
             return Task::none();
         }
         let pane = self.active_pane_of(win_id);
@@ -888,6 +888,11 @@ impl Files {
                 Message::Shot(step)
             })
         };
+        if step == ShotStep::Begin
+            && let Some(t) = ops::shot(self, win_id, pane, &scene)
+        {
+            return t;
+        }
         match (scene.as_str(), step) {
             ("list", ShotStep::Begin) => {
                 let t = self.update_pane(pane, list);
@@ -992,6 +997,7 @@ impl App for Files {
             .map(Message::PlacesLoaded),
         );
         tasks.push(devices_view::refresh());
+        tasks.push(ops::init(&home));
         ewe_app_core::trace::mark("window");
         (app, Task::batch(tasks))
     }
@@ -1003,7 +1009,11 @@ impl App for Files {
             Message::Places(id, msg) => self.update_places(id, msg),
             Message::Key(action) => self.act(core, action),
             Message::TypeAhead(id, text) => match self.active_pane_of(id) {
-                Some(pane) if self.dialog.is_none() && self.menu.is_none() => {
+                Some(pane)
+                    if self.dialog.is_none()
+                        && self.menu.is_none()
+                        && !ops::holds_keys(self, id) =>
+                {
                     self.update_pane(pane, pane::Msg::TypeAhead(text))
                 }
                 _ => Task::none(),

@@ -219,7 +219,11 @@ pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'
         .height(Length::Fill);
     let with_toasts = toaster(ground, &files.toasts, Message::Toast);
     let _ = core;
-    modal(with_toasts, dialogs::view(files))
+    // a job of this window that waits on a name clash asks first
+    modal(
+        with_toasts,
+        ops::conflict(files, id).or_else(|| dialogs::view(files)),
+    )
 }
 
 /// A `surface-raised` column (places, preview, the top bar).

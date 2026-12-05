@@ -38,7 +38,11 @@ pub fn view<'a>(files: &'a Files, pane: &'a Pane, vp: &ViewPrefs) -> Element<'a,
     let s = &t.size;
     let id = pane.id;
     let zoom = vp.zoom as f32;
-    let (min_cell, tile_h) = geometry(zoom);
+    let (min_cell, mut tile_h) = geometry(zoom);
+    if pane.is_trash() {
+        // `.fm-sub`: the Trash's tiles say where each came from, one line more
+        tile_h += s.space_s + s.line_xs;
+    }
     let gap = s.space_xs;
     let pad = s.space_md;
     responsive(move |size| {
@@ -68,25 +72,53 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
         return space().into();
     };
     let selected = pane.selection.is_selected(i);
+    let cut = files.ops.is_cut(&r.path);
     let name_tone = if selected {
         ewe::theme::Text::Primary
     } else {
         ewe::theme::Text::Secondary
     };
-    let name = ellipsis(r.display.clone())
-        .size(s.font_s)
-        .line_height(ewe::iced::widget::text::LineHeight::Absolute(
-            s.line_s.into(),
-        ))
-        .lines(2)
-        .align_x(ewe::iced::alignment::Horizontal::Center)
-        .class(name_tone)
-        .width(Length::Fill)
-        .height(2.0 * s.line_s);
-    let body = column![tile_icon(files, r, zoom), name]
+    let name_tone = if cut {
+        style::faded(name_tone)
+    } else {
+        name_tone
+    };
+    // the inline rename field takes the name's two lines (`.fm-tile .fm-rename`)
+    let name: Element<'a, Message> = crate::view::ops::rename_field(files, pane.id, r, true)
+        .unwrap_or_else(|| {
+            ellipsis(r.display.clone())
+                .size(s.font_s)
+                .line_height(ewe::iced::widget::text::LineHeight::Absolute(
+                    s.line_s.into(),
+                ))
+                .lines(2)
+                .align_x(ewe::iced::alignment::Horizontal::Center)
+                .class(name_tone)
+                .width(Length::Fill)
+                .height(2.0 * s.line_s)
+                .into()
+        });
+    let mut body = column![tile_icon(files, r, zoom), name]
         .spacing(s.space_s)
         .align_x(Alignment::Center)
         .width(Length::Fill);
+    if let Some(trashed) = &r.trashed {
+        let tone = if cut {
+            style::faded(ewe::theme::Text::Muted)
+        } else {
+            ewe::theme::Text::Muted
+        };
+        body = body.push(
+            ellipsis(super::list::where_of(&trashed.original, &files.home))
+                .size(s.font_xs)
+                .line_height(ewe::iced::widget::text::LineHeight::Absolute(
+                    s.line_xs.into(),
+                ))
+                .align_x(ewe::iced::alignment::Horizontal::Center)
+                .class(tone)
+                .width(Length::Fill),
+        );
+    }
     let c = container(body)
         .padding(Padding {
             top: s.space_s,
@@ -106,22 +138,34 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
 fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let (w, h) = ((zoom * ICON_BOX_W).round(), (zoom * ICON_BOX_H).round());
+    let cut = files.ops.is_cut(&r.path);
     if let Some(state) = super::thumb_state(files, r, w.ceil() as u32) {
-        return container(
+        let thumb = container(
             image(state)
                 .width(w)
                 .height(h)
                 .fit(Fit::Cover)
                 .corner(Corner::Primary),
         )
-        .class(style::thumb_frame(t.shape.primary))
-        .into();
+        .class(style::thumb_frame(t.shape.primary));
+        if cut {
+            return ewe::iced::widget::stack![
+                thumb,
+                container(space())
+                    .width(w)
+                    .height(h)
+                    .class(style::cut_veil())
+            ]
+            .into();
+        }
+        return thumb.into();
     }
     let tone = if r.hidden {
         ewe::theme::Text::Muted
     } else {
         style::kind_tone(r.kind, r.is_executable())
     };
+    let tone = if cut { style::faded(tone) } else { tone };
     container(icon(r.icon()).px((zoom * GLYPH).round()).class(tone))
         .center_x(w)
         .center_y(h)

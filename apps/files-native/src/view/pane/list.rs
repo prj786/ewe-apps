@@ -21,6 +21,9 @@ use crate::view::Layout;
 const MTIME_WIDTH: f32 = 140.0; // ewe-lint: allow
 const SIZE_WIDTH: f32 = 88.0; // ewe-lint: allow
 const KIND_WIDTH: f32 = 112.0; // ewe-lint: allow
+/// `cols-trash`: the name and Original location share `1fr` / `0.8fr`.
+const NAME_SHARE: u16 = 5;
+const WHERE_SHARE: u16 = 4;
 /// The container queries that drop columns.
 const DROP_KIND: f32 = 760.0; // ewe-lint: allow
 const DROP_MTIME: f32 = 560.0; // ewe-lint: allow
@@ -83,49 +86,84 @@ fn header<'a>(pane: &'a Pane, vp: &ViewPrefs, cols: Columns) -> Element<'a, Mess
     let t = ewe::theme::tokens();
     let s = &t.size;
     let id = pane.id;
-    let head = |sort: Sort, width: Option<f32>, right: bool| -> Element<'a, Message> {
-        let on = vp.sort == sort;
-        let mut inner = row![]
-            .spacing(s.space_xs)
-            .height(Length::Fill)
-            .align_y(Alignment::Center);
-        if right {
-            inner = inner.push(space().width(Length::Fill));
-        }
-        inner = inner.push(
-            ewe::widget::text(tr!(sort.label_id()))
+    let head_label =
+        |sort: Sort, label: String, width: Option<f32>, right: bool| -> Element<'a, Message> {
+            let on = vp.sort == sort;
+            let mut inner = row![]
+                .spacing(s.space_xs)
+                .height(Length::Fill)
+                .align_y(Alignment::Center);
+            if right {
+                inner = inner.push(space().width(Length::Fill));
+            }
+            inner = inner.push(
+                ewe::widget::text(label)
+                    .size(s.font_xs)
+                    .line_height(ewe::iced::widget::text::LineHeight::Absolute(
+                        s.line_xs.into(),
+                    ))
+                    .font(ewe::font::sans(ewe::iced::font::Weight::Semibold)),
+            );
+            if on {
+                inner = inner.push(
+                    icon(if vp.desc { "chevron-down" } else { "arrow-up" }).size(IconSize::Xs),
+                );
+            }
+            let b = button(inner)
+                .class(style::column_header(on))
+                .padding(0)
+                .height(Length::Fill)
+                .on_press(Message::Pane(id, Msg::SortColumn(sort)));
+            match width {
+                Some(w) => b.width(w).into(),
+                None => b.width(Length::Fill).into(),
+            }
+        };
+    let head = |sort: Sort, width: Option<f32>, right: bool| {
+        head_label(sort, tr!(sort.label_id()), width, right)
+    };
+    let head_as = |sort: Sort, id: &str, width: f32| head_label(sort, tr!(id), Some(width), false);
+    let mut r = row![]
+        .spacing(s.space_s)
+        .align_y(Alignment::Center)
+        .height(Length::Fill);
+    if pane.is_trash() {
+        // `cols-trash`: Name, Original location (no sort), Deleted (sorts by the
+        // date), Size — `minmax(0, 1fr) minmax(0, 0.8fr) 140px 88px`
+        let named = |id: &str| {
+            ewe::widget::text(tr!(id))
                 .size(s.font_xs)
                 .line_height(ewe::iced::widget::text::LineHeight::Absolute(
                     s.line_xs.into(),
                 ))
-                .font(ewe::font::sans(ewe::iced::font::Weight::Semibold)),
-        );
-        if on {
-            inner = inner
-                .push(icon(if vp.desc { "chevron-down" } else { "arrow-up" }).size(IconSize::Xs));
+                .font(ewe::font::sans(ewe::iced::font::Weight::Semibold))
+                .class(ewe::theme::Text::Muted)
+        };
+        r = r.push(container(head(Sort::Name, None, false)).width(Length::FillPortion(NAME_SHARE)));
+        if cols.kind {
+            r = r.push(
+                container(named("files-col-original"))
+                    .center_y(Length::Fill)
+                    .width(Length::FillPortion(WHERE_SHARE)),
+            );
         }
-        let b = button(inner)
-            .class(style::column_header(on))
-            .padding(0)
-            .height(Length::Fill)
-            .on_press(Message::Pane(id, Msg::SortColumn(sort)));
-        match width {
-            Some(w) => b.width(w).into(),
-            None => b.width(Length::Fill).into(),
+        if cols.mtime {
+            r = r.push(head_as(Sort::Mtime, "files-col-deleted", MTIME_WIDTH));
         }
-    };
-    let mut r = row![head(Sort::Name, None, false)]
-        .spacing(s.space_s)
-        .align_y(Alignment::Center)
-        .height(Length::Fill);
-    if cols.mtime {
-        r = r.push(head(Sort::Mtime, Some(MTIME_WIDTH), false));
-    }
-    if cols.size {
-        r = r.push(head(Sort::Size, Some(SIZE_WIDTH), true));
-    }
-    if cols.kind {
-        r = r.push(head(Sort::Kind, Some(KIND_WIDTH), false));
+        if cols.size {
+            r = r.push(head(Sort::Size, Some(SIZE_WIDTH), true));
+        }
+    } else {
+        r = r.push(head(Sort::Name, None, false));
+        if cols.mtime {
+            r = r.push(head(Sort::Mtime, Some(MTIME_WIDTH), false));
+        }
+        if cols.size {
+            r = r.push(head(Sort::Size, Some(SIZE_WIDTH), true));
+        }
+        if cols.kind {
+            r = r.push(head(Sort::Kind, Some(KIND_WIDTH), false));
+        }
     }
     container(r)
         .height(s.control_lg)
@@ -138,13 +176,20 @@ fn header<'a>(pane: &'a Pane, vp: &ViewPrefs, cols: Columns) -> Element<'a, Mess
         .into()
 }
 
-/// A muted 12px cell (`.fm-col-mtime` and friends).
-fn cell<'a>(text: String, width: f32, right: bool) -> Element<'a, Message> {
+/// A muted 12px cell (`.fm-col-mtime` and friends); half its alpha on a cut row.
+fn cell<'a>(
+    text: String,
+    width: impl Into<Length>,
+    right: bool,
+    cut: bool,
+) -> Element<'a, Message> {
     let s = &ewe::theme::tokens().size;
-    let mut e = ellipsis(text)
-        .size(s.font_s)
-        .class(ewe::theme::Text::Muted)
-        .width(width);
+    let tone = if cut {
+        style::faded(ewe::theme::Text::Muted)
+    } else {
+        ewe::theme::Text::Muted
+    };
+    let mut e = ellipsis(text).size(s.font_s).class(tone).width(width);
     if right {
         e = e.align_x(ewe::iced::alignment::Horizontal::Right);
     }
@@ -159,6 +204,7 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
         return space().into();
     };
     let selected = pane.selection.is_selected(i);
+    let cut = files.ops.is_cut(&r.path);
     let mut line = row![row_icon(files, r)]
         .spacing(s.space_s + s.space_xxs)
         .align_y(Alignment::Center);
@@ -167,29 +213,57 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
     } else {
         ewe::theme::Text::Primary
     };
+    let name_tone = if cut {
+        style::faded(name_tone)
+    } else {
+        name_tone
+    };
+    // the inline rename field takes the name's place (`NameField`)
     line = line.push(
-        ellipsis(r.display.clone())
-            .style(Type::Body)
-            .class(name_tone)
-            .width(Length::Fill),
+        crate::view::ops::rename_field(files, pane.id, r, false).unwrap_or_else(|| {
+            ellipsis(r.display.clone())
+                .style(Type::Body)
+                .class(name_tone)
+                .width(Length::Fill)
+                .into()
+        }),
     );
-    let mut cells = row![line].spacing(s.space_s).align_y(Alignment::Center);
-    if cols.mtime {
-        cells = cells.push(cell(format_date(r.mtime), MTIME_WIDTH, false));
-    }
-    if cols.size {
-        cells = cells.push(cell(
-            if r.dir {
-                String::new()
-            } else {
-                format_bytes(r.size)
-            },
-            SIZE_WIDTH,
-            true,
-        ));
-    }
-    if cols.kind {
-        cells = cells.push(cell(tr!(r.kind.label_id()), KIND_WIDTH, false));
+    let size = || {
+        if r.dir {
+            String::new()
+        } else {
+            format_bytes(r.size)
+        }
+    };
+    let mut cells = row![].spacing(s.space_s).align_y(Alignment::Center);
+    if let Some(trashed) = &r.trashed {
+        // the Trash: Original location (`whereOf`), Deleted, Size
+        cells = cells.push(container(line).width(Length::FillPortion(NAME_SHARE)));
+        if cols.kind {
+            cells = cells.push(cell(
+                where_of(&trashed.original, &files.home),
+                Length::FillPortion(WHERE_SHARE),
+                false,
+                cut,
+            ));
+        }
+        if cols.mtime {
+            cells = cells.push(cell(format_date(trashed.deleted), MTIME_WIDTH, false, cut));
+        }
+        if cols.size {
+            cells = cells.push(cell(size(), SIZE_WIDTH, true, cut));
+        }
+    } else {
+        cells = cells.push(line);
+        if cols.mtime {
+            cells = cells.push(cell(format_date(r.mtime), MTIME_WIDTH, false, cut));
+        }
+        if cols.size {
+            cells = cells.push(cell(size(), SIZE_WIDTH, true, cut));
+        }
+        if cols.kind {
+            cells = cells.push(cell(tr!(r.kind.label_id()), KIND_WIDTH, false, cut));
+        }
     }
     let c = container(cells)
         .height(s.control_lg)
@@ -213,22 +287,45 @@ pub fn row_icon<'a>(files: &'a Files, r: &Row) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let px = s.icon_md;
+    let cut = files.ops.is_cut(&r.path);
     if let Some(state) = super::thumb_state(files, r, px as u32) {
-        return container(
+        let thumb = container(
             image(state)
                 .square(px)
                 .fit(Fit::Cover)
                 .corner(Corner::Square),
         )
-        .class(style::thumb_frame(t.shape.slight))
-        .into();
+        .class(style::thumb_frame(t.shape.slight));
+        if cut {
+            return ewe::iced::widget::stack![
+                thumb,
+                container(space())
+                    .width(px)
+                    .height(px)
+                    .class(style::cut_veil())
+            ]
+            .into();
+        }
+        return thumb.into();
     }
     let tone = if r.hidden {
         ewe::theme::Text::Muted
     } else {
         style::kind_tone(r.kind, r.is_executable())
     };
+    let tone = if cut { style::faded(tone) } else { tone };
     container(icon(r.icon()).size(IconSize::Md).class(tone))
         .center(px)
         .into()
+}
+
+/// `whereOf`: the folder a trashed row came from — "Home", "~/Documents", or
+/// the full path.
+pub fn where_of(original: &std::path::Path, home: &std::path::Path) -> String {
+    let parent = original.parent().unwrap_or(std::path::Path::new("/"));
+    if parent == home {
+        tr!("files-home")
+    } else {
+        crate::model::format::tilde_path(parent, home)
+    }
 }

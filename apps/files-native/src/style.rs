@@ -248,3 +248,99 @@ pub fn kind_tone(kind: crate::model::FileKind, executable: bool) -> theme::Text 
 }
 
 pub use ewe::theme::Tone;
+
+// ---- operations (ops-panel.tsx, the rename field, cut rows) ------------------
+
+/// `.op`: one job in the operations panel — `surface-overlay`, a `border-subtle`
+/// outline, `primary` radius.
+pub fn op_card() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.surface_overlay)),
+            border: outline(c.border_subtle, tk.shape.border_1, tk.shape.primary),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.progress`: the kit's hairline track — `surface-pressed`, fully rounded.
+pub fn bar_track() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.surface_pressed)),
+            border: rounded(tk.shape.full),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.progress-fill` in its status colour: `accent`, `success`, `warning`
+/// (paused, waiting for an answer) or `danger` (failed).
+pub fn bar_fill(tone: crate::view::ops::BarTone) -> Container<'static> {
+    use crate::view::ops::BarTone;
+    Container::custom(move |t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let fill = match tone {
+            BarTone::Accent => c.accent,
+            BarTone::Success => c.success,
+            BarTone::Warning => c.warning,
+            BarTone::Danger => c.danger,
+        };
+        container::Style {
+            background: Some(bg(fill)),
+            border: rounded(tk.shape.full),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.fm-rename`: the inline name field — `surface-overlay`, a `focus-ring`
+/// outline, `secondary` radius (the input inside draws no box).
+pub fn rename_field() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        container::Style {
+            background: Some(bg(c.surface_overlay)),
+            border: outline(c.focus_ring, tk.shape.border_1, tk.shape.secondary),
+            ..container::Style::default()
+        }
+    })
+}
+
+/// `.fm-row.cut` / `.fm-tile.cut` (`opacity: 0.5`): a text class at half its alpha.
+pub fn faded(class: theme::Text) -> theme::Text {
+    let t = ewe::theme::tokens();
+    let c = &t.color;
+    let rgba = match class {
+        theme::Text::Inherit | theme::Text::Primary => c.text_primary,
+        theme::Text::Secondary => c.text_secondary,
+        theme::Text::Muted => c.text_muted,
+        theme::Text::Disabled => c.text_disabled,
+        theme::Text::Accent => c.accent_text,
+        theme::Text::OnAccent => c.on_accent,
+        theme::Text::Tone(tone) => tone.strong(c),
+        theme::Text::Role(r) => r,
+        theme::Text::OnAccentFaded(a) => c.on_accent.with_alpha(c.on_accent.a * a),
+    };
+    theme::Text::Role(rgba.with_alpha(rgba.a * CUT_OPACITY))
+}
+
+/// `.fm-row.cut { opacity: 0.5 }`.
+const CUT_OPACITY: f32 = 0.5;
+
+/// Half a veil of the window's ground over a cut row's thumbnail (an image has
+/// no opacity of its own).
+pub fn cut_veil() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let c = &t.tokens().color;
+        container::Style {
+            background: Some(bg(c.surface_base.with_alpha(CUT_OPACITY))),
+            ..container::Style::default()
+        }
+    })
+}

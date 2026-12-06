@@ -286,7 +286,12 @@ pub fn on_result(files: &mut Files, v: &serde_json::Value) -> Task<Message> {
             .unwrap_or_else(|| tr!("files-could-not"));
         files.toasts.push(toast(e).danger());
     }
-    files.devices_state.leaving.remove(&id);
+    if let Some(was) = files.devices_state.leaving.remove(&id) {
+        // PDF thumbnails of its files waited, unopened, for the unmount: let go
+        // when it went, drawn when it stayed
+        let gone = v["ok"] == true && !matches!(action, "mount" | "connect");
+        crate::services::pdf::unhold(&was, gone);
+    }
     Task::batch(tasks)
 }
 

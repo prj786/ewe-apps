@@ -1,8 +1,12 @@
 //! Thumbnails. Pictures are decoded by libewe's `Images` (worker threads, the
 //! freedesktop cache read first). Video, audio and HEIC go through
 //! `ewe-app-core::thumbs::generate` on a worker — it writes the freedesktop cache
-//! like the old app's media server did — and the PNG is decoded there too.
-//! Nothing decodes on the UI thread. [`Thumbs`] keeps both, bounded.
+//! like the old app's media server did — and the PNG is decoded there too. A
+//! PDF's first page (the grid's tiles only, as 0.7.0 drew it) is the cache's
+//! when it has one, else drawn by poppler on the PDF thread (`pdf::thumbnail`:
+//! after the look's pages, the newest asked first, the file closed right after)
+//! and stored in the cache for the next listing. Nothing decodes on the UI
+//! thread. [`Thumbs`] keeps both, bounded.
 //!
 //! **Who asks.** The virtual list builds only the rows in view, in `layout`, where
 //! no message can be sent — so a row builder calls [`Thumbs::show`], which asks
@@ -95,6 +99,9 @@ pub enum Loaded {
     /// decoded by the software renderer on the UI thread, again each time a
     /// row comes back into view) and their size in bytes; `None`: none.
     Media(MediaKey, Option<(Handle, usize)>),
+    /// Not made, and not failed: let go from the PDF queue. Its row asks again
+    /// when it is drawn again.
+    Skipped(MediaKey),
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +329,11 @@ impl Thumbs {
                 if self.media.contains_key(&key) || !self.pending.insert(key.clone()) {
                     continue;
                 }
-                tasks.push(media_task(key));
+                tasks.push(if w.kind == FileKind::Pdf {
+                    Task::future(pdf_thumb(thumbs::Thumbs::default_root(), key))
+                } else {
+                    media_task(key)
+                });
             }
         }
         self.end();
@@ -354,6 +365,9 @@ impl Thumbs {
                     self.media_bytes = self.media_bytes.saturating_sub(old);
                 }
                 self.trim_media();
+            }
+            Loaded::Skipped(key) => {
+                self.pending.remove(&key);
             }
         }
         self.end();
@@ -444,17 +458,62 @@ impl Thumbs {
 fn media_task(key: MediaKey) -> Task<Loaded> {
     ewe::desktop::blocking(move || {
         let root = thumbs::Thumbs::default_root();
-        let mtime = std::fs::metadata(&key.path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
+        let mtime = mtime_secs(&key.path);
         let png = thumbs::find_cached(&root, &key.path, key.px, mtime)
             .and_then(|p| std::fs::read(p).ok())
             .or_else(|| thumbs::generate(&root, &key.path, key.px, mtime));
         Loaded::Media(key, png.and_then(|png| pixels_of(&png)))
     })
+}
+
+/// The file's mtime in seconds, as the cache's `Thumb::MTime` says it (0: none).
+fn mtime_secs(path: &Path) -> i64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// A PDF's first page under `root` (the freedesktop cache): the cached one,
+/// checked against the file's mtime now (Nemo's and Nautilus' count too), else
+/// drawn on the PDF thread `key.px` pixels on its long side and stored there,
+/// so the next listing reads it. Disk work on a worker of its own, never on
+/// the PDF thread (the look's pages come first there).
+pub(crate) async fn pdf_thumb(root: PathBuf, key: MediaKey) -> Loaded {
+    let (path, px, cache) = (key.path.clone(), key.px, root.clone());
+    let (mtime, cached) = ewe::desktop::unblock(move || {
+        let mtime = mtime_secs(&path);
+        let png = thumbs::find_cached(&cache, &path, px, mtime)
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|png| pixels_of(&png));
+        (mtime, png)
+    })
+    .await;
+    if let Some(pixels) = cached {
+        return Loaded::Media(key, Some(pixels));
+    }
+    match crate::services::pdf::thumbnail(key.path.clone(), key.px).await {
+        crate::services::pdf::Thumb::Drawn(page) => {
+            let path = key.path.clone();
+            let size = key.px;
+            let pixels = ewe::desktop::unblock(move || {
+                let img = image::RgbaImage::from_raw(page.width, page.height, page.rgba)?;
+                // the next listing reads it (a full disk only costs the redraw)
+                let _ = thumbs::store(&root, &path, size, &img, mtime);
+                let bytes = img.len();
+                Some((
+                    Handle::from_rgba(img.width(), img.height(), img.into_raw()),
+                    bytes,
+                ))
+            })
+            .await;
+            Loaded::Media(key, pixels)
+        }
+        crate::services::pdf::Thumb::Failed => Loaded::Media(key, None),
+        crate::services::pdf::Thumb::Skipped => Loaded::Skipped(key),
+    }
 }
 
 /// A PNG decoded into pixels the renderer only copies, and their size.
@@ -657,6 +716,115 @@ mod tests {
             }
         ));
         assert!(pixels_of(b"not a png").is_none());
+    }
+
+    fn pdf(path: &Path, px: u32, stamp: Stamp) -> Want {
+        Want {
+            path: path.to_path_buf(),
+            kind: FileKind::Pdf,
+            px,
+            stamp,
+        }
+    }
+
+    /// A real PDF: its first page is drawn (poppler-glib there) into the
+    /// freedesktop cache at the tile's size and shows as Ready; the next
+    /// listing reads the cache, not poppler. Without poppler-glib it fails —
+    /// and a failure is asked for once.
+    #[test]
+    fn a_pdf_thumbnail_is_drawn_once_stored_and_read_back() {
+        use crate::services::pdf::{self, tests::block_on};
+        let _ = drain_wants();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("thumbnails");
+        let file = dir.path().join("report.pdf");
+        std::fs::write(&file, pdf::tests::tiny_pdf()).unwrap();
+        let mut t = Thumbs::default();
+        let w = pdf(&file, 72, (1, 1));
+        assert!(t.show(w.clone()).is_none(), "the glyph until it is in");
+        let asked = drain_wants();
+        assert_eq!(asked, vec![w.clone()]);
+        let _ = t.wanted(asked);
+        assert!(t.show(w.clone()).is_none());
+        assert!(drain_wants().is_empty(), "asked again while drawing");
+
+        let key = w.media_key();
+        assert_eq!(key.px, 128, "a 72px tile at scale 1: the normal size");
+        let answer = block_on(pdf_thumb(root.clone(), key.clone()));
+        let drawn = matches!(answer, Loaded::Media(_, Some(_)));
+        assert_eq!(
+            drawn,
+            pdf::available(),
+            "drawn exactly when poppler is there"
+        );
+        t.loaded(answer);
+        assert_eq!(t.show(w.clone()).is_some(), drawn);
+        if let Some(state) = t.show(w.clone()) {
+            assert!(state.is_ready());
+        }
+        for _ in 0..3 {
+            let _ = t.show(w.clone());
+        }
+        assert!(drain_wants().is_empty(), "asked again after its answer");
+        if !drawn {
+            eprintln!("no poppler-glib: the failure was asked for once");
+            return;
+        }
+
+        // stored as the spec says, for this mtime
+        let cached = thumbs::cache_path(&root, "normal", &file);
+        let mtime = mtime_secs(&file);
+        assert_eq!(thumbs::thumb_mtime(&cached), Some(mtime));
+        let png = image::open(&cached).unwrap();
+        assert_eq!((png.width(), png.height()), (85, 128));
+        // the next listing: the cache, not poppler — the file is no PDF any
+        // more but keeps its time, and the thumbnail still comes
+        let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::fs::write(&file, b"not a pdf").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(matches!(
+            block_on(pdf_thumb(root.clone(), key.clone())),
+            Loaded::Media(_, Some(_))
+        ));
+        // a file that changed is drawn again (and this one no longer can be)
+        let later = modified + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert!(matches!(
+            block_on(pdf_thumb(root, key)),
+            Loaded::Media(_, None)
+        ));
+    }
+
+    /// A PDF thumbnail let go from the queue (not failed) is asked for again
+    /// when its tile is drawn again — once; a failed one never.
+    #[test]
+    fn a_skipped_pdf_is_asked_again_and_a_failed_one_is_not() {
+        let _ = drain_wants();
+        let mut t = Thumbs::default();
+        let a = pdf(Path::new("/d/a.pdf"), 72, (1, 1));
+        let b = pdf(Path::new("/d/b.pdf"), 72, (1, 1));
+        let _ = t.show(a.clone());
+        let _ = t.show(b.clone());
+        let _ = t.wanted(drain_wants());
+        t.loaded(Loaded::Skipped(a.media_key()));
+        t.loaded(Loaded::Media(b.media_key(), None));
+        let _ = t.show(a.clone());
+        let _ = t.show(b.clone());
+        assert_eq!(drain_wants(), vec![a.clone()]);
+        let _ = t.wanted(vec![a.clone()]);
+        let _ = t.show(a.clone());
+        let _ = t.show(b);
+        assert!(drain_wants().is_empty());
     }
 
     /// More media rows on screen than the budget holds (40 × 1 KiB against

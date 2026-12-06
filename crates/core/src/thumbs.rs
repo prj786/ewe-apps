@@ -174,6 +174,15 @@ pub fn generate(root: &Path, path: &Path, size: u32, mtime: i64) -> Option<Vec<u
     Some(bytes)
 }
 
+/// Store a thumbnail made elsewhere (ewe Files draws a PDF's first page itself)
+/// in the spec folder for `size`, with the spec's text chunks; `img` is at most
+/// that folder's size on its long side. Whether it was written.
+pub fn store(root: &Path, path: &Path, size: u32, img: &image::RgbaImage, mtime: i64) -> bool {
+    let (dir, _) = size_dir(size);
+    encode_png(img, &file_uri(path), mtime)
+        .is_some_and(|bytes| write_atomic(&cache_path(root, dir, path), &bytes).is_ok())
+}
+
 fn load_image(path: &Path) -> Option<image::DynamicImage> {
     use image::ImageDecoder;
     let reader = image::ImageReader::open(path)
@@ -338,5 +347,29 @@ mod tests {
         let txt = dir.path().join("a.txt");
         std::fs::write(&txt, "hi").unwrap();
         assert!(thumbs.get(txt, 128).await.is_none());
+    }
+
+    /// A thumbnail made by the app (a PDF's first page) lands where the spec
+    /// says, with its chunks, and is found again for that mtime only.
+    #[test]
+    fn a_stored_thumbnail_is_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("thumbnails");
+        let doc = dir.path().join("a report.pdf");
+        let page = image::RgbaImage::from_pixel(91, 128, image::Rgba([250, 250, 250, 255]));
+        assert!(store(&root, &doc, 128, &page, 42));
+        let cached = cache_path(&root, "normal", &doc);
+        assert_eq!(find_cached(&root, &doc, 100, 42), Some(cached.clone()));
+        assert_eq!(find_cached(&root, &doc, 100, 43), None);
+        assert_eq!(thumb_mtime(&cached), Some(42));
+        let back = image::open(&cached).unwrap();
+        assert_eq!((back.width(), back.height()), (91, 128));
+        // 0700 folder, 0600 file
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&cached), 0o600);
+        assert_eq!(mode(cached.parent().unwrap()), 0o700);
+        assert!(store(&root, &doc, 256, &page, 42));
+        assert!(cache_path(&root, "large", &doc).is_file());
     }
 }

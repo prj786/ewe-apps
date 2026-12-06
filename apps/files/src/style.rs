@@ -231,6 +231,23 @@ pub fn thumb_frame(radius: f32) -> Container<'static> {
     })
 }
 
+/// `.fm-thumb--pdf` in its ring: a PDF's first page on `neutral-0` paper (white
+/// in both themes, as the page is), the same `border-subtle` ring and radius.
+pub fn paper_thumb_frame(radius: f32) -> Container<'static> {
+    Container::custom(move |t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.neutral_0)),
+            border: Border {
+                color: color(tk.color.border_subtle),
+                width: tk.shape.border_1,
+                radius: radius.into(),
+            },
+            ..container::Style::default()
+        }
+    })
+}
+
 /// `.approw` (the kit's app rows: Open with, Make an app's programs):
 /// `text-primary`, `surface-hover` on hover, the chosen one `accent-subtle`;
 /// `secondary` radius.

@@ -10,7 +10,7 @@ use ewe::widget::{Corner, Fit, column, container, ellipsis, image, space, virtua
 
 use crate::app::{Files, Message};
 use crate::model::pane::{Mode, Msg, Pane};
-use crate::model::{Row, ViewPrefs};
+use crate::model::{FileKind, Row, ViewPrefs};
 use crate::style;
 
 /// The tile's picture box: `0.75 × zoom` wide, `0.67 × zoom` tall (files.css).
@@ -155,15 +155,31 @@ fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
         return app;
     }
     let cut = files.ops.is_cut(&r.path);
-    if let Some(state) = super::thumb_state(files, r, w.ceil() as u32) {
-        let thumb = container(
-            image(state)
-                .width(w)
-                .height(h)
-                .fit(Fit::Cover)
-                .corner(Corner::Primary),
-        )
-        .class(style::thumb_frame(t.shape.primary));
+    if let Some(state) = super::tile_thumb_state(files, r, w.ceil() as u32) {
+        // `.fm-thumb--pdf`: the whole first page on paper white, not cropped,
+        // inside the ring (0.7.0's ring is a box-shadow around the box: a page
+        // that touches an edge never covers it); the tile keeps its size
+        let thumb = if r.kind == FileKind::Pdf {
+            let ring = t.shape.border_1;
+            container(
+                image(state)
+                    .width(w - 2.0 * ring)
+                    .height(h - 2.0 * ring)
+                    .fit(Fit::Contain)
+                    .corner(Corner::Square),
+            )
+            .padding(ring)
+            .class(style::paper_thumb_frame(t.shape.primary))
+        } else {
+            container(
+                image(state)
+                    .width(w)
+                    .height(h)
+                    .fit(Fit::Cover)
+                    .corner(Corner::Primary),
+            )
+            .class(style::thumb_frame(t.shape.primary))
+        };
         if cut {
             return ewe::iced::widget::stack![
                 thumb,

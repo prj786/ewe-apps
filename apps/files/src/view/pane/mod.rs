@@ -49,7 +49,31 @@ pub fn thumb_state(
     row: &crate::model::Row,
     px: u32,
 ) -> Option<ewe::widget::ImageState> {
-    if !row.kind.wants_thumbnail() {
+    ask_thumb(files, row, px, row.kind.wants_thumbnail())
+}
+
+/// The grid's tiles: the same, and a PDF's first page too (0.7.0 drew it on
+/// tiles only; the list's rows and Properties keep the glyph).
+pub fn tile_thumb_state(
+    files: &Files,
+    row: &crate::model::Row,
+    px: u32,
+) -> Option<ewe::widget::ImageState> {
+    ask_thumb(
+        files,
+        row,
+        px,
+        row.kind.wants_thumbnail() || row.kind == crate::model::FileKind::Pdf,
+    )
+}
+
+fn ask_thumb(
+    files: &Files,
+    row: &crate::model::Row,
+    px: u32,
+    wanted: bool,
+) -> Option<ewe::widget::ImageState> {
+    if !wanted {
         return None;
     }
     files.thumbs.show(crate::services::thumbs::Want {
@@ -212,6 +236,23 @@ mod tests {
             thumbs::drain_wants().is_empty(),
             "asked again after a failure"
         );
+    }
+
+    /// A PDF's first page is the grid's (0.7.0's tiles); the list's 16px rows
+    /// and Properties keep the glyph and never start poppler.
+    #[test]
+    fn a_pdf_is_a_tile_thumbnail_only() {
+        crate::i18n();
+        let files = Files::new(Prefs::default(), PathBuf::from("/h"));
+        let doc = Row::demo("/h/report.pdf", false, 10, 1);
+        let _ = thumbs::drain_wants();
+        assert!(thumb_state(&files, &doc, 16).is_none());
+        assert!(thumbs::drain_wants().is_empty(), "the list asked for a PDF");
+        assert!(tile_thumb_state(&files, &doc, 72).is_none());
+        let asked = thumbs::drain_wants();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].kind, crate::model::FileKind::Pdf);
+        assert_eq!(asked[0].px, 72);
     }
 
     /// A scale-2 window asks for thumbnails in device pixels.

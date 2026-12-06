@@ -436,7 +436,10 @@ crates/files-core/src/  the back end, no UI toolkit; events leave through an `Em
   (`services/thumbs.rs`): pictures through libewe's `Images` (the freedesktop cache first), video,
   audio covers and HEIC through the core's `thumbs::generate` (ffmpegthumbnailer, heif-dec), all
   decoded on workers into a cache bounded by bytes that never lets go of what the latest frame
-  drew. PDFs in the grid show their kind's glyph (0.7.0 drew the first page there).
+  drew. A PDF's tile in the grid (not the list's row, as 0.7.0) shows its first page on paper
+  white: the freedesktop cache first, else drawn by the PDF worker after the look's pages (the
+  newest asked first, the file closed right after) and stored in the cache (core
+  `thumbs::store`); without poppler-glib the glyph, asked once.
 - **Quick look and the preview pane** (`view/look/`): pictures, text in any encoding with syntax
   colours, Markdown, PDF pages through poppler-glib + cairo (`services/pdf.rs`, opened with
   `dlopen` the first time a PDF is looked at; one worker owns the documents and lets them go when

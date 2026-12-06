@@ -254,7 +254,8 @@ publish → owner runs `pacman -Syu`. Old apps stay installed as orphans after t
       words, keys, launch flags, FileManager1 and files on disk; the back end moved to
       `crates/files-core`. A painted folder in 250 ms (0.7.0 back to back: 872), 28 MB PSS (0.7.0: 316).
       Plan, architecture, parity shots, measurements and what still differs (menu shortcuts as
-      key caps, the switch's knob, dialog titles, toasts, the quick look's video cost, PDFs in
-      the grid without a first-page thumbnail): docs/FILES-LIBEWE.md. Open: real-device check
+      key caps, the switch's knob, dialog titles, toasts, the quick look's video cost):
+      docs/FILES-LIBEWE.md; PDFs in the grid draw their first page again (poppler, cached).
+      Open: real-device check
       (drag and drop with other apps, drives, phones, HiDPI) on the owner's machine
 - [ ] vault

@@ -147,8 +147,15 @@ services/
   thumbs.rs          Thumbs::show(Want) from row builders (device px, the row's mtime+size) →
                      want() → subscription() batches → Thumbs::wanted/loaded: pictures decoded
                      by libewe Images (no budget of its own), video/audio/HEIC through
-                     ewe-app-core::thumbs::generate + a PNG decode on a worker; bounded by bytes
-                     (64 / 32 MB) by when each was last DRAWN, never what the latest pass drew
+                     ewe-app-core::thumbs::generate + a PNG decode on a worker, a PDF's first
+                     page (grid tiles only) from the cache or drawn by pdf::thumbnail and stored
+                     with ewe-app-core::thumbs::store; bounded by bytes (64 / 32 MB) by when
+                     each was last DRAWN, never what the latest pass drew
+  pdf.rs             poppler-glib + cairo through dlopen on ONE thread: the look's pages first
+                     (in order), then thumbnails newest first (512 waiting at most, the oldest
+                     let go as Skipped); a thumbnail or the preview's page keeps no document
+                     open; release(root) before an unmount closes documents and holds that
+                     device's thumbnails unopened until unhold (the device-result)
   launch.rs          Args → Launch { opens: [Open { folder, select }], tab, shot, shot_size, … }
 style.rs             the looks files.css had and no card has: place rows, tab chips, crumbs, the
                      view switch, column headers, the sunken wells, chips, the selected fill, the
@@ -348,9 +355,6 @@ Still different, the app's doing, left on purpose:
 - An inactive pane's toolbar at 0.7 opacity (split view) is not drawn; its status line is muted.
 - Place rows and tab chips are iced `button`s, not libewe focusables: Tab does not reach them.
 - Hover on rows is `surface-hover` (the virtual list's); the stylesheet used `glass-hover`.
-- PDFs in the grid show the kind's glyph: thumbnails are pictures, video and audio only
-  (`FileKind::wants_thumbnail`), where 0.7.0's grid drew a PDF's first page with pdf.js, one at a
-  time (seen at the switch, 2026-12-06; the preview pane and the quick look do draw the page).
 
 Different because libewe's components follow the newer design-system cards (not changed here;
 for the owner to decide — the old page or the cards):
@@ -559,6 +563,19 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
   themes: match, 28 MB PSS) and launched as the desktop entry and eep do (`%U` URI with a space,
   `--select=`, `--install=`). Back to back with the installed 0.7.0 (medians of 7, idle box):
   **painted 250 ms vs 872 ms, 28 MB PSS vs 316 MB** — the phase-3 134 ms is not reproduced today
-  (`listed` ~210 ms after `window`); worth a look before quoting it again. Open: the PDF
-  thumbnails in the grid ("Known differences"), the start-up gap above, the owner's real-device
-  check, the vault.
+  (`listed` ~210 ms after `window`); worth a look before quoting it again. Open: the start-up
+  gap above, the owner's real-device check, the vault.
+- 2026-12-06: **PDF thumbnails in the grid** (before the 0.8.0-beta release): a PDF's tile
+  shows its first page on paper white again, as 0.7.0's `fm-thumb--pdf` did (the page whole,
+  `neutral-0` behind it, the ring kept whole: the page sits inside it); the list's rows and
+  Properties keep the glyph, as in 0.7.0. The freedesktop cache first (`normal` / `large` by
+  the tile's device pixels, Nemo's and Nautilus' count too); else poppler draws it on the PDF
+  thread after anything the look waits for, the newest asked first, at most 512 waiting (the
+  oldest answered Skipped: asked again when its tile is drawn again), the document opened for
+  that page and closed right after (or the look's own, left open); the PNG is stored with
+  `ewe-app-core::thumbs::store` off that thread. A failure (no poppler-glib, a broken file) is
+  asked once. While a device is being unmounted its thumbnails wait unopened (`release(root)`
+  … `unhold`). Measured (release, headless cage): a folder of 200 PDFs in the grid — 48 tiles
+  drawn and cached, then **0 ticks of CPU in 10 s** (warm cache: 1 tick, 0.1 %; the PDF thread
+  is not even started), no PDF left open; shots of a fixture folder beside 0.7.0 in both themes
+  match (the second launch, from the cache, is the same picture).

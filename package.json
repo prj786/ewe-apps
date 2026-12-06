@@ -1,7 +1,7 @@
 {
   "name": "ewe-apps",
   "private": true,
-  "version": "0.7.0-beta",
+  "version": "0.8.0-beta",
   "license": "GPL-3.0-only",
   "description": "ewe Files, ewe Player and ewe Viewer — the first-party apps of the ewe desktop",
   "type": "module",
@@ -15,7 +15,6 @@
     "format:check": "prettier --check .",
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
-    "tauri:files": "pnpm --filter ewe-files-app tauri",
     "tauri:player": "pnpm --filter ewe-player tauri",
     "tauri:viewer": "pnpm --filter ewe-viewer tauri",
     "icons": "bash scripts/gen-icons.sh"

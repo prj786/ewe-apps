@@ -10,22 +10,31 @@ description = "Shared Rust core of the ewe apps: theme follower, loopback media 
 [lib]
 name = "ewe_app_core"
 
+[features]
+# The Tauri side: the builder (`app`), the commands, the loopback media server and
+# the pointer fix, with tauri, GTK and axum (ewe Player, ewe Viewer). ewe Files (on
+# libewe) builds the core without it: thumbs, text, picture, cover, recent, exif,
+# mime (GIO), eep, launch, xdg, crash, trace — and no GTK is linked.
+default = ["tauri"]
+tauri = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:gtk", "dep:axum", "dep:tokio-util", "dep:mime_guess"]
+
 [dependencies]
-tauri = { workspace = true }
-tauri-plugin-single-instance = { workspace = true }
+tauri = { workspace = true, optional = true }
+tauri-plugin-single-instance = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-# the GLib Tauri links (gtk 0.18): the Wayland app_id (set_prgname) and GIO for
-# content types, default apps and launching
+# GLib (the Wayland app_id: set_prgname) and GIO for content types, default apps
+# and launching — with or without Tauri
 glib = "0.18"
 gio = "0.18"
-# the icon theme, for the file of an app's icon (Open with); already in the tree
-gtk = "0.18"
+# the icon theme, for the file of an app's icon (Open with): the Tauri side only;
+# the libewe app looks icons up through ewe-desktop
+gtk = { version = "0.18", optional = true }
 notify = "7"
 tokio = { version = "1", features = ["rt-multi-thread", "fs", "io-util", "sync", "macros", "net"] }
-tokio-util = { version = "0.7", features = ["io"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
-mime_guess = "2"
+tokio-util = { version = "0.7", features = ["io"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"], optional = true }
+mime_guess = { version = "2", optional = true }
 md-5 = "0.10"
 hex = "0.4"
 getrandom = "0.3"

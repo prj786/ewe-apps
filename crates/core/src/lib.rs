@@ -22,11 +22,16 @@
 //! - [`crash`]: a panic is written to the journal before the app aborts.
 //! - [`pointer`]: hover ends when the pointer leaves the window.
 //!
-//! The Tauri commands live in [`commands`] and are re-exported at the crate root
+//! The Tauri commands live in `commands` and are re-exported at the crate root
 //! so `tauri::generate_handler![ewe_app_core::theme_tokens, …]` resolves their
-//! hidden macros; the [`handler!`] macro lists them all for an app.
+//! hidden macros; the `handler!` macro lists them all for an app. All of that —
+//! `app`, `commands`, `server`, `pointer`, tauri, GTK, axum — is the `tauri`
+//! feature (on by default: ewe Player, ewe Viewer); ewe Files (`apps/files`, on
+//! libewe) builds the core with `default-features = false` and links no GTK.
 
+#[cfg(feature = "tauri")]
 pub mod app;
+#[cfg(feature = "tauri")]
 pub mod commands;
 pub mod cover;
 pub mod crash;
@@ -35,8 +40,10 @@ pub mod exif;
 pub mod launch;
 pub mod mime;
 pub mod picture;
+#[cfg(feature = "tauri")]
 pub mod pointer;
 pub mod recent;
+#[cfg(feature = "tauri")]
 pub mod server;
 pub mod text;
 pub mod theme;
@@ -44,10 +51,12 @@ pub mod thumbs;
 pub mod trace;
 pub mod xdg;
 
+#[cfg(feature = "tauri")]
 pub use app::{
     AppSpec, ConfigureHook, FirstWindowHook, RunHooks, SecondLaunchHook, SetupHook, WindowShape,
     open_shaped, open_window, run, run_with,
 };
+#[cfg(feature = "tauri")]
 pub use commands::{
     add_recent, app_version, apps_for, default_app, launch_args, launch_with, media_server,
     mime_of, set_default_app, theme_tokens, trace_mark,
@@ -58,6 +67,7 @@ pub use commands::{
 /// ```ignore
 /// ewe_app_core::run(SPEC, tauri::generate_context!(), ewe_app_core::handler![my_command]);
 /// ```
+#[cfg(feature = "tauri")]
 #[macro_export]
 macro_rules! handler {
     ($($extra:path),* $(,)?) => {

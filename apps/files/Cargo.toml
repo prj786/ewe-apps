@@ -1,0 +1,53 @@
+[package]
+name = "ewe-files-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ewe Files — the file manager of the ewe desktop, on libewe"
+
+[lib]
+name = "ewe_files"
+path = "src/lib.rs"
+
+# the binary = the app id = the desktop entry's StartupWMClass
+[[bin]]
+name = "ewe-files-app"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "eeac7a162d10c9a68e0600dc0f268c36e007f66d" }
+ewe-app-core = { workspace = true, default-features = false }
+ewe-files-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# the GLib thread: a MainContext + MainLoop for GIO (launching, volumes, mounts)
+glib = "0.18"
+gio = "0.18"
+tokio = { version = "1", features = ["sync", "macros"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# an eep card's own icon (PNG or SVG, at most 96 KB) decoded once, and its grey
+# copy for an app that is still installing; quick look: pictures decoded on a
+# worker at the size the stage needs (the same image crate libewe and the core
+# decode with; EXIF orientation applied)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+resvg = "0.45"
+# quick look: video and audio — playbin with an appsink that hands RGBA frames
+# scaled to the stage (0.21 = the glib 0.18 the GLib thread already links)
+gstreamer = "0.21"
+gstreamer-app = "0.21"
+gstreamer-video = "0.21"
+# quick look and the preview: PDF pages through poppler-glib + cairo, opened with
+# dlopen the first time a PDF is looked at (no link-time dependency: the app
+# starts and builds without them; the package depends on poppler-glib)
+libloading = "0.8"
+# grapheme positions in quick look's text selection (already in the tree through libewe)
+unicode-segmentation = "1"
+
+[dev-dependencies]
+# the FileManager1 test calls the service on a private bus (scripts/test-fm1.sh)
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "eeac7a162d10c9a68e0600dc0f268c36e007f66d", features = ["test-utils"] }
+tempfile = "3"

@@ -30,16 +30,25 @@ pub struct AppInfo {
 }
 
 /// The size app icons are looked up at: twice the 24px a row shows, for a 2× screen.
+#[cfg(feature = "tauri")]
 const ICON_SIZE: i32 = 48;
 
 /// The file of an app's icon in the current icon theme. Main thread only (GTK); `None`
 /// without a display, or when the theme has no such icon.
+#[cfg(feature = "tauri")]
 fn icon_file(icon: &gio::Icon) -> Option<String> {
     use gtk::prelude::IconThemeExt;
     let theme = gtk::IconTheme::default()?;
     let info = theme.lookup_by_gicon(icon, ICON_SIZE, gtk::IconLookupFlags::FORCE_SIZE)?;
     let path = info.filename()?;
     path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
+/// Without GTK there is no icon theme here: the libewe app draws app icons
+/// through `ewe-desktop`'s own lookup (`app_icon`), from the icon's name.
+#[cfg(not(feature = "tauri"))]
+fn icon_file(_icon: &gio::Icon) -> Option<String> {
+    None
 }
 
 /// The content type of a path: directory, or sniffed from the name and the first 4 KiB.

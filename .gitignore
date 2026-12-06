@@ -9,3 +9,4 @@ coverage/
 docs/screenshots/
 apps/*/src-tauri/gen/
 *.pkg.tar.zst
+/.cargo/

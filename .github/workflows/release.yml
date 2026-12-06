@@ -16,11 +16,16 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
+      # makepkg runs with -d below: what the build links is installed here.
+      # webkit2gtk-4.1 + gtk3 + librsvg: ewe Player and ewe Viewer (Tauri);
+      # gstreamer + gst-plugins-base-libs: ewe Files (libewe) links libgstreamer,
+      # libgstapp and libgstvideo (its quick look plays video and audio).
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
             git nodejs npm rust openssl pkgconf github-cli \
-            webkit2gtk-4.1 gtk3 librsvg
+            webkit2gtk-4.1 gtk3 librsvg \
+            gstreamer gst-plugins-base-libs
 
       - name: Check out the tag
         uses: actions/checkout@v4

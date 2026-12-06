@@ -10,7 +10,7 @@
 #      paired computer: the two phones are listed, Connect mounts and names
 #      the folder to open, a folder outside the phone's mount is refused,
 #      Disconnect unmounts.
-# The code under test is apps/files/src-tauri/src/phones.rs.
+# The code under test is crates/files-core/src/phones.rs.
 #
 #   scripts/test-phones.sh
 #
@@ -21,4 +21,4 @@ cd "$(dirname "$0")/.."
 command -v dbus-run-session >/dev/null || { echo "skip  no dbus-run-session"; exit 0; }
 python3 -c 'import dbus, gi' 2>/dev/null || { echo "skip  python dbus/gi missing"; exit 0; }
 exec dbus-run-session -- env EWE_FILES_TEST_BUS=private \
-  cargo test -p ewe-files-app private_bus_phones -- --ignored --nocapture
+  cargo test -p ewe-files-core private_bus_phones -- --ignored --nocapture

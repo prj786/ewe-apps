@@ -11,14 +11,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Tauri links the webkit/gtk stack even to type-check, and the core
-      # uses GIO. Linux build dependencies only — the apps target Arch.
+      # Tauri (ewe Player, ewe Viewer) links the webkit/gtk stack even to
+      # type-check, and the core uses GIO. ewe Files (libewe) links GStreamer
+      # (libgstreamer, libgstapp, libgstvideo: its quick look plays video and
+      # audio); Wayland, xkbcommon, Vulkan and poppler-glib it opens with
+      # dlopen, so they need nothing here. Linux build dependencies only — the
+      # apps target Arch.
       - name: System dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev \
-            build-essential file \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            build-essential file pkg-config \
             dbus-daemon python3-dbus python3-gi
 
       - uses: actions/setup-node@v4
@@ -71,11 +76,13 @@ jobs:
           assert not bad, "major.minor differ (tauri build refuses this): " + "; ".join(bad)
           PY
 
+      # every crate: the core, ewe-files-core, ewe Files (libewe, fetched from
+      # git at the rev Cargo.lock names) and the Tauri sides of Player and Viewer
       - name: Rust
         run: |
           cargo fmt --all --check
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
 
       # a throwaway session bus: looking for phones must not start kdeconnectd,
       # and a stand-in daemon goes through list → Connect → Disconnect
@@ -87,4 +94,5 @@ jobs:
         run: |
           bash -n PKGBUILD
           bash -n scripts/test-phones.sh
+          bash -n scripts/test-fm1.sh
           bash -n scripts/gen-icons.sh

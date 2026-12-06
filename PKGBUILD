@@ -1,10 +1,11 @@
 # Maintainer: scubba
 #
 # ewe-apps — ewe Files, ewe Player and ewe Viewer: the first-party apps of the
-# ewe desktop (one repo, one package, three Tauri 2 binaries). Tauri v2 has no
-# pacman bundler, so this PKGBUILD is how it is packaged for Arch, exactly like
-# ewe-sync, Komble and ewe-settings. No privileged helper: everything the apps
-# touch is the user's.
+# ewe desktop (one repo, one package, three binaries). ewe Files is a native
+# Rust app on libewe (ewe's iced toolkit); ewe Player and ewe Viewer are Tauri 2
+# on the system WebKitGTK, and Tauri v2 has no pacman bundler, so this PKGBUILD
+# is how they are packaged for Arch, like ewe-sync, Komble and ewe-settings. No
+# privileged helper: everything the apps touch is the user's.
 
 pkgname=ewe-apps
 # The git TAG and the pacman pkgver are different strings and always
@@ -23,16 +24,28 @@ url="https://github.com/prj786/ewe-apps"
 license=('GPL-3.0-only')
 
 depends=(
+  # ewe Player and ewe Viewer: Tauri 2 on the system WebKitGTK
   'webkit2gtk-4.1'
   'gtk3'
-  # <video> / <audio> in WebKitGTK play through GStreamer: every codec once
-  # gst-libav is in, hardware decoding through VA-API
-  'gst-plugins-base'
+  # <video> / <audio> in WebKitGTK and ewe Files' quick look play through
+  # GStreamer: every codec once gst-libav is in, hardware decoding through VA-API
+  'gstreamer'               # ewe Files links libgstreamer
+  'gst-plugins-base-libs'   # ewe Files links libgstapp + libgstvideo; playbin, appsink,
+                            # videoconvertscale
+  'gst-plugins-base'        # ogg, vorbis, opus, theora, alsa
   'gst-plugins-good'
   'gst-plugins-bad'
   'gst-plugins-ugly'
   'gst-libav'
   'gst-plugin-va'
+  # ewe Files (libewe): GIO for launching, content types, volumes and mounts;
+  # Wayland and xkbcommon opened with dlopen by winit; PDF pages (quick look,
+  # the preview) through poppler-glib + cairo, opened with dlopen on first use
+  'glib2'
+  'wayland'
+  'libxkbcommon'
+  'poppler-glib'
+  'cairo'
   # ewe Player plays the video on a web page (YouTube, Twitch, news sites…): yt-dlp
   # finds the stream (it pulls yt-dlp-ejs + deno, which YouTube's challenge needs)
   'yt-dlp'
@@ -62,13 +75,16 @@ sha256sums=('SKIP')
 
 build() {
   cd "$srcdir/$pkgname-${_tag#v}"
-  # pnpm through npx (the repo is a pnpm workspace); the version is pinned so
-  # the lockfile is read the same way everywhere
+  # ewe Files: plain cargo (no web page, no Tauri CLI). libewe comes from git
+  # at the rev Cargo.lock pins; --locked keeps it there.
+  cargo build --release --locked -p ewe-files-app
+  # ewe Player and ewe Viewer: pnpm through npx (the repo is a pnpm workspace);
+  # the version is pinned so the lockfile is read the same way everywhere
   npx -y pnpm@11.13.0 install --frozen-lockfile
   # Through the Tauri CLI, never bare `cargo build`: tauri-build decides
   # dev-vs-production at compile time and a plain cargo build bakes the vite
   # devUrl into the binary. --no-bundle: this PKGBUILD is the packaging.
-  for app in files player viewer; do
+  for app in player viewer; do
     (cd "apps/$app" && npx -y pnpm@11.13.0 tauri build --no-bundle)
   done
 }
@@ -88,6 +104,7 @@ package() {
   done
 
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  # the bundled faces (compiled into the binaries' frontend): Geist is OFL
+  # the bundled faces (in the Tauri apps' frontend and, through libewe, in
+  # ewe Files): Geist is OFL
   install -Dm644 packages/ui/src/fonts/Geist-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/GEIST-OFL.txt"
 }

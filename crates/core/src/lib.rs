@@ -26,8 +26,8 @@
 //! so `tauri::generate_handler![ewe_app_core::theme_tokens, …]` resolves their
 //! hidden macros; the `handler!` macro lists them all for an app. All of that —
 //! `app`, `commands`, `server`, `pointer`, tauri, GTK, axum — is the `tauri`
-//! feature (on by default); the libewe app (`apps/files-native`) builds the core
-//! with `default-features = false` and links no GTK.
+//! feature (on by default: ewe Player, ewe Viewer); ewe Files (`apps/files`, on
+//! libewe) builds the core with `default-features = false` and links no GTK.
 
 #[cfg(feature = "tauri")]
 pub mod app;

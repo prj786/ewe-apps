@@ -1,5 +1,5 @@
 [package]
-name = "ewe-files-native"
+name = "ewe-files-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,9 @@ description = "ewe Files — the file manager of the ewe desktop, on libewe"
 name = "ewe_files"
 path = "src/lib.rs"
 
-# `ewe-files-app` once the Tauri app is retired (docs/FILES-LIBEWE.md, phase 4)
+# the binary = the app id = the desktop entry's StartupWMClass
 [[bin]]
-name = "ewe-files-next"
+name = "ewe-files-app"
 path = "src/main.rs"
 
 [dependencies]

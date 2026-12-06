@@ -1,5 +1,6 @@
-// What ewe Files (apps/files) and its Rust side (apps/files/src-tauri) exchange,
-// on top of the browser-era shapes in files.ts. serde camelCase on the wire.
+// What the Tauri ewe Files (0.7 and before; the libewe app replaced it in 0.8) and
+// its Rust side exchanged, on top of the browser-era shapes in files.ts. serde
+// camelCase on the wire. Kept with its tests.
 
 import type { AppCard, FsEntry } from './files'
 

@@ -1726,21 +1726,20 @@ dependencies = [
  "chrono",
  "ewe-app-core",
  "ewe-files-core",
- "futures-util",
- "gdk",
  "gio",
  "glib",
- "gtk",
- "libc",
- "notify 7.0.0",
- "percent-encoding",
+ "gstreamer",
+ "gstreamer-app",
+ "gstreamer-video",
+ "image",
+ "libewe",
+ "libloading 0.8.9",
+ "resvg",
  "serde",
  "serde_json",
- "tauri",
- "tauri-build",
  "tempfile",
  "tokio",
- "walkdir",
+ "unicode-segmentation",
  "zbus 5.19.0",
 ]
 
@@ -1761,30 +1760,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "walkdir",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "ewe-files-native"
-version = "0.7.0-beta"
-dependencies = [
- "chrono",
- "ewe-app-core",
- "ewe-files-core",
- "gio",
- "glib",
- "gstreamer",
- "gstreamer-app",
- "gstreamer-video",
- "image",
- "libewe",
- "libloading 0.8.9",
- "resvg",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "unicode-segmentation",
  "zbus 5.19.0",
 ]
 

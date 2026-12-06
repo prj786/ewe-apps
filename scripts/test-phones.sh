@@ -10,7 +10,7 @@
 #      paired computer: the two phones are listed, Connect mounts and names
 #      the folder to open, a folder outside the phone's mount is refused,
 #      Disconnect unmounts.
-# The code under test is crates/files-core/src/phones.rs (both apps use it).
+# The code under test is crates/files-core/src/phones.rs.
 #
 #   scripts/test-phones.sh
 #

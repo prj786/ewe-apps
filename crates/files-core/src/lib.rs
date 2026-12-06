@@ -1,5 +1,5 @@
-//! ewe-files-core — ewe Files' back end, with no UI toolkit in it. The Tauri app
-//! (`apps/files`) and the libewe app (`apps/files-native`) both build on it.
+//! ewe-files-core — ewe Files' back end, with no UI toolkit in it. ewe Files
+//! (`apps/files`, on libewe) builds on it.
 //!
 //! - [`fs`] — listing (lstat per row, writable, free), `~` expansion, unique names,
 //!   mkdir / create / rename / link, templates, error words.
@@ -19,8 +19,7 @@
 //! - [`dbus`] — `org.freedesktop.FileManager1`.
 //!
 //! Events leave through a callback ([`Emit`]: an event name and a JSON payload);
-//! the Tauri app forwards them to its webviews, the libewe app turns them into
-//! messages. Nothing here knows a window. Async work (phones, D-Bus) runs on the
+//! the app turns them into messages. Nothing here knows a window. Async work (phones, D-Bus) runs on the
 //! crate's own tokio runtime ([`rt`]).
 
 pub mod apps;

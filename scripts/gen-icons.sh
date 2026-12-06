@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # PNGs from the SVG app icons: hicolor sizes for the package, and the four files
-# tauri-build expects in each app's src-tauri/icons (icon.png is the window icon).
+# tauri-build expects in the Tauri apps' src-tauri/icons (icon.png is the window
+# icon). ewe Files (libewe) has no icons of its own: on Wayland the compositor
+# finds its icon through the desktop entry (app id = StartupWMClass).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v rsvg-convert >/dev/null || { echo "rsvg-convert (librsvg) is needed" >&2; exit 1; }
-declare -A dir=([ewe-files-app]=files [ewe-player]=player [ewe-viewer]=viewer)
+declare -A dir=([ewe-player]=player [ewe-viewer]=viewer)
 for id in ewe-files-app ewe-player ewe-viewer; do
   svg="packaging/icons/$id.svg"
   for s in 32 48 64 128 256 512; do
@@ -12,6 +14,7 @@ for id in ewe-files-app ewe-player ewe-viewer; do
     mkdir -p "$out"
     rsvg-convert -w "$s" -h "$s" "$svg" -o "$out/$id.png"
   done
+  [ -n "${dir[$id]:-}" ] || continue
   t="apps/${dir[$id]}/src-tauri/icons"
   mkdir -p "$t"
   cp "packaging/icons/hicolor/32x32/apps/$id.png" "$t/32x32.png"

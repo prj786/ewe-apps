@@ -15,7 +15,6 @@
     "format:check": "prettier --check .",
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
-    "tauri:files": "pnpm --filter ewe-files-app tauri",
     "tauri:player": "pnpm --filter ewe-player tauri",
     "tauri:viewer": "pnpm --filter ewe-viewer tauri",
     "icons": "bash scripts/gen-icons.sh"

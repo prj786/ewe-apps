@@ -12,9 +12,9 @@ name = "ewe_app_core"
 
 [features]
 # The Tauri side: the builder (`app`), the commands, the loopback media server and
-# the pointer fix, with tauri, GTK and axum. The libewe app builds the core
-# without it: thumbs, text, picture, cover, recent, exif, mime (GIO), eep, launch,
-# xdg, crash, trace — and no GTK is linked.
+# the pointer fix, with tauri, GTK and axum (ewe Player, ewe Viewer). ewe Files (on
+# libewe) builds the core without it: thumbs, text, picture, cover, recent, exif,
+# mime (GIO), eep, launch, xdg, crash, trace — and no GTK is linked.
 default = ["tauri"]
 tauri = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:gtk", "dep:axum", "dep:tokio-util", "dep:mime_guess"]
 

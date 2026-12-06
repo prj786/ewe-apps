@@ -181,4 +181,38 @@ mod tests {
         assert_eq!(l.opens[0].folder, PathBuf::from("/home/me"));
         assert_eq!(l.open_with, Some(PathBuf::from("/home/me/x.png")));
     }
+
+    /// What `packaging/ewe-files-app.desktop` (`Exec=ewe-files-app %U`) and
+    /// eep's card handler hand over.
+    #[test]
+    fn desktop_entry_and_eep_launches() {
+        let home = Path::new("/home/me");
+        // %U: file URIs, percent-decoded; a folder is a tab, a file is a bare
+        // file (opened as a click would) selected in its folder
+        let l = Launch::parse(
+            &args(&[
+                "file:///home/me/My%20Documents",
+                "file:///home/me/a%20b.tar.gz",
+            ]),
+            home,
+            |p| p.ends_with("My Documents"),
+        );
+        assert_eq!(l.opens[0].folder, PathBuf::from("/home/me/My Documents"));
+        assert_eq!(
+            l.opens[1].select,
+            vec![PathBuf::from("/home/me/a b.tar.gz")]
+        );
+        assert_eq!(l.bare, vec![PathBuf::from("/home/me/a b.tar.gz")]);
+        // %F / a terminal: relative paths join the launch's working directory
+        let l = Launch::parse(&args(&["Downloads"]), home, |_| true);
+        assert_eq!(l.opens[0].folder, PathBuf::from("/cwd/Downloads"));
+        // other schemes (trash:///, sftp://) are not paths: Home, as 0.7.0 did
+        let l = Launch::parse(&args(&["trash:///"]), home, |_| true);
+        assert_eq!(l.opens[0].folder, home.to_path_buf());
+        assert!(l.bare.is_empty());
+        // `eep open --ask` → `ewe-files-app --install=<card>`: no folder window
+        let l = Launch::parse(&args(&["--install=/home/me/Blender.eep"]), home, |_| false);
+        assert!(l.opens.is_empty());
+        assert_eq!(l.install, Some(PathBuf::from("/home/me/Blender.eep")));
+    }
 }

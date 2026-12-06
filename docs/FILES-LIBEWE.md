@@ -246,7 +246,7 @@ as the old `onKey` did.
 
 ```sh
 cargo build --release -p ewe-files-app
-F=/tmp/claude-1000/-home-scubba-Projects-ewe/c3f0038f-4411-4f61-a362-cbd1c312f8e3/scratchpad/files-port   # the fixture home, theme-dark, theme-light, ref/
+F=<a scratch folder>   # holds home/ (a fixture home), theme-dark/, theme-light/ and ref/ (0.7.0 shots)
 for v in dark light; do for scene in default list grid split split-list tabs preview grid-preview; do
   HOME=$F/home scripts/shot.sh target/release/ewe-files-app $F/theme-$v $F/new/$scene-$v.png --shot=$scene $F/home
 done; done

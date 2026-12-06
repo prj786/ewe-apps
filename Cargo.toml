@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/prj786/ewe-apps"
@@ -32,7 +32,7 @@ serde_json = "1"
 # crate in third_party/iced_tiny_skia, and every app on libewe patches it in the same
 # way until iced ships the fixes. The rev is the one the Files app pins for libewe.
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "eeac7a162d10c9a68e0600dc0f268c36e007f66d" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "9fc1fe4b4134c26012a74cee5e9713a85c7a9c87" }
 
 [profile.release]
 codegen-units = 1

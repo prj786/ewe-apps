@@ -1670,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-app-core"
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1704,7 +1704,7 @@ dependencies = [
 [[package]]
 name = "ewe-desktop"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
+source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-files-app"
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 dependencies = [
  "chrono",
  "ewe-app-core",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-files-core"
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 dependencies = [
  "chrono",
  "ewe-app-core",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-player"
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 dependencies = [
  "chrono",
  "ewe-app-core",
@@ -1785,7 +1785,7 @@ dependencies = [
 [[package]]
 name = "ewe-tokens"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
+source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
 dependencies = [
  "notify 8.2.2",
  "serde",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-viewer"
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 dependencies = [
  "chrono",
  "ewe-app-core",
@@ -3054,7 +3054,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
+source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3798,7 +3798,7 @@ dependencies = [
 [[package]]
 name = "libewe"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
+source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
 dependencies = [
  "ewe-desktop",
  "ewe-tokens",

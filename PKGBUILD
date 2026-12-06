@@ -15,8 +15,8 @@ pkgname=ewe-apps
 # extracts to <repo>-<tag without the leading v>, so the source URL and
 # the directory below follow _tag, never pkgver. The release workflow
 # rewrites both.
-_tag=v0.8.0-beta
-pkgver=0.8.0beta
+_tag=v0.8.1-beta
+pkgver=0.8.1beta
 pkgrel=1
 pkgdesc="ewe Files, ewe Player and ewe Viewer — files, video + music, documents + pictures on the ewe desktop"
 arch=('x86_64' 'aarch64')

@@ -17,7 +17,7 @@ name = "ewe-files-app"
 path = "src/main.rs"
 
 [dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "eeac7a162d10c9a68e0600dc0f268c36e007f66d" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "9fc1fe4b4134c26012a74cee5e9713a85c7a9c87" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-files-core = { workspace = true }
 serde = { workspace = true }
@@ -49,5 +49,5 @@ unicode-segmentation = "1"
 # the FileManager1 test calls the service on a private bus (scripts/test-fm1.sh)
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-libewe = { git = "https://github.com/prj786/libewe", rev = "eeac7a162d10c9a68e0600dc0f268c36e007f66d", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "9fc1fe4b4134c26012a74cee5e9713a85c7a9c87", features = ["test-utils"] }
 tempfile = "3"

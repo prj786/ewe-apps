@@ -52,7 +52,7 @@ apps/files           the app: package and binary `ewe-files-app`, App::ID "ewe-f
 
 libewe comes from git, pinned by `rev` (`apps/files/Cargo.toml`, both lines), and the workspace's
 `[patch.crates-io] iced_tiny_skia` takes the patched renderer libewe carries in
-`third_party/iced_tiny_skia` at the same rev — 0.8.0-beta pins libewe main `eeac7a1` (with
+`third_party/iced_tiny_skia` at the same rev — 0.8.1-beta pins libewe main `9fc1fe4` (with
 `int/files-port` merged). While libewe changes for this app, a local `.cargo/config.toml` (not
 committed, in .gitignore) may patch it to a checkout:
 `[patch."https://github.com/prj786/libewe"] libewe = { path = … }`; it goes before a release
@@ -579,3 +579,13 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
   drawn and cached, then **0 ticks of CPU in 10 s** (warm cache: 1 tick, 0.1 %; the PDF thread
   is not even started), no PDF left open; shots of a fixture folder beside 0.7.0 in both themes
   match (the second launch, from the cache, is the same picture).
+- 2026-12-06: **0.8.1-beta** — the owner's report on 0.8.0 ("some icons aint really on place …
+  this look ugly also"): (1) every menu's icon, label and key caps sat 4px high — libewe's
+  `MenuRow` laid its content row out under the fixed 28px height, iced resolved the row to 28px
+  but centred its items only inside the tallest of them; fixed in libewe (content laid out loose,
+  centred in the row; prj786/libewe#1); (2) Properties and Compress wrapped libewe's segmented
+  control in a second full-width well (two outlines, the choices ending half way): they are
+  `segmented(..).block(true)` now, split equally, and `wide()` / `style::segmented_well` are
+  gone; (3) Properties of an app's card shows the app as its tile does — its own icon
+  (`devices::tile_icon`) and its name ("GIMP", not "GIMP.eep") — test
+  `an_apps_properties_are_the_apps_not_its_card_files`.

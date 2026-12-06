@@ -79,8 +79,8 @@ cargo build --release -p ewe-files-app   # → target/release/ewe-files-app (pla
 cargo build --profile fast -p ewe-files-app   # optimised, quick to link: shots and feel, never numbers
 cd apps/viewer && npx -y pnpm@11.13.0 tauri dev                 # dev with HMR (same for player)
 cd apps/viewer && npx -y pnpm@11.13.0 tauri build --no-bundle   # → target/release/ewe-viewer
-target/release/ewe-viewer --version      # {"ok":true,"name":"ewe-viewer","product":"ewe Viewer","version":"0.8.0-beta"}
-target/release/ewe-files-app --version   # {"name":"ewe-files-app","ok":true,"product":"ewe Files","toolkit":"libewe 0.1.0-alpha.1","version":"0.8.0-beta"}
+target/release/ewe-viewer --version      # {"ok":true,"name":"ewe-viewer","product":"ewe Viewer","version":"0.8.1-beta"}
+target/release/ewe-files-app --version   # {"name":"ewe-files-app","ok":true,"product":"ewe Files","toolkit":"libewe 0.1.0-alpha.1","version":"0.8.1-beta"}
 ```
 
 Build ewe Player and ewe Viewer through the Tauri CLI, never bare `cargo build`, for anything you

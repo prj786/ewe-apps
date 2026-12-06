@@ -7,18 +7,19 @@
 #   scripts/perf.sh <binary> <theme-dir|-> [app args…]
 #
 #   PERF_RUNS   how many launches (default 5; the first is the cold one)
-#   PERF_MARK   the mark that ends a run (default: page:painted or page:ready)
+#   PERF_MARK   the mark that ends a run (default: painted, page:painted or page:ready)
 #   PERF_LIMIT  seconds to wait for it (default 20)
 #
-# Marks: main (Rust main), setup, window, setup-done, page:script (the page's module
-# ran), page:listed / page:painted (ewe Files: the first folder is in, and drawn),
-# page:ready (ewe Viewer: the picture or the first PDF page is drawn). The numbers are
-# for comparing one build with another on the same machine: cage draws with pixman here.
+# Marks: ewe Files (libewe) — main, window, listed, painted (the first folder is in,
+# and drawn). The Tauri apps — main (Rust main), setup, window, setup-done, page:script
+# (the page's module ran), page:ready (ewe Viewer: the picture or the first PDF page is
+# drawn). The numbers are for comparing one build with another on the same machine:
+# cage draws with pixman here.
 set -euo pipefail
 bin=$1; theme=$2; shift 2
 [ -x "$bin" ] || { echo "no binary $bin" >&2; exit 1; }
 runs=${PERF_RUNS:-5}
-mark=${PERF_MARK:-page:painted|page:ready}
+mark=${PERF_MARK:-painted|page:painted|page:ready}
 limit=${PERF_LIMIT:-20}
 work=$(mktemp -d "${TMPDIR:-/tmp}/ewe-perf.XXXXXX")
 trap 'rm -rf "$work"' EXIT

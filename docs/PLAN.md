@@ -42,7 +42,8 @@ ISO and idle RAM in the other repos (section "The rest of the wave").
 
 ```
 package.json, pnpm-workspace.yaml      workspace: packages/*, apps/*
-Cargo.toml                             cargo workspace: crates/core, apps/*/src-tauri
+Cargo.toml                             cargo workspace: crates/core, crates/files-core, apps/files
+                                       (libewe since 0.8.0), apps/{player,viewer}/src-tauri
 packages/ui/                           @ewe/ui — Solid kit ported from ewe-browser (Icon, Menu,
                                        Switch, Segmented, EmptyState, Dialog, Toast, Tooltip,
                                        Slider, ProgressBar, Tabs), styles (tokens, base,
@@ -56,7 +57,7 @@ crates/core/                           ewe-app-core — theme tokens (read + wat
                                        read/write, image crate, ffmpegthumbnailer, covers via
                                        lofty), recent files (GTK recently-used.xbel write so Home
                                        and other apps see them), mime + GIO app lookup, open-with
-apps/files/   (ewe Files,  ewe-files-app)
+apps/files/   (ewe Files,  ewe-files-app — native on libewe since 0.8.0: docs/FILES-LIBEWE.md)
 apps/player/  (ewe Player, ewe-player)
 apps/viewer/  (ewe Viewer, ewe-viewer)
 packaging/                             desktop entries, SVG icons + PNGs, mime list
@@ -247,4 +248,13 @@ publish → owner runs `pacman -Syu`. Old apps stay installed as orphans after t
       three apps hold together down to about 240 × 200. Driven with a virtual pointer in a
       nested Hyprland at scale 1 and 2. Not fixed: the drag picture is twice too large at
       scale 2 (WebKitGTK, AGENTS.md "Gotchas")
+- [x] ewe Files on libewe — 2026-12-06 (0.8.0-beta; owner 2026-12-05: "better performance and
+      reliability, design must keep as it is now"): the Tauri + WebKit + Solid ewe Files is
+      replaced by a native Rust app on libewe (iced, tiny-skia renderer) with the same window,
+      words, keys, launch flags, FileManager1 and files on disk; the back end moved to
+      `crates/files-core`. A painted folder in 250 ms (0.7.0 back to back: 872), 28 MB PSS (0.7.0: 316).
+      Plan, architecture, parity shots, measurements and what still differs (menu shortcuts as
+      key caps, the switch's knob, dialog titles, toasts, the quick look's video cost, PDFs in
+      the grid without a first-page thumbnail): docs/FILES-LIBEWE.md. Open: real-device check
+      (drag and drop with other apps, drives, phones, HiDPI) on the owner's machine
 - [ ] vault

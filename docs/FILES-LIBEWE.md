@@ -10,9 +10,10 @@ stays; the page (`apps/files/src/*.tsx`, `files.css`) becomes `view` + `update`.
 ## The three rules of this port
 
 1. **The design does not change.** Same layout, sizes, spacing, colours (tokens), words, icons,
-   states, keys and behaviour as ewe Files 0.7.0. The old page is the spec: `apps/files/src/`
-   (`App.tsx`, `pane.tsx`, `places.tsx`, `dialogs.tsx`, `ops-panel.tsx`, `viewer.tsx`,
-   `preview.tsx`, `search.tsx`, `install.tsx`, `files.css`) and the kit (`packages/ui`). English
+   states, keys and behaviour as ewe Files 0.7.0. The old page is the spec: `apps/files/src/` at
+   `v0.7.0-beta` (`git show v0.7.0-beta:apps/files/src/App.tsx`; `pane.tsx`, `places.tsx`,
+   `dialogs.tsx`, `ops-panel.tsx`, `viewer.tsx`, `preview.tsx`, `search.tsx`, `install.tsx`,
+   `files.css`) and the kit (`packages/ui`). English
    strings are copied verbatim. Reference screenshots of 0.7.0 (dark + light, 1280×720, every
    `--shot=` scene) are made with `scripts/shot.sh /usr/bin/ewe-files-app …`; compare the new
    app's shot of the same scene side by side before calling a part done.
@@ -36,13 +37,12 @@ stays; the page (`apps/files/src/*.tsx`, `files.css`) becomes `view` + `update`.
 crates/core          ewe-app-core: feature `tauri` (default) = app/commands/server/pointer + gtk;
                      the iced app uses it with default-features = false (eep, thumbs, text, picture,
                      cover, recent, exif, mime, launch, xdg, crash, trace)
-crates/files-core    ewe-files-core: the Tauri-free back end moved out of apps/files/src-tauri/src
+crates/files-core    ewe-files-core: the Tauri-free back end moved out of the old app's src-tauri
                      (fs, ops, trash, archive, search, places, props, watch, apps, misc, devices,
                      phones, dbus); events go through a callback (`Emit`), never a Tauri handle.
-                     The Tauri app re-exports it until the switch.
-apps/files-native    the new app (package `ewe-files-native` while both exist; binary
-                     `ewe-files-app` at the switch, `ewe-files-next` until then; App::ID is
-                     already "ewe-files-app"). src/: main.rs, lib.rs (i18n), app.rs (App impl:
+apps/files           the app: package and binary `ewe-files-app`, App::ID "ewe-files-app"
+                     (until the switch it lived beside the Tauri app under another name).
+                     src/: main.rs, lib.rs (i18n), app.rs (App impl:
                      windows, tabs, split, routing, shortcuts), model/ (entry, tab, pane, prefs),
                      view/ (places, pane/{toolbar,crumbs,list,grid,status}, tabs, ops, preview,
                      quicklook, menus, dialogs/*, search, install), services/ (glib thread, watch,
@@ -50,9 +50,13 @@ apps/files-native    the new app (package `ewe-files-native` while both exist; b
                      examples/shots.rs, tests/
 ```
 
-libewe comes from git, pinned by `rev`. While libewe changes for this port (Wayland drag and
-drop, clipboard of files, any fix), a local `.cargo/config.toml` (not committed) patches it to
-the local checkout: `[patch."https://github.com/prj786/libewe"] libewe = { path = … }`.
+libewe comes from git, pinned by `rev` (`apps/files/Cargo.toml`, both lines), and the workspace's
+`[patch.crates-io] iced_tiny_skia` takes the patched renderer libewe carries in
+`third_party/iced_tiny_skia` at the same rev — 0.8.0-beta pins libewe main `eeac7a1` (with
+`int/files-port` merged). While libewe changes for this app, a local `.cargo/config.toml` (not
+committed, in .gitignore) may patch it to a checkout:
+`[patch."https://github.com/prj786/libewe"] libewe = { path = … }`; it goes before a release
+(AGENTS.md, "Commands").
 
 ## What is new underneath (not in the old app)
 
@@ -74,14 +78,14 @@ the local checkout: `[patch."https://github.com/prj786/libewe"] libewe = { path 
 
 ## Phases
 
-| phase | what | who |
-|---|---|---|
-| 0 | this plan, reference shots, worktree `.wt/files-libewe` (`feat/files-libewe`) | lead |
-| 1 | foundation: files-core split, core feature gate, app skeleton = window + tabs + places + pane (list, grid, toolbar, crumbs, status) + navigation + selection + keys + prefs + watcher + thumbnails + open; shots harness; ARCHITECTURE section below filled in | agent (Fable) |
-| 1b | libewe: Wayland drag and drop + files clipboard (`feat/wayland-dnd` in libewe) | agent (Fable), in parallel with 1 |
-| 2 | in parallel on branches off phase 1: **ops** (queue, panel, conflicts, undo, clipboard, trash view, new/rename/rename many, delete); **menus + dialogs** (every menu, properties + permissions + live size, open with, compress, archive, run, path, confirm); **devices** (volumes, mounts, connect + credentials, phones, FileManager1, Applications + Install view + `--install=` window, eep activity); **look** (search, quick look, preview pane) | agents (Opus) |
-| 3 | merge, drag and drop wired in, review (Fable, read-only), parity shots in both themes, perf + memory measured against 0.7.0, PKGBUILD (cargo build for Files; `poppler-glib`), docs, vault | lead |
-| 4 | the switch: `apps/files` (Tauri) removed, `apps/files-native` → `apps/files`, release — only when the owner says | lead |
+| phase | what                                                                                                                                                                                                                                                                                                                                                                                                                                                    | who                                |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 0     | this plan, reference shots, worktree `.wt/files-libewe` (`feat/files-libewe`)                                                                                                                                                                                                                                                                                                                                                                           | lead                               |
+| 1     | foundation: files-core split, core feature gate, app skeleton = window + tabs + places + pane (list, grid, toolbar, crumbs, status) + navigation + selection + keys + prefs + watcher + thumbnails + open; shots harness; ARCHITECTURE section below filled in                                                                                                                                                                                          | agent (Fable)                      |
+| 1b    | libewe: Wayland drag and drop + files clipboard (`feat/wayland-dnd` in libewe)                                                                                                                                                                                                                                                                                                                                                                          | agent (Fable), in parallel with 1  |
+| 2     | in parallel on branches off phase 1: **ops** (queue, panel, conflicts, undo, clipboard, trash view, new/rename/rename many, delete); **menus + dialogs** (every menu, properties + permissions + live size, open with, compress, archive, run, path, confirm); **devices** (volumes, mounts, connect + credentials, phones, FileManager1, Applications + Install view + `--install=` window, eep activity); **look** (search, quick look, preview pane) | agents (Opus)                      |
+| 3     | merge, drag and drop wired in, review (Fable, read-only), parity shots in both themes, perf + memory measured against 0.7.0, PKGBUILD (cargo build for Files; `poppler-glib`), docs, vault                                                                                                                                                                                                                                                              | lead                               |
+| 4     | the switch: the Tauri `apps/files` removed, the libewe app in its place as `ewe-files-app`, release — only when the owner says                                                                                                                                                                                                                                                                                                                          | lead (done 2026-12-06, 0.8.0-beta) |
 
 ## Architecture (phase 1, 2026-12-05)
 
@@ -95,15 +99,13 @@ crates/core          ewe-app-core: feature `tauri` (default) = app, commands, se
 crates/files-core    ewe-files-core: fs, ops, trash, archive, search, places, props, watch, apps,
                      misc, devices, phones, dbus, moved as they were (tests with them) + rt.rs (a
                      tokio runtime for phones and dbus: `rt::spawn`). Events are an `Emit` callback.
-                     The Tauri app re-exports every module, so `crate::fs::…` still resolves there;
-                     clip.rs (GTK clipboard) stays with Tauri.
-apps/files-native    ewe-files-native, binary `ewe-files-next` (`ewe-files-app` at the switch),
-                     App::ID = "ewe-files-app". libewe from git, pinned by rev; the local
-                     `.cargo/config.toml` (not committed, in .gitignore) patches libewe, ewe-desktop
-                     and ewe-tokens to ../libewe while the toolkit changes for this port.
+                     (Until the switch the Tauri app re-exported every module; its clip.rs, the
+                     GTK clipboard, went with it.)
+apps/files           ewe-files-app (package and binary), App::ID = "ewe-files-app". libewe from
+                     git, pinned by rev (see "Layout").
 ```
 
-### The module map (`apps/files-native/src`)
+### The module map (`apps/files/src`)
 
 ```
 main.rs              trace mark "main", i18n(), ewe::app::run::<Files>()
@@ -184,8 +186,9 @@ as the old `onKey` did.
 
 ### How to…
 
-- **Add a back-end call.** Make it a `Task`: `ewe::desktop::blocking(move || fs::list(&p, hidden))
-  .map(|r| Message::Pane(id, pane::Msg::Listed(seq, r)))` for plain file-system work, or
+- **Add a back-end call.** Make it a `Task`:
+  `ewe::desktop::blocking(move || fs::list(&p, hidden)).map(|r| Message::Pane(id, pane::Msg::Listed(seq, r)))`
+  for plain file-system work, or
   `services::glib::call(move || gio_work())` for anything GIO (launching, volumes, mounts: GIO
   objects are not Send and need a running main context — the GLib thread has one). Never call
   `std::fs` or GIO from `update`, `view` or `init` — not even the prefs file or `is_dir` on the
@@ -210,8 +213,8 @@ as the old `onKey` did.
   `menu_button(trigger, menus::build(files, kind))`. Right-click menus are app state
   (`files.menu: Option<menus::Open { kind, window, at, keyboard }>`), drawn by ONE libewe
   `menu_at` layer over each window (`menus::layer` in `view/mod.rs`): a row, the pane's
-  background, a place, a device or a tab chip is a `mouse_area(..).on_right_press(
-  Message::Menu(menus::Msg::{RowPress, BackgroundPress, PlacePress, DevicePress, TabPress}))`,
+  background, a place, a device or a tab chip is a
+  `mouse_area(..).on_right_press(Message::Menu(menus::Msg::{RowPress, BackgroundPress, PlacePress, DevicePress, TabPress}))`,
   and the menu opens at the pointer (`MenuAt::Pointer`: libewe remembers where the right press
   landed). The Menu key and Shift+F10 open the selection's menu under its row
   (`MenuAt::Widget(menus::cursor_id(pane))`: the cursor row's container carries that id), else
@@ -225,28 +228,29 @@ as the old `onKey` did.
   `ops::button()` the button (both `None` while the queue is empty — `tabbar.rs` and
   `view/mod.rs` already place them). Start a job in a `blocking` task with the files-core
   `Ops` (make it once, in `ops::State`, with `events::emitter()`).
-- **Add words.** `tr!("files-…")` with the id in both catalogues; `cargo test -p
-  ewe-files-native georgian` fails when `ka` lacks one. Georgian lines carry `# TODO: native review`.
+- **Add words.** `tr!("files-…")` with the id in both catalogues;
+  `cargo test -p ewe-files-app georgian` fails when `ka` lacks one. Georgian lines carry `# TODO: native review`.
 - **Add a look.** A token or a component first; a Files-only look (the stylesheet had it, no
   card has it) is a `Button::custom` / `Container::custom` in `style.rs`, built from
   `t.tokens().color` / `.shape` / `.shadow`. A stated pixel constant of files.css (a column
   width, a breakpoint) is a `const` with `// ewe-lint: allow` and the CSS rule it comes from.
-- **Test it.** `tests/ui.rs`: `Files::new(prefs, home).with_window(core.window, Pane::demo(..),
-  size).with_places(..)` builds the window with rows already in (no task runs);
-  `pin.app(&app, &core)` for clicks and `has_text`; `app.shortcuts().dispatch(&key, mods,
-  false)` then `app.update(&core, msg)` for the keyboard paths. `cargo test -p
-  ewe-files-native`, `cargo clippy -p ewe-files-native --all-targets -- -D warnings`, and the
-  token lint: `cd ../libewe && cargo run -q -p cargo-ewe -- ewe lint <this repo>/apps/files-native/src`.
+- **Test it.** `tests/ui.rs`:
+  `Files::new(prefs, home).with_window(core.window, Pane::demo(..), size).with_places(..)` builds
+  the window with rows already in (no task runs); `pin.app(&app, &core)` for clicks and
+  `has_text`; `app.shortcuts().dispatch(&key, mods, false)` then `app.update(&core, msg)` for the
+  keyboard paths. `cargo test -p ewe-files-app`,
+  `cargo clippy -p ewe-files-app --all-targets -- -D warnings`, and the token lint:
+  `cd ../libewe && cargo run -q -p cargo-ewe -- ewe lint <this repo>/apps/files/src`.
 
 ### Shots and the comparison recipe
 
 ```sh
-cargo build --release -p ewe-files-native
+cargo build --release -p ewe-files-app
 F=/tmp/claude-1000/-home-scubba-Projects-ewe/c3f0038f-4411-4f61-a362-cbd1c312f8e3/scratchpad/files-port   # the fixture home, theme-dark, theme-light, ref/
 for v in dark light; do for scene in default list grid split split-list tabs preview grid-preview; do
-  HOME=$F/home scripts/shot.sh target/release/ewe-files-next $F/theme-$v $F/new/$scene-$v.png --shot=$scene $F/home
+  HOME=$F/home scripts/shot.sh target/release/ewe-files-app $F/theme-$v $F/new/$scene-$v.png --shot=$scene $F/home
 done; done
-HOME=$F/home scripts/shot.sh target/release/ewe-files-next $F/theme-dark $F/new/narrow-dark.png --shot=list --shot-width=700 $F/home
+HOME=$F/home scripts/shot.sh target/release/ewe-files-app $F/theme-dark $F/new/narrow-dark.png --shot=list --shot-width=700 $F/home
 ```
 
 `--shot=` scenes phase 1 answers: `default`, `list`, `grid`, `split`, `split-list`, `tabs`, `places`
@@ -254,8 +258,9 @@ HOME=$F/home scripts/shot.sh target/release/ewe-files-next $F/theme-dark $F/new/
 scene is applied 600 ms after the first listing (`Message::Shot(ShotStep::Begin)`), a split's
 other pane goes to Documents 400 ms later — the old `runShot`'s timings. Compare
 `$F/new/<scene>-<v>.png` with `$F/ref/<scene>-<v>.png` side by side (the 0.7.0 shots were made with
-`scripts/shot.sh /usr/bin/ewe-files-app …` from the same fixture); put new scenes under
-`$F/new/`, other agents share the scratchpad. `scripts/perf.sh target/release/ewe-files-next
+`scripts/shot.sh /usr/bin/ewe-files-app …` from the same fixture, while 0.7.0 was the installed
+ewe Files); put new scenes under
+`$F/new/`, other agents share the scratchpad. `scripts/perf.sh target/release/ewe-files-app
 $F/theme-dark` prints the start-up marks (`main`, `window`, `listed`, `painted`) with
 `EWE_APPS_TRACE=1`, `HOME=$F/home`.
 
@@ -266,11 +271,11 @@ $F/theme-dark` prints the start-up marks (`main`, `window`, `listed`, `painted`)
 > pixman compositor does not offer (`vulkaninfo` in the same session lists both devices). The
 > wgpu row below is software Vulkan; the real-GPU numbers are in "Measured (phase 3)".
 
-| | start-up to `painted` (median of 7) | PSS, fixture home | PSS, 3200-entry folder |
-|---|---|---|---|
-| 0.7.0 (Tauri + WebKit) | ~405 ms | ~213–230 MB | 229–238 MB |
-| libewe, wgpu (Vulkan, Intel Mesa) | **390 ms** (`listed` at 354) | 190 MB | 175 MB |
-| libewe, tiny-skia | **130–139 ms** (`listed` at 111–118; two runs of 7) | 25 MB | 27 MB (33 MB with 10 000 entries) |
+|                                   | start-up to `painted` (median of 7)                 | PSS, fixture home | PSS, 3200-entry folder            |
+| --------------------------------- | --------------------------------------------------- | ----------------- | --------------------------------- |
+| 0.7.0 (Tauri + WebKit)            | ~405 ms                                             | ~213–230 MB       | 229–238 MB                        |
+| libewe, wgpu (Vulkan, Intel Mesa) | **390 ms** (`listed` at 354)                        | 190 MB            | 175 MB                            |
+| libewe, tiny-skia                 | **130–139 ms** (`listed` at 111–118; two runs of 7) | 25 MB             | 27 MB (33 MB with 10 000 entries) |
 
 wgpu's adapter and device set-up on this box takes ~250 ms on the way to the first frame and
 maps ~150 MB (the Vulkan driver and its shader caches: `WGPU_BACKEND=gl` is 169 MB, not better);
@@ -289,8 +294,8 @@ a wrapper script that exports the variable and execs the binary (`new/run-tinysk
   5px high before that.
 - **iced has no min-width.** A tab chip's `min-width: 96px` is a width estimated from its label
   (`tabbar.rs`); a `Stack` takes its first child's size and clips the others, so it is no strut.
-- **`virtual_grid` centres its block of columns** (`x0`); CSS `repeat(auto-fill, minmax(..,
-  1fr))` stretches the cells to the full width instead. `grid::columns()` computes the exact cell
+- **`virtual_grid` centres its block of columns** (`x0`); CSS
+  `repeat(auto-fill, minmax(.., 1fr))` stretches the cells to the full width instead. `grid::columns()` computes the exact cell
   width so the block fills the width and `x0` is 0.
 - **A widget operation is a `Task`**: `ewe::focus::to(id)` focuses a field; cursor and scroll
   operations go through `iced::advanced::widget::operate(operation::text_input::move_cursor_to_end(id))`
@@ -343,6 +348,9 @@ Still different, the app's doing, left on purpose:
 - An inactive pane's toolbar at 0.7 opacity (split view) is not drawn; its status line is muted.
 - Place rows and tab chips are iced `button`s, not libewe focusables: Tab does not reach them.
 - Hover on rows is `surface-hover` (the virtual list's); the stylesheet used `glass-hover`.
+- PDFs in the grid show the kind's glyph: thumbnails are pictures, video and audio only
+  (`FileKind::wants_thumbnail`), where 0.7.0's grid drew a PDF's first page with pdf.js, one at a
+  time (seen at the switch, 2026-12-06; the preview pane and the quick look do draw the page).
 
 Different because libewe's components follow the newer design-system cards (not changed here;
 for the owner to decide — the old page or the cards):
@@ -364,8 +372,8 @@ for the owner to decide — the old page or the cards):
 
 - `view/menus.rs`: every menu of App.tsx (entry: file / folder / several / Trash row / app in
   Applications by `devices::standing`; background: folder / Trash / Applications; place;
-  device; tab; sort; the ⋯ menus), "Send to <phone>" (`services/phone.rs`, `ewe-mobile
-  --status/--send`, from the unmerged `feat/send-to-phone` f979da3), what the computer has
+  device; tab; sort; the ⋯ menus), "Send to <phone>" (`services/phone.rs`,
+  `ewe-mobile --status/--send`, from the unmerged `feat/send-to-phone` f979da3), what the computer has
   (`services/tools.rs`: 7z, komble, eep ≥ 0.6, ewe-sync, ewe-conf; the Templates folder).
 - `view/dialogs.rs` + `dialogs/{props,open_with,forms,grid}.rs`: Properties (About with the
   live size from `size-progress`, Permissions with `props::chmod`, Open with as app rows),
@@ -419,19 +427,20 @@ for the owner to decide — the old page or the cards):
   the port starts fresh), which is not a difference. Every remaining difference is listed under
   "Known differences" above.
 
-  | scene | verdict |
-  |---|---|
-  | default, list, grid, split, split-list, tabs, narrow, preview, grid-preview | match (grid tiles: app fixed — stroke 1.5 + folder fill; tab chips: app fixed — bounded) |
-  | places (compact drawer) | app fixed — the places column scrolls without a bar over its chips |
-  | more, menu, app-menu | match; libewe look — shortcuts as key caps |
-  | properties, compress, archive, openwith, rename, make-app, open, install, install-window | match; libewe look — dialog title one size up; openwith: switch knob |
-  | copy, ops-preview, conflict | match; conflict: libewe look — the switch's knob; the panel's shadow is back |
-  | trash (empty), trash-items | match; libewe look — the empty state draws its glyph in a disc and a bolder title |
-  | applications, applications-list | match (the port's column scrolls without a bar now) |
-  | search | match |
-  | quicklook: image, code, pdf, audio | match (the code and audio references show other fixture files) |
-  | quicklook: video | the look area hides the media bar while the video plays and the pointer rests; 0.7.0 showed WebKit's controls — for the look agent / owner to confirm |
-  | preview per kind, compact preview | no 0.7.0 reference for these states; the compact card carries its shadow again |
+  | scene                                                                                    | verdict                                                                                                                                               |
+  | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | default, list, grid, split, split-list, tabs, narrow, preview, grid-preview              | match (grid tiles: app fixed — stroke 1.5 + folder fill; tab chips: app fixed — bounded)                                                              |
+  | places (compact drawer)                                                                  | app fixed — the places column scrolls without a bar over its chips                                                                                    |
+  | more, menu, app-menu                                                                     | match; libewe look — shortcuts as key caps                                                                                                            |
+  | properties, compress, archive, openwith, rename, make-app, open, install, install-window | match; libewe look — dialog title one size up; openwith: switch knob                                                                                  |
+  | copy, ops-preview, conflict                                                              | match; conflict: libewe look — the switch's knob; the panel's shadow is back                                                                          |
+  | trash (empty), trash-items                                                               | match; libewe look — the empty state draws its glyph in a disc and a bolder title                                                                     |
+  | applications, applications-list                                                          | match (the port's column scrolls without a bar now)                                                                                                   |
+  | search                                                                                   | match                                                                                                                                                 |
+  | quicklook: image, code, pdf, audio                                                       | match (the code and audio references show other fixture files)                                                                                        |
+  | quicklook: video                                                                         | the look area hides the media bar while the video plays and the pointer rests; 0.7.0 showed WebKit's controls — for the look agent / owner to confirm |
+  | preview per kind, compact preview                                                        | no 0.7.0 reference for these states; the compact card carries its shadow again                                                                        |
+
 - **Bench scenes**: `--shot=scroll-list` / `scroll-grid` scroll the pane 20 rows per frame for
   240 frames and print `scroll frames=.. interval_ms median/p95/max cpu_ms_per_frame` to stderr
   (`Bench` in app.rs; CPU = the process's utime+stime over the run ÷ frames, so GStreamer or
@@ -450,16 +459,16 @@ per frame, not per pixel. wgpu was measured with cage on `WLR_RENDERER=gles2`
 (`new-int/measure-wgpu.sh`), the only way the Intel GPU presents; `new-int/measure.log`,
 `measure-wgpu.log`, `measure-final.log` hold the raw runs.
 
-| | tiny-skia (release) | wgpu, Intel LNL (release) | 0.7.0 (Tauri + WebKit) |
-|---|---|---|---|
-| start-up to `painted`, median of 7 | **134 ms** (`listed` 115) | 332 ms (`listed` 326) | ~405 ms |
-| PSS, fixture home | **29 MB** | 69 MB | ~213–230 MB |
-| PSS, 3200 entries (list) | **31 MB** | 72 MB | 229–238 MB |
-| PSS, 10 000 entries (list / grid) | **38 / 38 MB** | 79 / 79 MB | — |
-| scroll 10 000, list, 1280×720 | 60 fps, **13.0 ms CPU/frame** | 60 fps, 4.0 ms | — |
-| scroll 10 000, grid, 1280×720 | 60 fps, **9.3 ms** | 60 fps, 4.8 ms | — |
-| scroll, list / grid, root at 2560×1440 | 60 fps, 13.0 / 9.0 ms | 60 fps, 3.9 / 4.4 ms | — |
-| quick look, 1080p video playing, main thread | 54 % of a core (+15 % GStreamer) | 12–15 % (+24 % GStreamer) | — |
+|                                              | tiny-skia (release)              | wgpu, Intel LNL (release) | 0.7.0 (Tauri + WebKit) |
+| -------------------------------------------- | -------------------------------- | ------------------------- | ---------------------- |
+| start-up to `painted`, median of 7           | **134 ms** (`listed` 115)        | 332 ms (`listed` 326)     | ~405 ms                |
+| PSS, fixture home                            | **29 MB**                        | 69 MB                     | ~213–230 MB            |
+| PSS, 3200 entries (list)                     | **31 MB**                        | 72 MB                     | 229–238 MB             |
+| PSS, 10 000 entries (list / grid)            | **38 / 38 MB**                   | 79 / 79 MB                | —                      |
+| scroll 10 000, list, 1280×720                | 60 fps, **13.0 ms CPU/frame**    | 60 fps, 4.0 ms            | —                      |
+| scroll 10 000, grid, 1280×720                | 60 fps, **9.3 ms**               | 60 fps, 4.8 ms            | —                      |
+| scroll, list / grid, root at 2560×1440       | 60 fps, 13.0 / 9.0 ms            | 60 fps, 3.9 / 4.4 ms      | —                      |
+| quick look, 1080p video playing, main thread | 54 % of a core (+15 % GStreamer) | 12–15 % (+24 % GStreamer) | —                      |
 
 What the scrolling numbers took (all found with `perf record -e cpu-clock:u` on a `fast` build
 with symbols — no call graphs: `perf_event_paranoid = 2` refuses them — and the renderer's
@@ -504,7 +513,7 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
 
 - 2026-12-05: plan, reference shots of 0.7.0, worktree. Phase 1 + 1b started.
 - 2026-12-05: **phase 1 built** on `feat/files-libewe`: `ewe-files-core`, the core's `tauri`
-  feature, `apps/files-native` (window, tabs, places, panes with virtual list / grid, navigation,
+  feature, the libewe app (window, tabs, places, panes with virtual list / grid, navigation,
   selection, keys, prefs, watcher, thumbnails, open, multi-window, `--shot=`), 34 tests, shots in
   both themes beside 0.7.0's, start-up 130–139 ms / 25 MB PSS on tiny-skia (390 ms / 190 MB on wgpu).
   The phase-2 seams are in (`Message::{Ops, Dialog, Menu, Look, Devices}`); phase 1b (libewe
@@ -530,5 +539,26 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
   Measured back to back on a loaded box (release, headless cage, medians of 7): **painted
   255 ms vs 0.7.0's 851 ms, 29 MB PSS vs 315 MB**. Workspace: 323 tests green, clippy, fmt.
   **Next (owner)**: the decisions in "Known differences" + renderer + video; then phase 4 — push
-  libewe `int/files-port` to libewe main and pin it, the switch (`apps/files` Tauri removed,
-  `apps/files-native` → `ewe-files-app`), PKGBUILD (`poppler-glib`, GStreamer), vault, release.
+  libewe `int/files-port` to libewe main and pin it, the switch (the Tauri `apps/files` removed,
+  the libewe app as `ewe-files-app`), PKGBUILD (`poppler-glib`, GStreamer), vault, release.
+- 2026-12-06: **phase 4, the switch** — what is in **0.8.0-beta**: libewe from git at libewe main
+  `eeac7a1` (`int/files-port` merged) with the patched `iced_tiny_skia` from the same rev, no local
+  `.cargo/config.toml`; the Tauri `apps/files` removed (`packages/ui` and `packages/shared` stay
+  for Player and Viewer, the core keeps its `tauri` feature for them); the libewe app is
+  `apps/files`, package and binary `ewe-files-app`. PKGBUILD: Files by
+  `cargo build --release --locked -p ewe-files-app`; depends gain `gstreamer`,
+  `gst-plugins-base-libs`, `glib2` (linked), `wayland`, `libxkbcommon`, `poppler-glib`, `cairo`
+  (opened with dlopen). CI installs GStreamer's -dev packages and runs clippy/test `--locked`;
+  release.yml installs `gstreamer gst-plugins-base-libs` before `makepkg -d`. Proven: workspace
+  fmt / clippy / 323 tests, the pnpm checks, `tauri build` of Player and Viewer, FileManager1
+  and phones on private buses; the package built as release.yml builds it in
+  `archlinux:base-devel` (34 min, Files 6 min), installed there (every depend from the Arch
+  repos, `ewe-files-app --version` JSON exit 0, namcap: warnings only), the installed app shot
+  in cage in that container (a folder; a PDF in the quick look through the real poppler-glib);
+  the packaged binary shot on the dev box beside 0.7.0 (default, list, quick look of a PDF, both
+  themes: match, 28 MB PSS) and launched as the desktop entry and eep do (`%U` URI with a space,
+  `--select=`, `--install=`). Back to back with the installed 0.7.0 (medians of 7, idle box):
+  **painted 250 ms vs 872 ms, 28 MB PSS vs 316 MB** — the phase-3 134 ms is not reproduced today
+  (`listed` ~210 ms after `window`); worth a look before quoting it again. Open: the PDF
+  thumbnails in the grid ("Known differences"), the start-up gap above, the owner's real-device
+  check, the vault.

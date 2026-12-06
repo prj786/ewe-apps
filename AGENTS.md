@@ -1,17 +1,24 @@
 # ewe apps — map for agents
 
 Three first-party apps of the ewe desktop in one repo and one Arch package: **ewe Files**
-(`ewe-files-app`), **ewe Player** (`ewe-player`), **ewe Viewer** (`ewe-viewer`). Tauri 2 on the
-system WebKitGTK, Solid + TypeScript + Vite in the window, Rust underneath, the UI ported from
-ewe Browser. `docs/PLAN.md` is the plan and the status list; this file is how the repo works.
-The workspace rules in `../AGENTS.md` apply (no raw colours/sizes/durations in CSS outside
-`tokens.css` fallbacks; never edit `~/.config` or anything deployed; Arch only).
+(`ewe-files-app`), **ewe Player** (`ewe-player`), **ewe Viewer** (`ewe-viewer`). ewe Files is a
+native Rust app on **libewe** (ewe's iced toolkit, since 0.8.0; `docs/FILES-LIBEWE.md`). ewe Player
+and ewe Viewer are Tauri 2 on the system WebKitGTK, Solid + TypeScript + Vite in the window, Rust
+underneath, the UI ported from ewe Browser. `docs/PLAN.md` is the plan and the status list; this
+file is how the repo works. The workspace rules in `../AGENTS.md` apply (no raw colours/sizes/
+durations in CSS outside `tokens.css` fallbacks, nor in Rust views outside tokens; never edit
+`~/.config` or anything deployed; Arch only).
 
 ## Layout
 
 ```
-package.json, pnpm-workspace.yaml   pnpm workspace: packages/*, apps/*  (run pnpm as npx -y pnpm@11.13.0)
-Cargo.toml                          cargo workspace: crates/core, apps/*/src-tauri; one target/ for all
+package.json, pnpm-workspace.yaml   pnpm workspace: packages/*, apps/player, apps/viewer  (run pnpm as
+                                    npx -y pnpm@11.13.0; apps/files has no package.json)
+Cargo.toml                          cargo workspace: crates/core, crates/files-core, apps/files,
+                                    apps/{player,viewer}/src-tauri; one target/ for all. libewe comes
+                                    from git, pinned by `rev` (apps/files/Cargo.toml), and
+                                    `[patch.crates-io] iced_tiny_skia` takes libewe's patched copy of
+                                    iced's software renderer at the same rev
 packages/shared  @ewe/shared        pure TS, tested with vitest: models (Point/Rect/Size/ThemeTokens),
                                     menu placement, files.ts (FsEntry, places, kinds, sort/filter,
                                     gvfsLabel, sync helpers), music.ts (albums/artists/search/shuffle),
@@ -36,16 +43,17 @@ crates/core      ewe-app-core       theme (read + notify watch), server (axum lo
                                     hook for app plugins), commands (the Tauri commands), xdg,
                                     crash (a panic → one line in the journal), pointer (hover ends
                                     when the pointer leaves the window)
-apps/{files,player,viewer}          index.html, vite.config.ts (ports 5181/5182/5183), src/{index.tsx,
+apps/{player,viewer}                index.html, vite.config.ts (ports 5182/5183), src/{index.tsx,
                                     App.tsx, app.css}; src-tauri/{Cargo.toml, tauri.conf.json,
                                     capabilities/default.json, icons/, src/lib.rs (SPEC + run)}
-apps/files                          ewe Files: see the section "ewe Files" below
-crates/files-core                   ewe-files-core: ewe Files' Tauri-free back end (fs, ops, trash,
+apps/files                          ewe Files on libewe (package + binary `ewe-files-app`): src/ (app,
+                                    model, view, services), i18n/{en,ka}, tests/; see "ewe Files"
+                                    below and docs/FILES-LIBEWE.md (architecture, module map, how to
+                                    add a call / dialog / menu, shots, measurements). It builds the
+                                    core with `default-features = false` (no Tauri, no GTK)
+crates/files-core                   ewe-files-core: ewe Files' back end, no UI toolkit (fs, ops, trash,
                                     archive, search, places, props, watch, apps, misc, devices, phones,
-                                    dbus; events through an `Emit` callback); the Tauri app re-exports it
-apps/files-native                   ewe Files on libewe (binary `ewe-files-next` until the switch):
-                                    docs/FILES-LIBEWE.md is its plan and architecture; the core is built
-                                    with `default-features = false` there (no Tauri, no GTK)
+                                    dbus; events through an `Emit` callback)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)
@@ -63,20 +71,40 @@ npx -y pnpm@11.13.0 lint                 # eslint flat config: typescript-eslint
 npx -y pnpm@11.13.0 format               # prettier (format:check in CI)
 npx -y pnpm@11.13.0 test                 # vitest: packages/shared, packages/ui
 npx -y pnpm@11.13.0 test                 # also apps/viewer: memory, csv, exif, flags
-cargo test --workspace                   # the core's unit tests (Range, token, thumbnails, xbel, launch, mime, theme watch, exif, text encodings, HEIC, eep cards + /app-icon) + the viewer's comics + the player's subtitles in every encoding
+cargo test --workspace                   # the core's unit tests (Range, token, thumbnails, xbel, launch, mime, theme watch, exif, text encodings, HEIC, eep cards + /app-icon) + ewe-files-core + ewe Files (the window under ewe::test, launch, i18n) + the viewer's comics + the player's subtitles in every encoding
 cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check
 scripts/test-phones.sh                   # ewe Files' paired phones against a stand-in kdeconnectd, on a private bus
-cd apps/viewer && npx -y pnpm@11.13.0 tauri dev                 # dev with HMR (same for files, player)
+scripts/test-fm1.sh                      # ewe Files' org.freedesktop.FileManager1, on a private bus
+cargo build --release -p ewe-files-app   # → target/release/ewe-files-app (plain cargo: no Tauri in it)
+cargo build --profile fast -p ewe-files-app   # optimised, quick to link: shots and feel, never numbers
+cd apps/viewer && npx -y pnpm@11.13.0 tauri dev                 # dev with HMR (same for player)
 cd apps/viewer && npx -y pnpm@11.13.0 tauri build --no-bundle   # → target/release/ewe-viewer
-target/release/ewe-viewer --version      # {"ok":true,"name":"ewe-viewer","product":"ewe Viewer","version":"0.6.0-beta"}
+target/release/ewe-viewer --version      # {"ok":true,"name":"ewe-viewer","product":"ewe Viewer","version":"0.8.0-beta"}
+target/release/ewe-files-app --version   # {"name":"ewe-files-app","ok":true,"product":"ewe Files","toolkit":"libewe 0.1.0-alpha.1","version":"0.8.0-beta"}
 ```
 
-Build through the Tauri CLI, never bare `cargo build`, for anything you run: tauri-build decides
-dev-vs-production at compile time and a plain cargo build bakes the Vite devUrl into the binary
-(`cargo test` / `clippy` are fine). All three apps share `target/`, so the second and third
-release builds take about a minute each.
+Build ewe Player and ewe Viewer through the Tauri CLI, never bare `cargo build`, for anything you
+run: tauri-build decides dev-vs-production at compile time and a plain cargo build bakes the Vite
+devUrl into the binary (`cargo test` / `clippy` are fine). ewe Files is plain cargo. All three
+apps share `target/`.
+
+**libewe changes for an app here** (a fix, a widget): pin the new libewe commit by its full `rev`
+in `apps/files/Cargo.toml` (both lines) and in the root `[patch.crates-io] iced_tiny_skia`; the
+next cargo command rewrites `Cargo.lock` (commit it: CI and the package build use `--locked`). While libewe itself is being changed, a local `.cargo/config.toml`
+(ignored by git, never committed) may patch it to a checkout:
+`[patch."https://github.com/prj786/libewe"] libewe = { path = "…/libewe/crates/libewe" }` (and
+`ewe-desktop`, `ewe-tokens`; `iced_tiny_skia` under `[patch.crates-io]`). Delete it before a
+release and prove the build with the network-fetched libewe.
 
 ## How the pieces talk
+
+This section is the Tauri side (`ewe-app-core` with its `tauri` feature): ewe Player and ewe
+Viewer. ewe Files gets the same contracts from libewe's runtime instead — `--version` as JSON,
+one instance (a second launch hands its argv to the first over the session bus,
+`org.ewe.ewe-files-app`), app id = binary = `StartupWMClass`, no minimum window size, the live
+theme from `theme-tokens.json`, a panic as one line in the journal — and uses the core's
+non-Tauri modules (thumbs, text, picture, mime, eep, launch, xdg, trace) directly, with no
+media server: see "ewe Files".
 
 - **Start-up** (`crates/core/src/app.rs`, `ewe_app_core::run(SPEC, generate_context!(),
 handler![…])`): `--version` prints JSON and exits 0 (rule 5); `glib::set_prgname(id)` before GTK
@@ -131,7 +159,8 @@ handler![…])`): `--version` prints JSON and exits 0 (rule 5); `glib::set_prgna
   `X-Ewe-Encoding` (WHATWG name), `X-Ewe-Encoding-Confident` (0 = the hint swayed the guess)
   and `X-Ewe-Truncated`, all three exposed through CORS; `enc=` forces any WHATWG label, `max=`
   reads a prefix (default 2 MB, at most 32 MB; a character cut in half is dropped). Used by the
-  Viewer's text view / Markdown / CSV, Files' quick look and preview, the Player's subtitles
+  Viewer's text view / Markdown / CSV, Files' quick look and preview (the core's `text` directly,
+  no route), the Player's subtitles
   (`subtitle_vtt {path, encoding?}` → `{vtt, encoding, confident}`) and `.m3u` titles. The
   fixtures (`crates/core/tests/fixtures/text/`, written by Python's codecs with
   `make_text_fixtures.py`) are one subtitle in cp1251/1253/1254/1255/1256, GBK, GB18030, Big5,
@@ -168,9 +197,9 @@ recently-used.xbel`, bumps or adds the entry with this app in `bookmark:applicat
   `control-2xl` tall with the app's own icon, the default first and chosen (`accent-subtle` + a
   check), six rows then it scrolls, "Other apps…" (every app + a search field), "Always use this
   app for <type> files", and in the footer "Find an app in Komble…" on the left, Cancel and Open.
-  ↑ ↓ move, Enter or a double click opens. ewe Files (`OpenWithDialog`, also what `ewe-files-app
---open-with=<path>` and the Player's "Open with another app" show; Properties → Open with uses
-  `AppRows`), ewe Viewer (the app menu, the picture's ⋯, the "cannot show this" page).
+  ↑ ↓ move, Enter or a double click opens. ewe Viewer (the app menu, the picture's ⋯, the "cannot
+  show this" page); ewe Files draws the same card natively (`view/dialogs/open_with.rs`, also what
+  `ewe-files-app --open-with=<path>` and the Player's "Open with another app" show).
 - **Shortcut keys** (`comboKey(e)` in `@ewe/shared`): the Latin letter of a key in lower case —
   `e.key` when it is one, else the letter printed on the key (`e.code`). Compare shortcuts with
   it, never with `e.key`: under Caps Lock `e.key` is "C", on the Georgian layout "ც", and Ctrl+C
@@ -184,7 +213,7 @@ recently-used.xbel`, bumps or adds the entry with this app in `bookmark:applicat
   window (`installTooltips()` in the kit, called in each `index.tsx`; `placeTooltip` in
   @ewe/shared, tested): placed by measuring, so it is inside the window at every edge and
   nothing that scrolls can cut it. The side is CSS — `--tip-side: above | below | left | right`
-  on the element (bars: below; the Player's rail: right; Files' places: below) — and it takes
+  on the element (bars: below; the Player's rail: right) — and it takes
   the opposite side when there is no room. It has no box while hidden (`display: none`). A
   `title=` attribute is NOT this: WebKitGTK hands it to GTK, which draws its own tooltip window
   around the pointer, in the GTK theme, free to hang out of the window over a neighbour.
@@ -202,15 +231,23 @@ recently-used.xbel`, bumps or adds the entry with this app in `bookmark:applicat
 `scripts/perf.sh <binary> <theme-dir|-> [args…]` launches the app in headless cage with
 `EWE_APPS_TRACE=1` and prints the marks as ms since the launch (`PERF_RUNS`, default 5, then the
 median): `main`, `setup`, `services`, `window`, `setup-done` from Rust (`crate::trace::mark`),
-`page:script`, `page:fonts`, then `page:listed` / `page:painted` (Files: the first folder is in,
-and drawn) or `page:ready` (Viewer: the picture or the first PDF page is drawn; `page:pdf-worker`
-says pdf.js parses in a worker) from the page (`trace(label)` in the kit, once per label).
-Without the variable a mark costs nothing. Run it with `HOME=<fixture>`.
+`page:script`, `page:fonts`, then `page:ready` (Viewer: the picture or the first PDF page is
+drawn; `page:pdf-worker` says pdf.js parses in a worker) from the page (`trace(label)` in the
+kit, once per label). ewe Files (libewe) marks `main`, `window`, `listed` and `painted` (the
+first folder is in, and drawn) from Rust. Without the variable a mark costs nothing. Run it
+with `HOME=<fixture>`.
+
+ewe Files 0.8 (libewe, tiny-skia, release, headless cage, warm disk, medians of 7), measured back
+to back with the installed 0.7.0 on 2026-12-06: a painted folder in **250 ms** (0.7.0 on Tauri:
+872 ms), 28 MB PSS (0.7.0: 316 MB). Phase 3 measured 134 vs ~405 ms on a quieter day
+(docs/FILES-LIBEWE.md "Measured"); compare builds on the same box, back to back. The rest of this
+section is the Tauri apps.
 
 Measured 2026-11-23 (release, headless cage, warm disk, medians of 5–7 runs, ±30 ms between
-runs): ewe Files to a painted folder **568 → about 405 ms**, ewe Viewer to a 4000×3000 JPEG
-**597 → 470–500 ms**, to a PDF's first page **686 → about 560 ms**. What the difference was, each found with strace (`pacman -Sp strace`, unpacked
-into a temp dir — nothing installed):
+runs): ewe Files (then Tauri) to a painted folder **568 → about 405 ms**, ewe Viewer to a
+4000×3000 JPEG **597 → 470–500 ms**, to a PDF's first page **686 → about 560 ms**. What the
+difference was, each found with strace (`pacman -Sp strace`, unpacked into a temp dir — nothing
+installed):
 
 - **A window is built hidden and then shown** (`window_builder` / `finish`). tao shows a window
   BEFORE it turns the decorations off; on Wayland GTK then builds its own title bar for that
@@ -221,9 +258,8 @@ into a temp dir — nothing installed):
   after the first call, whatever is asked. The boot script puts the theme tokens, the media
   server, the app's identity, this window's launch and "which of its paths are folders" on
   `window.__ewe` before any script: `followTheme()` applies the theme in the same task (the first
-  paint wears it), `getLaunch()` / `getMediaServer()` / `getAppVersion()` and Files'
-  `api.windowLaunch()` resolve at once. The Viewer opens a tab at once and checks the file behind
-  it. A window whose launch the core does not know gets `launch: null` and asks as before.
+  paint wears it), `getLaunch()` / `getMediaServer()` / `getAppVersion()` resolve at once. The
+  Viewer opens a tab at once and checks the file behind it. A window whose launch the core does not know gets `launch: null` and asks as before.
 - **Render after the fonts** (`fontsReady()`, and the `<link rel="preload">`s in index.html). The
   faces are web fonts; text laid out before they arrive is measured with fallbacks, and WebKit
   finds a fallback by trying every family of the stack in turn, opening each font file — eighteen
@@ -232,8 +268,6 @@ into a temp dir — nothing installed):
   Sans" / "Noto Sans Mono" right after Geist, before the script faces. A character Geist lacks —
   the narrow no-break space ICU writes in "5:45 PM" — walked the whole stack the same way, in
   every list of dates.
-- **ewe Files' window loads 223 KB of script, not 2 MB**: pdf.js (+ its worker) and highlight.js,
-  marked, DOMPurify are chunks fetched on first use (`pdfthumb.ts`, `lazy()` in viewer.tsx).
 - tao asks the portal for the colour scheme unless the builder gets a theme: it gets the tokens'
   variant.
 
@@ -319,258 +353,215 @@ headless.
 
 ## ewe Files (`apps/files`, binary `ewe-files-app`)
 
-Nemo and Engrampa's replacement, ewe Browser's files page grown into a window with tabs. The Rust
-side is `apps/files/src-tauri/src/`, the page `apps/files/src/`.
+Nemo and Engrampa's replacement. Since 0.8.0 a native Rust app on libewe (iced 0.14, drawn by the
+tiny-skia software renderer unless `ICED_BACKEND` says otherwise): no web view, no IPC, and
+nothing on the UI thread touches the disk. The window, words, keys and contracts are 0.7.0's —
+the Tauri + Solid page it replaced was the spec. **`docs/FILES-LIBEWE.md` is the architecture**:
+the module map, the Message tree, how to add a back-end call / an event / a dialog / a menu / an
+operation / words / a look, the shots recipe, the renderer, the measurements, the gotchas and
+what still differs from 0.7.0.
 
 ```
-src-tauri/src/lib.rs      SPEC, FilesState, every command (list_dir, places, devices_*, connect_server,
-                          mount_reply, watch_dir, make_folder/file/link, rename_entry, templates, op_*,
-                          ops_list, undo, trash_list, archive_*, search_*, stat_path, chmod_path,
-                          folder_size_*, open_terminal, set_wallpaper, run_executable, komble_install,
-                          ewe_sync, tools, clipboard_*, new_window, window_launch, dev_log); the
-                          RunHooks: setup (state, GIO monitor, FileManager1), second_launch (new window,
-                          or `launch` to the focused window with --tab)
-  fs.rs                   list (lstat per row, writable, free), expand (~), unique_path "a (1).tar.gz",
-                          mkdir, create_file (+ template copy), rename, create_link, templates, error words
-  ops.rs                  the queue: one thread per job, Progress (bytes, items, speed, eta, state
-                          queued|running|paused|waiting|done|failed|cancelled) emitted as `op-progress`
-                          (120 ms throttle); pause/resume/cancel through a Condvar; name clashes ask
-                          (`conflict` in the progress) and wait for op_resolve (replace / skip /
-                          keep-both / cancel, once or for all); folder-over-folder replace = merge;
-                          cross-device move = copy + remove; the undo journal (Move, Rename, RemoveTree
-                          for copies, RemoveEmpty for new folders/files, Restore for trashed items),
-                          50 deep, shared with the instant commands
-  trash.rs                freedesktop Trash 1.0: home trash, `$top/.Trash/$uid` (sticky) or
-                          `$top/.Trash-$uid` on other devices with relative Path=, .trashinfo created
-                          O_EXCL (name, name.2, …), list across every trash, restore (unique name when
-                          taken), delete forever, empty
-  archive.rs              bsdtar -tvf / -xf / -a -cf; `lsar -j` + `unar` for RAR and what bsdtar
-                          rejects; `7z a` for .7z; extract here = the archive's single top folder, or
-                          a "<base>" folder, or "<root> (1)" through a temp dir when the folder exists
-  search.rs               walkdir from the folder, filters (name/glob, kind, days, size, hidden),
-                          batches of 40 as `search-results {id, window, items, done}`, 5000 max; a new
-                          search stops the last; `plocate -i -l 500` for "everywhere"
-  places.rs               ewe Browser's computePlaces in Rust (XDG dirs, ewe-files/ewe-drive status,
-                          sync-folders.json, GTK bookmarks, /run/media, GVFS, rclone, File system,
-                          Trash = `trash://`); tool_path ($EWE_BIN, ~/.local/share/ewe/bin, PATH)
-  devices.rs              gio::VolumeMonitor (main thread; thread_local): volumes + volume-less mounts
-                          as Device rows, `devices-changed`, mount/unmount/eject + "Connect to
-                          server…" (mount_enclosing_volume) through a MountOperation whose ask-password
-                          / ask-question become `mount-ask` / `mount-question`, answered by mount_reply;
-                          results as `device-result {id, action, ok, path, error}`
-  phones.rs               paired phones as Device rows (ids `kdc:<device>`): asks kdeconnectd on the
-                          session bus (zbus) who is paired, in reach and mounted; Connect = its
-                          `mountAndWait` (sshfs under $XDG_RUNTIME_DIR, where GIO does not look),
-                          Disconnect = `unmount`; a watcher keeps the rows (signals only mean "look
-                          again") and emits `devices-changed`. NEVER starts the daemon: every call
-                          goes to its unique bus address. See "Phones" below
-  dbus.rs                 zbus: org.freedesktop.FileManager1 (ShowFolders / ShowItems /
-                          ShowItemProperties → a new window with --folders / --select / --properties);
-                          the name is simply not claimed while Nemo holds it
-  props.rs                stat (owner/group names, mount, free/total), chmod, folder_size streamed as
-                          `size-progress`
-  clip.rs                 the GTK clipboard: x-special/gnome-copied-files + text/uri-list + text
-  watch.rs                notify per pane key `<window>/<pane>`, 200 ms debounce, `fs-changed`
-  apps.rs                 eep's side: follows eep's activity file (`eep-activity`), `eep card` for the
-                          Install view (`eep_card`), `eep add` detached (`eep_add` → `eep-add`;
-                          an archive too: Make an app), `eep remove <id>…` for Delete on app
-                          folders (`eep_remove`, waits), `takes_archives` (`eep --version` ≥ 0.6)
-  misc.rs                 terminal (ewe-terminal-here, $TERMINAL, kitty…), set_wallpaper (what Nemo's
-                          action ran: `ewe-conf set desktop.wallpapers.default "<json>"` +
-                          hypr/scripts/wallpaper.sh --reapply), run_executable (setsid), komble, ewe-sync
-src/App.tsx               the window: tabs (a Solid store), split view, places, menus (entry,
-                          background, sort, place/device, tab), dialogs, the ops panel, quick look,
-                          keys (Nemo's: F2, Del, Shift+Del, Ctrl+H/L/F/Shift+F, Alt+Up/Left/Right,
-                          Backspace, Ctrl+1/2, Ctrl+=/-/0, Ctrl+Shift+N, F5, F3 split, F9 preview,
-                          Space quick look, Ctrl+Z undo, Ctrl+T/W/N/Tab, Alt+Enter), drag and drop,
-                          argv (`--select=`, `--open-with=`, `--properties`, `--tab`, archives,
-                          folders, files), `--shot=<scene>` for scripts/shot.sh
-src/pane.tsx              one folder view (toolbar, crumbs → path field, filter/type-ahead, grid/list,
-                          windowed rows, status) in three modes: folder, trash (Original location /
-                          Deleted columns), search results (Where column)
-src/install.tsx           the Install view (a dialog here, and the small `--install=` window)
-src/places.tsx            the places panel + devices; src/dialogs.tsx (conflict, properties with the
-                          live size and a permissions editor, open with, connect, credentials, rename
-                          many, compress, run, archive, path, confirm); src/ops-panel.tsx;
-                          src/viewer.tsx + textview.tsx + pdfview.tsx (quick look); src/preview.tsx (F9);
-                          src/search.tsx; src/prefs.ts (view/sort/hidden/zoom per app + per folder,
-                          localStorage); src/api.ts (invoke + events)
+apps/files/src/         main.rs (tiny-skia unless ICED_BACKEND is set), lib.rs (the catalogues),
+                        app.rs (the App: windows, tabs, split, routing, shortcuts, --shot= scenes),
+                        model/ (kinds, rows, format, prefs, pane), view/ (places, tabbar,
+                        pane/{toolbar,list,grid,status}, menus, dialogs/, ops/, devices/ (mounts,
+                        apps, install), look/ (search, quick look, preview), dnd), services/ (the
+                        GLib thread, events, watch, thumbs, pdf, media, clipboard, devices
+                        (FileManager1), phone, tools, launch), style.rs
+apps/files/i18n/        {en,ka}/ewe-files-app.ftl — `cargo test -p ewe-files-app georgian` fails
+                        when ka lacks an id
+apps/files/tests/       the window under ewe::test: ui, ops, menus_dialogs, devices(_ka), look,
+                        fm1 (FileManager1 on a private bus: scripts/test-fm1.sh)
+crates/files-core/src/  the back end, no UI toolkit; events leave through an `Emit` callback and
+                        come back to the app as messages:
+  fs.rs                 list (lstat per row, writable, free), expand (~), unique_path "a (1).tar.gz",
+                        mkdir, create_file (+ template copy), rename, create_link, templates, error words
+  ops.rs                the queue: one thread per job, Progress (bytes, items, speed, eta, state
+                        queued|running|paused|waiting|done|failed|cancelled) emitted as `op-progress`
+                        (120 ms throttle); pause/resume/cancel through a Condvar; name clashes ask
+                        (`conflict` in the progress) and wait for a resolve (replace / skip /
+                        keep-both / cancel, once or for all); folder-over-folder replace = merge;
+                        cross-device move = copy + remove; the undo journal (Move, Rename, RemoveTree
+                        for copies, RemoveEmpty for new folders/files, Restore for trashed items),
+                        50 deep, shared with the instant actions
+  trash.rs              freedesktop Trash 1.0: home trash, `$top/.Trash/$uid` (sticky) or
+                        `$top/.Trash-$uid` on other devices with relative Path=, .trashinfo created
+                        O_EXCL (name, name.2, …), list across every trash, restore (unique name when
+                        taken), delete forever, empty
+  archive.rs            bsdtar -tvf / -xf / -a -cf; `lsar -j` + `unar` for RAR and what bsdtar
+                        rejects; `7z a` for .7z; extract here = the archive's single top folder, or
+                        a "<base>" folder, or "<root> (1)" through a temp dir when the folder exists
+  search.rs             walkdir from the folder, filters (name/glob, kind, days, size, hidden),
+                        batches of 40 as `search-results`, 5000 max; a new search stops the last;
+                        `plocate -i -l 500` for "everywhere"
+  places.rs             XDG dirs, Applications, ewe-files/ewe-drive status, sync-folders.json, GTK
+                        bookmarks, /run/media, GVFS, rclone, File system, Trash = `trash://`;
+                        tool_path ($EWE_BIN, ~/.local/share/ewe/bin, PATH)
+  devices.rs            gio::VolumeMonitor (on the app's GLib thread: GIO objects are not Send):
+                        volumes + volume-less mounts as Device rows, `devices-changed`,
+                        mount/unmount/eject + "Connect to server…" through a MountOperation whose
+                        ask-password / ask-question come back as `mount-ask` / `mount-question`;
+                        results as `device-result {id, action, ok, path, error}`
+  phones.rs             paired phones as Device rows (see "Phones" below)
+  dbus.rs               zbus: org.freedesktop.FileManager1 (ShowFolders / ShowItems /
+                        ShowItemProperties → `fm1` events → a window, items selected, Properties);
+                        the name is simply not claimed while another file manager holds it
+  props.rs              stat (owner/group names, mount, free/total), chmod, folder size streamed as
+                        `size-progress`
+  watch.rs              notify per pane, 200 ms debounce, at least once a second during a long
+                        burst (a download being written), `fs-changed`
+  apps.rs               eep's side: follows eep's activity file (`eep-activity`), `eep card`, `eep
+                        add` detached (`eep-add`; an archive too: Make an app), `eep remove <id>…`,
+                        `takes_archives` (`eep --version` ≥ 0.6)
+  misc.rs               terminal (ewe-terminal-here, $TERMINAL, kitty…), set_wallpaper (`ewe-conf
+                        set desktop.wallpapers.default "<json>"` + hypr/scripts/wallpaper.sh
+                        --reapply), run_executable (setsid), komble, `eep open`, ewe-sync
+  rt.rs                 a tokio runtime for phones and D-Bus
 ```
 
-- Thumbnails come from the core's `/thumb` (images, video, audio covers); PDFs are drawn by pdf.js
-  in the page (`pdfThumb`, cached per url). The pdf.js worker module is imported into the main
-  bundle: WebKitGTK refuses a module worker from `tauri://` ("Load failed") and pdf.js falls back
-  to `globalThis.pdfjsWorker` when it is already there.
-- Drag and drop: a drag sets `text/uri-list` (what other GTK apps take) plus
-  `application/x-ewe-files`. Tauri's drag-drop handler returns true for any uri-list drop, which
-  swallows the DOM `drop`, so drops are handled from `onDragDropEvent` by hit-testing
-  `[data-drop]` under the pointer (DOM `dragover` still highlights, DOM `drop` is the fallback,
-  deduped by time). Ctrl copies. **The event's position is already in CSS pixels**: wry hands
-  GTK's drag coordinates through and Tauri only labels them `PhysicalPosition`. 0.5.0 divided
-  them by `devicePixelRatio`: on a scale-2 screen a file dragged onto Videos lit Desktop (the
-  row at half the coordinates) and was moved into it. Proven with a real drag by a virtual
-  pointer in a nested Hyprland at scale 1 and 2 (0.5.1); look again after a wry bump.
-- **The pane, small print** (0.4.1): search results are not a folder — `reload()` (F5, an
-  `fs-changed`, an undo) leaves them, `forget(paths)` drops rows that were trashed, and Rename /
-  New folder are off there. Shift+arrows extend from the anchor (a separate `cursor`). The rename
-  field's value is set once (a reload must not put the old name back) and New folder / New file
-  start the rename when the listing is in (`reload()` returns its promise). Moving to the Trash
-  shows ONE toast with Undo, and its listener is there before the job starts. PDF thumbnails are
-  drawn one at a time, newest first (pdf.js runs on the page's thread here); the quick look draws
-  a PDF's pages as they come near. The folder watcher speaks at least once a second during a long
-  burst of changes (a download being written).
-- Files open with the GIO default (`launch_with(null)`), archives in the archive dialog, programs
-  and AppImages through the Run dialog (Komble install offered).
+- **Launch** (`services/launch.rs`, the desktop entry's `Exec=ewe-files-app %U`): folders become
+  tabs; a file opens its folder with the file selected and is then opened as a click would (an
+  archive → its card, an `.eep` → the Install view, anything else → the default app);
+  `--select=<path>` only selects, `--open-with=<path>` / `--properties` open their dialog over the
+  window, `--tab` (a second launch) opens tabs in the focused window, `--install=<card>` (eep's
+  card handler, `eep open --ask`) opens the small Install window. `file://` URIs are decoded,
+  relative paths join the launch's directory, other schemes (`trash:///`, `sftp://`) are not
+  paths: Home. A second launch reaches the running process over the session bus; FileManager1
+  calls land in the same process. `--shot=<scene>`, `--shot-width=` / `--shot-height=` are for
+  `scripts/shot.sh` (the scenes: FILES-LIBEWE.md).
+- **Nothing blocks the UI thread**: file-system work is a `Task` (`ewe::desktop::blocking`), GIO
+  runs on one GLib thread with its own main loop (`services/glib.rs`), long work streams back as
+  messages. Lists and grids are virtual (only the rows in view are built). Thumbnails
+  (`services/thumbs.rs`): pictures through libewe's `Images` (the freedesktop cache first), video,
+  audio covers and HEIC through the core's `thumbs::generate` (ffmpegthumbnailer, heif-dec), all
+  decoded on workers into a cache bounded by bytes that never lets go of what the latest frame
+  drew. PDFs in the grid show their kind's glyph (0.7.0 drew the first page there).
+- **Quick look and the preview pane** (`view/look/`): pictures, text in any encoding with syntax
+  colours, Markdown, PDF pages through poppler-glib + cairo (`services/pdf.rs`, opened with
+  `dlopen` the first time a PDF is looked at; one worker owns the documents and lets them go when
+  the look closes or a drive is about to be ejected), video and audio through GStreamer
+  (`services/media.rs`: playbin → appsink frames; state changes and seeks on its own thread).
+  Without poppler-glib a PDF says "This file cannot be shown here."
+- **Drag and drop and the clipboard** (`view/dnd.rs`, `services/clipboard.rs`, libewe's Wayland
+  data device): rows and tiles drag their selection; folders, crumbs, places (the Trash = move to
+  Trash), mounted devices, tab chips and the pane itself take drops, from this window or any app.
+  Ctrl copies; a card dragged out of Applications is copied; the rest moves. Cut / Copy / Paste
+  speak `x-special/gnome-copied-files` + `text/uri-list` + text, so Nautilus, Nemo and
+  `wl-paste` read what Files copies.
+- **The pane, small print**: search results are not a folder — a reload leaves them, rows that
+  were trashed are dropped, and Rename / New folder are off there. Shift+arrows extend from the
+  anchor. New folder / New file start the rename when the listing is in. Moving to the Trash
+  shows ONE toast with Undo.
+- Files open with the GIO default, archives in the archive card, programs and AppImages through
+  the Run dialog (Komble install offered); when the default app fails, Open with.
 - **eep cards** (`<Name>.eep`, `../eep/docs/CARD.md`): the card in Applications IS the app
   (`eep watch` installs a card that arrives; since eep 0.2 every app on the computer has one — a
   found app's card, `source = "system"`, hides or shows its app instead of uninstalling it, and
   reads the same here). `fs::entry_for` reads any `.eep` through the core's `eep::card` (TOML;
   `id` + `name` required, else it is a plain file; cached per path + size + mtime + inode) into
   `Entry.app` {name, id, version, kind, icon, system, from, ready, bundle} — also on Trash rows and
-  search hits (found by the app's name too). The page shows `displayName()` (the card's `name`, no
-  `.eep`) everywhere, sorts and filters by it, kind `app` ("App", `app-window`), the icon from
-  `/app-icon` (`fm-thumb--app`: contain, no backdrop).
+  search hits (found by the app's name too). Files shows the card's `name` (no `.eep`) everywhere,
+  sorts and filters by it, kind "App", the card's own icon.
 - **An installed app is a FOLDER** (0.6, eep 0.5): `/Applications/GIMP.eep/` with `card.toml` and
   the app's own files, root's. `eep::card_file` takes it for its card only when the folder and its
   `card.toml` (a regular file, never a link) are root's — two `lstat`s, the folder is never walked;
   a `.eep` folder of anybody else's is a plain folder and nothing is ever started from it
-  (`misc::eep_open` checks too). Such a folder is listed AS ITS CARD: `dir: false`, size, mode and
-  date of `card.toml`, `app.bundle` — so the page shows one tile, opens it with `eep open <folder>`,
-  never enters it (`list_dir` refuses it, the launch's `dirs` and `mime_of` do not call it a
-  folder), search does not walk into it (nor shows plocate hits inside it), Properties and the
-  folder size count it as its card, and `ops` refuses to copy, move, trash or delete it ("Apps stay
-  in Applications"; the page says the same to Ctrl+C/X and drags). **Delete / Move to Trash on it
-  is `eep remove <id>`** (`deletePlan` in @ewe/shared: app folders through ONE `eep remove id…`,
-  everything else as before — a found app's card keeps its Trash); eep asks for the password,
-  `Removed` says what went and what pacman kept; a closed password dialog (`declined`, matched on
-  eep's words "the password dialog was closed") says nothing. Tests make no folder of root's:
-  `card_in`, `fs::entry_owned` take the owner.
-- **Applications is not a folder like the others** (0.4, eep 0.3; `App.tsx` "apps", `install.tsx`,
-  `src-tauri/apps.rs`). A card there is an app:
+  (`misc::eep_open` checks too). Such a folder is listed AS ITS CARD (`dir: false`, size, mode and
+  date of `card.toml`, `app.bundle`): one tile, opened with `eep open <folder>`, never entered,
+  never walked by search, counted as its card by Properties and the folder size, and `ops` refuses
+  to copy, move, trash or delete it ("Apps stay in Applications"). **Delete / Move to Trash on it
+  is `eep remove <id>`** (app folders through ONE `eep remove id…`, everything else as before — a
+  found app's card keeps its Trash); eep asks for the password; a closed password dialog
+  (`declined`, eep's words "the password dialog was closed") says nothing. Tests make no folder of
+  root's: `card_in`, `fs::entry_owned` take the owner.
+- **Applications is not a folder like the others** (`view/devices/apps.rs`, `install.rs`). A card
+  there is an app:
   - **Ready or not.** `AppCard.ready` (the core's `eep::fetched`, asked on every listing — never
-    cached, it changes without the card changing): an app's folder is ready; an eep app's card
-    file is ready when `$XDG_STATE_HOME/eep/roots/<id>` links to the card's `out`; a found app
-    always is. An
-    AppImage card (`source = "appimage"`, eep 0.4) is an eep app like the others — its `out` is
-    relative (`appimage/<id>/<key>`, no home folder in a card), so the link's target ENDS with
-    it (whole path components). How far an
-    install is comes from eep's activity file (`$XDG_RUNTIME_DIR/eep/activity.json`): `apps.rs`
-    follows it (notify on the folder, plus a re-read every 3 s while something is in flight — an
-    eep that was killed says nothing more; entries of a dead pid are not read) and emits
-    `eep-activity [entries]`; `useEepActivity()` keeps it. `appStanding(app, activity)` in
-    `@ewe/shared` → `ready | updating | waiting | installing | finishing | failed`; a tile that is
-    not ready dims its icon behind a ring (`.fm-ring`, an arc out of 100; it turns while the size
-    is unknown) and gives the name's second line to "Installing 43%" (`.fm-label`), the list's Type
-    column says the same, the Applications place shows "43%", the status line counts
-    "N installing". When the set of apps eep works on changes, panes on Applications reload, and
-    the tiles take the new activity only once the folder is in (`tileActivity`): a dropped card
-    whose install ended is replaced by its app's folder under the same name, and must not show
-    "Waiting…" in between (a tile's icon state starts over when the row becomes a folder).
-    A card or an `.AppImage` dropped or pasted into Applications is a plain copy/move into the
-    folder (1777, sticky: anyone may add a file) and eep installs it — the AppImage gets no ring:
-    eep's activity names no `card` for it. A click on an AppImage in Applications asks eep again
-    (`eep add`), it is never run from there.
-  - **A click** (`openApp`): ready → `eep open <card>` (`eep_open`: eep execs the app, which keeps
-    eep's stdout — an `sh` pipeline hands Files the first line → `eep-open {window, id, error}`
-    replaces the "Opening…" toast, and drains the rest for the app's life). Still installing → a
-    toast says how far. Waiting with no eep at it, or failed → `eep_add` (Install now).
+    cached): an app's folder is ready; an eep app's card file is ready when
+    `$XDG_STATE_HOME/eep/roots/<id>` links to the card's `out` (an AppImage card's `out` is
+    relative, so the link's target ENDS with it, whole path components); a found app always is.
+    How far an install is comes from eep's activity file (`$XDG_RUNTIME_DIR/eep/activity.json`,
+    followed by `apps.rs`: notify plus a re-read every 3 s while something is in flight; entries of
+    a dead pid are not read). `devices::standing` → ready | updating | waiting | installing |
+    finishing | failed; a tile that is not ready dims its icon behind a ring and says "Installing
+    43%" under its name, the list's Type column says the same, the Applications place shows the
+    percentage, the status line counts "N installing". A card or an `.AppImage` dropped or pasted
+    into Applications is a plain copy/move (1777, sticky) and eep installs it; a click on an
+    AppImage there asks eep again (`eep add`), it is never run from there.
+  - **A click**: ready → `eep open <card>` (eep's first line of output replaces the "Opening…"
+    toast). Still installing → a toast says how far. Waiting with no eep at it, or failed →
+    Install now.
   - **Menus**: Open (or Install now / Try again) · Remove app (a found app: Hide app; one still
-    installing: Cancel install — the card goes to the Trash and eep drops the download) ·
-    Properties. No Open with, Cut, Rename (F2 does nothing: an app is called what its card says
-    inside), Compress, links. The background: Get apps… (Komble), Paste, Select all, Grid/List,
-    Refresh. New folder is off. Ctrl+X refuses ("Apps stay in Applications"); a card dragged OUT
-    is copied, never moved (only the Trash removes an app); cards copied or moved IN say
+    installing: Cancel install — the card goes to the Trash, with Undo, and eep drops the
+    download) · Properties. No Open with, Cut, Rename, Compress, links. The background: Get apps…
+    (Komble), Paste, Select all, Grid/List, Refresh; no New folder. Ctrl+X refuses ("Apps stay in
+    Applications"); a card dragged OUT is copied, never moved; cards copied or moved IN say
     "Installing…" (with Show) instead of the operations panel.
-  - **A card anywhere else** is an app to install: `openApp` opens the Install view (`install.tsx`
-    `InstallView`): the app's icon and name over **Install**, with "Version x · N MB to download"
-    from `eep_card` (`eep card <file>`: `installed`, `ready`, `download`). Install = `eep_add`
-    (`eep add <card>`, in its own session: the card MOVES into Applications and the app is fetched;
-    `eep-add {window, id, ok, error, card, appId}` when done) → the bar and "Installing… 43% ·
-    114 MB of 264 MB" from the activity → **Open** / Done, or the error and Try again. Hide lets it
-    go on (App.tsx then toasts the end: `watchAdd`); Cancel trashes the card. The same view is the
-    whole of a small window for a card clicked outside Files: eep's handler runs `eep open --ask`,
-    which execs `ewe-files-app --install=<card>` → `install_shape` (lib.rs) opens the window with
-    `window.__eweView = 'install'` set before any script (`open_shaped` in the core;
-    `index.tsx` renders `InstallWindow`), titled `INSTALL_TITLE` — an app that lives in
-    `/Applications` (`eep card` says `source` `arch` / `appimage`) says that installing asks for an
-    administrator's password, and "Finishing…" says it while eep's helper waits for it; ewe's
-    Hyprland rule
-    `eep-install` matches that title to float it, centred, 400×380 (`INSTALL_SIZE`); change one,
-    change both. It is an ordinary resizable window on purpose: a fixed-size one floats on
-    Hyprland by itself but at the size of the whole screen.
-  - **Make an app** (eep 0.6): the menu of ONE archive eep takes (`isAppArchive`: tar.gz,
-    tgz, tar.xz, txz, tar.zst, tzst, tar.bz2, tbz2, zip) has it when `tools.eepArchives` —
-    `apps::takes_archives`: `eep --version` ≥ 0.6.0 (a `-beta` counts as its release), asked
-    once per eep binary (path + size + mtime), `tools` runs off the main thread for it. It is
-    `eep_add {path, id, program?}` → `eep add <archive> [--program <path>]` through the same
-    detached `sh` (`"$@"`: every argument its own argv; a program starting with `-` is
-    refused) → `eep-add` with `name`, `choose`, `packages`, `trashed`, `declined`. The page:
-    a "Making <name> an app…" toast that stays until eep answers (name = the archive's
-    without its extension, `appArchiveStem`), then "<name> is in Applications" with Open;
-    `choose` → `ProgramDialog` ("Which one starts <name>?", the kit's `AppRows`), "Make the app" runs it
-    again with `--program` (a toast with Choose… instead when another dialog is open); any
-    other no is eep's `error` as it is; a closed password dialog says nothing.
-  - Without eep a card is never handed to the GIO default (that opened a text editor or a
-    folder): Files says "update ewe: it brings eep". An empty Applications says where apps come
-    from (`fm-empty-hint`). The place "Applications" (`places::apps_dir`: `$EEP_APPS_DIR`, else
-    `/Applications` when it is a folder — the eep package makes it — else `~/Applications`, where
-    an eep not installed from its package keeps apps) sits right under Home even before the
-    folder exists; `list_dir` makes `~/Applications` on first open (`ensure_apps_dir`), never
-    `/Applications`.
+  - **A card anywhere else** is an app to install: the Install view (the app's icon and name over
+    **Install**, "Version x · N MB to download" from `eep card`) → `eep add <card>` (the card MOVES
+    into Applications) → the bar and "Installing… 43% · 114 MB of 264 MB" → **Open** / Done, or
+    the error and Try again. Hide lets it go on; Cancel trashes the card. The same view is the whole
+    of a small window for a card clicked outside Files: eep's handler runs `eep open --ask`, which
+    execs `ewe-files-app --install=<card>` → a window titled `INSTALL_TITLE` ("Install an app",
+    then "Install <name>") at `INSTALL_SIZE` (400 × 380); ewe's Hyprland rule `eep-install`
+    matches that title to float it, centred, at that size — change one, change both. An app that
+    lives in `/Applications` says that installing asks for an administrator's password, and
+    "Finishing…" says it while eep's helper waits for it.
+  - **Make an app** (eep 0.6): the menu of ONE archive eep takes (tar.gz, tgz, tar.xz, txz,
+    tar.zst, tzst, tar.bz2, tbz2, zip) has it when `apps::takes_archives` (`eep --version` ≥
+    0.6.0, a `-beta` counts as its release; asked once per eep binary). It is
+    `eep add <archive> [--program <path>]` through a detached `sh` (`"$@"`: every argument its own
+    argv; a program starting with `-` is refused): a "Making <name> an app…" toast until eep answers, then
+    "<name> is in Applications" with Open; `choose` → "Which one starts <name>?" (the programs as
+    rows), "Make the app" runs it again with `--program`; any other no is eep's `error` as it is;
+    a closed password dialog says nothing.
+  - Without eep a card is never handed to the GIO default: Files says "update ewe: it brings eep".
+    An empty Applications says where apps come from. The place "Applications"
+    (`places::apps_dir`: `$EEP_APPS_DIR`, else `/Applications` when it is a folder, else
+    `~/Applications`) sits right under Home even before the folder exists; listing makes
+    `~/Applications` on first open, never `/Applications`.
   - **The Trash across file systems**: a found app's card in `/Applications` and the home trash are
-    often on two file systems (a separate /home, btrfs subvolumes) and no `/.Trash-$uid` can be
-    made, so `trash::move_across` copies a file (or link) into the home trash and removes it, and
-    back on restore (a folder across file systems stays an error).
-- **The windowed grid has ONE row height** (0.4). `pane.tsx` keeps only the rows near the
-  viewport in the DOM, by arithmetic (`listWindow` in `@ewe/shared`, tested). So every tile is
-  one height — files.css keeps two lines for a name whether it fills them or not — `measure()`
-  reads ONE tile's height and the grid's own column tracks (`getComputedStyle`), and nothing it
-  reads depends on WHICH rows are rendered. 0.3.1 measured the first rendered row and counted
-  the tiles beside it: in a folder with one- and two-line names (Applications) each window
-  measured another height, each height asked for another window, and the page never came back
-  from its microtasks (frozen, 100 % CPU; closing the window left a WebKit watchdog core dump).
-  Never make a tile's height depend on its content, and never measure from "the first rendered
-  row". Repro of the old bug: `--shot=applications --shot-height=656`, eight Down keys.
-- `--shot=list|grid|split|menu|copy|conflict|properties|openwith|archive|trash|quicklook|search|rename|preview|ops-preview|split-list|grid-preview|places|applications|open|install|app-menu|make-app|more|tabs|compress`
-  puts a fresh window into that state (used for the screenshots; `quicklook` shows the row a
-  `--select=` picked); `--shot-width=900` /
-  `--shot-height=600` size the app root like a smaller window inside cage's fixed 1280×720
-  output (all three apps: `applyShotSize` in the kit; the root gets `contain: layout`, so
-  dialogs and toasts stay inside it — menus still clamp to the 1280 viewport).
-- **Window tiers** (the window's width: `winSize` in App.tsx; files.css has the same numbers as
-  container queries on `app`, the container the kit makes of every `.app` root): wide ≥ 1100
-  as designed; medium 760–1100 = places column 168px without its state chips, preview at most
-  38 %; compact < 760 = places hidden, the places button opens it as a drawer over the pane
-  (closes on a place, Esc or a click outside), F9 opens the preview as an overlay with a close
-  button — both session-only, `prefs.places`/`prefs.preview` stay as saved — and Split, Preview,
-  Operations, New window fold into a ⋯ menu; tiny < 480 = the tab strip scrolls, other tabs at
-  96px (that rule is the kit's now, for the Viewer's strip too). Everywhere: the open folder's
-  tab keeps its name; F3 refuses ("Not enough room for two
-  panes") when `.fm-main` < 2 × 300px, and a split tab that no longer fits shows its active
-  pane only (`@container fm-main`).
-- Narrow panes (split view, the preview pane): the pane is a CSS container; the list drops Type
-  (< 760px), then Modified (< 560px), then Size (< 400px) and the name ellipsizes, never
-  vanishes. The toolbar condenses by pane width (`tier`: wide ≥ 860, medium, narrow < 560):
-  the filter becomes a button that expands in place of the crumbs, hidden/sort/view move into a
-  ⋯ menu, and below 560 the crumbs collapse to "… › folder" (the … opens the parents) and New
-  folder joins the menu. The Operations panel is a popover under its toolbar button (closes on
-  a click outside), not a third column; a pane never goes under 300px — unless the window
-  itself is narrower, and then the pane is the window (`min-width: min(300px, 100%)`). `dev_log` prints the webview's
-  uncaught errors and unhandled rejections to stderr (`<out>.png.log` under shot.sh).
-- Measured 2026-11-19 (release, headless cage): 3 pictures in a grid 236 MB PSS; a 3200-entry
-  folder 238 MB PSS in the grid and 229 MB in the list (735 MB before the rows were windowed).
+    often on two file systems and no `/.Trash-$uid` can be made, so `trash::move_across` copies a
+    file (or link) into the home trash and removes it, and back on restore (a folder across file
+    systems stays an error).
+- **The grid has ONE tile height** (`view/pane/grid.rs`: a virtual grid with stretched cells; two
+  lines for a name whether it fills them or not). Never make a tile's height depend on its
+  content: a virtual grid that measures what it built to decide what to build never settles
+  (0.3.1's Applications froze at 100 % CPU that way).
+- **Window tiers** (`app.rs`, the window's width, or the `--shot-width` root): wide ≥ 1100 as
+  designed; medium 760–1100 = places column 168px without its state chips, preview at most 38 %;
+  compact < 760 = places hidden, the places button opens them as a drawer over the pane (closes on
+  a place, Esc or a click outside), F9 opens the preview as an overlay with a close button — both
+  session-only — and Split, Preview, Operations, New window fold into a ⋯ menu; tiny < 480 = the
+  tab strip scrolls. F3 refuses ("Not enough room for two panes") when the panes would be under
+  2 × 300px.
+- **Narrow panes** (split view, the preview pane): the list drops Type (< 760px), then Modified
+  (< 560px), then Size (< 400px) and the name ellipsizes, never vanishes. The toolbar condenses by
+  pane width (wide ≥ 860, medium, narrow < 560): the filter becomes a button that expands in place
+  of the crumbs, hidden/sort/view move into a ⋯ menu, and below 560 the crumbs collapse to "… ›
+  folder" and New folder joins the menu. The Operations panel is a popover under its toolbar
+  button.
+- Measured (0.8, release, headless cage, warm disk): a painted folder in 250 ms where 0.7.0 took
+  872 ms (back to back, 2026-12-06), 28–29 MB PSS in the fixture home (0.7.0: 316 MB), 31 MB with
+  3200 entries, 38 MB with 10 000; scrolling 10 000 entries at 60 fps on about a third of a core
+  (FILES-LIBEWE.md "Measured").
 
 ### Phones (0.5.0)
 
 A phone paired over KDE Connect (ewe Mobile, the Phone plugin) is a row under Devices:
 `Connect` while it is in reach, dimmed with no chip while it is away (a click says so), an eject
 button while its storage is mounted. Inside it the crumbs and the tab read "Pixel › DCIM", not
-`/run/user/1000/<id>/storage/emulated/0/DCIM` — every mounted device is a crumb root now
-(`deviceRoots` / `pathCrumbs` in @ewe/shared, `PaneCtx.roots`), drives too. Disconnecting a device
-sends the panes that were inside it Home.
+`/run/user/1000/<id>/storage/emulated/0/DCIM` — every mounted device is a crumb root
+(`path_crumbs` in `model/format.rs`), drives too. Disconnecting a device sends the panes that were
+inside it Home.
 
-- `phones.rs` is the only file that knows KDE Connect. Verified against kdeconnect 26.08.3 and a
-  Pixel (2026-11-26): `devices(false, true)`, the device's `supportedPlugins` / `isReachable` /
+- `crates/files-core/src/phones.rs` is the only file that knows KDE Connect: it asks kdeconnectd
+  on the session bus (zbus) who is paired, in reach and mounted; Connect = its `mountAndWait`
+  (sshfs under $XDG_RUNTIME_DIR, where GIO does not look), Disconnect = `unmount`; a watcher keeps
+  the rows (signals only mean "look again") and emits `devices-changed`. NEVER starts the daemon:
+  every call goes to its unique bus address. Verified against kdeconnect 26.08.3 and a Pixel
+  (2026-11-26): `devices(false, true)`, the device's `supportedPlugins` / `isReachable` /
   `loadedPlugins`, `…/sftp`: `isMounted`, `mountPoint`, `mountAndWait` → `b`, `getDirectories` →
   `a{sv}` (folder → its name: `/run/user/1000/<id>/storage/emulated/0` → "Internal shared
   storage"), `unmount`. The sftp object only exists while the phone is in reach.
@@ -692,7 +683,8 @@ ewe-player status/position/metadata` inside it never touches the owner's session
 ## Verify (do this before reporting)
 
 1. `typecheck`, `lint`, `format:check`, `test`, `cargo test --workspace`, `cargo clippy …`.
-2. `tauri build --no-bundle` for the app you touched (all three when the core or the kit changed).
+2. `tauri build --no-bundle` for the Tauri app you touched (both when the core or the kit
+   changed); `cargo build --release -p ewe-files-app` for ewe Files (the core changed: all three).
 3. Launch headless and LOOK at the screenshot, dark and light:
    ```
    S=$(mktemp -d); for v in dark light; do mkdir -p $S/$v/quickshell;
@@ -700,6 +692,9 @@ ewe-player status/position/metadata` inside it never touches the owner's session
    scripts/shot.sh target/release/ewe-viewer $S/dark  /tmp/viewer-dark.png  --demo ~/some.pdf
    scripts/shot.sh target/release/ewe-viewer $S/light /tmp/viewer-light.png --demo
    ```
+   ewe Files the same way, with a fixture home and a scene:
+   `HOME=<fixture> scripts/shot.sh target/release/ewe-files-app $S/dark /tmp/files.png --shot=list`
+   (the scenes and the comparison with 0.7.0's shots: docs/FILES-LIBEWE.md).
    `shot.sh` runs the binary inside `cage` (headless wlroots, pixman) under `dbus-run-session`,
    so nothing appears on the owner's screen and single-instance never reaches the live desktop;
    it prints the RSS/PSS of the app and its WebKit helpers. `SHOT_KEEP=1` keeps the app alive
@@ -707,15 +702,18 @@ ewe-player status/position/metadata` inside it never touches the owner's session
    `EWE_APPS_MEDIA_SERVER_FILE`).
 4. Media server smoke: with the app kept alive, `curl -sI "http://127.0.0.1:$port/raw/x.mp4?path=$enc&t=$token" -H 'Range: bytes=0-99'` is `206` with `content-range`; without `t` it is `403`.
 
-Measured 2026-11-19 (release build, placeholder page, headless cage): ewe Files = app 238 MB RSS /
-112 MB PSS + WebKitWebProcess 230 / 81 + WebKitNetworkProcess 52 / 13 + bwrap/glycin ≈ 20 / 7 —
-**about 540 MB RSS, 213 MB PSS in total** (RSS counts the shared GTK/WebKit libraries once per
-process; PSS is the honest number). ewe Player placeholder: 516 MB RSS / 189 MB PSS; the real
+Measured 2026-11-19 (release build, placeholder page, headless cage): ewe Files (then Tauri) = app
+238 MB RSS / 112 MB PSS + WebKitWebProcess 230 / 81 + WebKitNetworkProcess 52 / 13 + bwrap/glycin
+≈ 20 / 7 — **about 540 MB RSS, 213 MB PSS in total** (RSS counts the shared GTK/WebKit libraries
+once per process; PSS is the honest number); on libewe since 0.8: 29 MB PSS, one process. ewe Player placeholder: 516 MB RSS / 189 MB PSS; the real
 player (2026-11-19): 1080p H.264 playing with controls ≈ 600 MB RSS / 284 MB PSS (app 107 +
 WebProcess 150 + network 21 + glycin 7), music library idle ≈ 545 MB RSS / 234 MB PSS, music
 playing ≈ 266 MB PSS.
 
 ## Gotchas already hit
+
+ewe Files' own (libewe, iced) are in docs/FILES-LIBEWE.md ("Gotchas met in phase 1", "… in the
+review fixes"); what follows is mostly the Tauri / WebKit side.
 
 - **Every notify watcher must drop `EventKind::Access(_)`** — its inotify mask includes OPEN and
   CLOSE_NOWRITE, so the watcher's own read of the file is an event. `theme.rs` did not: one read

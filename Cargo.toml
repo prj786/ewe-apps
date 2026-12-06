@@ -28,6 +28,13 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# iced's software renderer with libewe's fixes (the clip mask filled once per clip,
+# a shadow clipped to the damage, damage regions merged): libewe carries the patched
+# crate in third_party/iced_tiny_skia, and every app on libewe patches it in the same
+# way until iced ships the fixes. The rev is the one the Files app pins for libewe.
+[patch.crates-io]
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "eeac7a162d10c9a68e0600dc0f268c36e007f66d" }
+
 [profile.release]
 codegen-units = 1
 lto = true

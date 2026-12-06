@@ -1704,6 +1704,7 @@ dependencies = [
 [[package]]
 name = "ewe-desktop"
 version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -1809,6 +1810,7 @@ dependencies = [
 [[package]]
 name = "ewe-tokens"
 version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
 dependencies = [
  "notify 8.2.2",
  "serde",
@@ -3077,6 +3079,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
+source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3820,6 +3823,7 @@ dependencies = [
 [[package]]
 name = "libewe"
 version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=eeac7a162d10c9a68e0600dc0f268c36e007f66d#eeac7a162d10c9a68e0600dc0f268c36e007f66d"
 dependencies = [
  "ewe-desktop",
  "ewe-tokens",

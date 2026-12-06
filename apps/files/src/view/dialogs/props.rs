@@ -21,7 +21,7 @@ use ewe_files_core::props::Stat;
 
 use super::grid::key_grid;
 use super::open_with::{self, AppRow};
-use super::{Mime, Msg as DialogMsg, Shared, wide};
+use super::{Mime, Msg as DialogMsg, Shared};
 use crate::app::{Files, Message};
 use crate::model::format::{base_name, format_bytes, format_date_time};
 use crate::model::{FileKind, Row};
@@ -345,7 +345,17 @@ fn grid<'a>(pairs: Vec<(Element<'a, Message>, Element<'a, Message>)>) -> Element
     key_grid(pairs, s.space_md, s.space_xs).into()
 }
 
-/// The hero: the thumbnail of a picture or a video, else the kind's glyph
+/// The row a pane lists for `path` when it is an app's card: Properties shows
+/// the app as the tile does (its name, its own icon), not the card file.
+fn app_row<'a>(files: &'a Files, path: &std::path::Path) -> Option<&'a Row> {
+    files
+        .panes
+        .values()
+        .flat_map(|p| p.rows.iter())
+        .find(|r| r.app.is_some() && r.path == path)
+}
+
+/// The hero: an app's icon, the thumbnail of a picture or a video, else the kind's glyph
 /// (`.props-icon`: 96 × 80, `icon-3xl`).
 fn hero<'a>(files: &'a Files, st: &Stat) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
@@ -353,6 +363,15 @@ fn hero<'a>(files: &'a Files, st: &Stat) -> Element<'a, Message> {
     // `.props-icon { width: 96px; height: 80px }`
     const W: f32 = 96.0; // ewe-lint: allow
     const H: f32 = 80.0; // ewe-lint: allow
+    // an app's card: its own icon, as its tile shows it
+    if let Some(app) = app_row(files, std::path::Path::new(&st.path))
+        .and_then(|r| crate::view::devices::tile_icon(files, r, W, H, s.icon_3xl))
+    {
+        return container(container(app).width(W).height(H))
+            .center_x(Length::Fill)
+            .padding(Padding::from([s.space_s, 0.0]))
+            .into();
+    }
     let row = Row::demo(&st.path, st.dir, st.size, st.modified);
     let inner: Element<'a, Message> = match crate::view::pane::thumb_state(files, &row, W as u32) {
         Some(state) if matches!(row.kind, FileKind::Image | FileKind::Video) => container(
@@ -452,8 +471,9 @@ pub fn view<'a>(files: &'a Files, p: &'a Props) -> DialogCard<'a, Message> {
     let title = if many {
         tr!("files-n-items", count = p.paths.len())
     } else {
-        match &p.stat {
-            Some(Ok(st)) => st.0.name.clone(),
+        match (app_row(files, &first), &p.stat) {
+            (Some(r), _) => r.app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+            (None, Some(Ok(st))) => st.0.name.clone(),
             _ => base_name(&first),
         }
     };
@@ -467,9 +487,13 @@ pub fn view<'a>(files: &'a Files, p: &'a Props) -> DialogCard<'a, Message> {
         if is_file {
             segs.push(Segment::new(Section::OpenWith, tr!("files-open-with-tab")));
         }
-        body = body.push(wide(
-            segmented(segs, p.section).on_change(|v| to(Msg::Section(v))),
-        ));
+        // one well, split equally (the kit's segmented in its own full-width
+        // well read as two outlines, the choices ending half way)
+        body = body.push(
+            segmented(segs, p.section)
+                .on_change(|v| to(Msg::Section(v)))
+                .block(true),
+        );
     }
     match &p.stat {
         Some(Ok(st)) => {

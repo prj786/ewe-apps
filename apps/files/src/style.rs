@@ -442,19 +442,6 @@ pub fn app_row_more() -> Button<'static> {
     })
 }
 
-/// The kit's `.seg` well, stretched to a dialog body's width (its choices stay
-/// at the start): `surface-sunken`, a 1px `border-subtle`, the `primary` radius.
-pub fn segmented_well() -> Container<'static> {
-    Container::custom(move |t: &Theme| {
-        let tk = t.tokens();
-        container::Style {
-            background: Some(bg(tk.color.surface_sunken)),
-            border: theme::outline(tk.color.border_subtle, tk.shape.border_1, tk.shape.primary),
-            ..container::Style::default()
-        }
-    })
-}
-
 // ---- look (phase 2d): quick look, its documents, the search strip ----------
 
 /// `.mv`: the quick look over the window — `black` at 94 %, `neutral-50` text.

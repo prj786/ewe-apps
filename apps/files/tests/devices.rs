@@ -784,3 +784,49 @@ fn show_in_folder_selects_and_show_folders_opens() {
     assert!(props.properties);
     assert_eq!(props.opens[0].select, vec![PathBuf::from("/home/me/a.png")]);
 }
+
+#[test]
+fn an_apps_properties_are_the_apps_not_its_card_files() {
+    use ewe_files::view::dialogs::{Msg as DMsg, Shared, props};
+    let (mut app, core) = applications(View::Grid);
+    let path = PathBuf::from(format!("{APPS}/GIMP.eep"));
+    let _ = app.update(
+        &core,
+        Message::Dialog(DMsg::Open(Dialog::properties(vec![path.clone()]))),
+    );
+    let stat = ewe_files_core::props::Stat {
+        path: path.to_string_lossy().into_owned(),
+        name: "GIMP.eep".into(),
+        dir: false,
+        link: None,
+        size: 400,
+        mode: 0o100644,
+        uid: 1000,
+        gid: 1000,
+        owner: "me".into(),
+        group: "me".into(),
+        accessed: T,
+        modified: T,
+        changed: T,
+        links: 1,
+        inode: 1,
+        device: 1,
+        mount: "/".into(),
+        free: None,
+        total: None,
+        mine: true,
+    };
+    let _ = app.update(
+        &core,
+        Message::Dialog(DMsg::Props(props::Msg::Stat(Ok(Shared(
+            std::sync::Arc::new(stat),
+        ))))),
+    );
+    let pin = test::dark();
+    let mut ui = pin.app(&app, &core);
+    // the title is the app's name, as its tile says it, never the card's file name
+    assert!(!ui.has_text("GIMP.eep"));
+    for word in ["About", "Permissions", "Open with", "Size", "Done"] {
+        assert!(ui.has_text(word), "{word}");
+    }
+}

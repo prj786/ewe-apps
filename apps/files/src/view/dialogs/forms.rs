@@ -357,7 +357,9 @@ pub fn compress_view<'a>(files: &'a Files, c: &'a Compress) -> DialogCard<'a, Me
                 text_field(tr!("files-archive-name"), c.name.clone())
                     .on_input(|v| to(Msg::Name(v)))
                     .on_submit(to(Msg::Create)),
-                super::wide(segmented(formats, c.format).on_change(|f| to(Msg::Format(f)))),
+                segmented(formats, c.format)
+                    .on_change(|f| to(Msg::Format(f)))
+                    .block(true),
                 super::muted(tr!(c.format.hint_id())),
             ]
             .spacing(s.space_s),

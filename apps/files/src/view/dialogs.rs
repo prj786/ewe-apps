@@ -95,15 +95,6 @@ pub(crate) fn muted<'a>(words: String) -> ewe::Element<'a, Message> {
         .into()
 }
 
-/// A segmented control as a dialog body held the kit's `.seg` (stretched to
-/// the body's width, the choices left): its well across the whole width.
-pub(crate) fn wide<'a>(control: impl Into<ewe::Element<'a, Message>>) -> ewe::Element<'a, Message> {
-    ewe::widget::container(control)
-        .width(ewe::iced::Length::Fill)
-        .class(crate::style::segmented_well())
-        .into()
-}
-
 /// Which dialog is open.
 ///
 /// **Contract** (phase 2): the variants are what other areas open; they open

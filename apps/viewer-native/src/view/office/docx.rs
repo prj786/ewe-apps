@@ -80,6 +80,8 @@ pub enum Msg {
     Click,
     Print,
     Printed(Result<(), String>),
+    /// A link opened outside (`false`: nothing answered).
+    Linked(bool),
 }
 
 fn scroll_id() -> ewe::iced::widget::Id {
@@ -93,7 +95,10 @@ impl DocxView {
             family: "Geist".into(),
             font_px: s.font_md,
             line_px: s.line_md,
+            radius_px: ewe::theme::tokens().shape.slight,
         };
+        // the page's own font, as the kit's CSS gave docx-preview
+        ewe_html::add_faces(ewe::font::FILES);
         let p = path.clone();
         let paper = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sizes = paper.clone();
@@ -405,7 +410,7 @@ impl DocxView {
                     return ewe::desktop::blocking(move || {
                         ewe_viewer_core::files::open_external(&href)
                     })
-                    .map(|r| Msg::Printed(r.map_err(|_| "Could not open the link".to_string())));
+                    .map(|r| Msg::Linked(r.is_ok()));
                 }
                 Task::none()
             }
@@ -428,6 +433,12 @@ impl DocxView {
                     .map(|p| p.iter().map(|(_, h)| *h).collect())
                     .unwrap_or_default();
                 super::print::print(engine, l.boxes.clone(), paper, name).map(Msg::Printed)
+            }
+            Msg::Linked(ok) => {
+                if !ok {
+                    out.push(Out::Toast("Could not open the link".into(), true));
+                }
+                Task::none()
             }
             Msg::Printed(r) => {
                 self.printing = false;

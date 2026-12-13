@@ -753,3 +753,37 @@ fn a_word_document_zooms_in_docx_previews_steps_and_remembers() {
     assert!(ui.has_text("100%"));
     assert!(ui.has_text("report.docx"));
 }
+
+#[test]
+fn wrapped_cells_grow_their_rows_and_long_ones_keep_to_the_cell() {
+    let rows = |r: &[&[&str]]| -> Vec<Vec<String>> {
+        r.iter()
+            .map(|r| r.iter().map(|c| c.to_string()).collect())
+            .collect()
+    };
+    let long = "a note that goes on and on, far past what a cell of two hundred and twenty-four pixels holds";
+    let sh = ewe_office::sheet::Sheet {
+        name: "Notes".into(),
+        rows: rows(&[
+            &["Name", "Note"],
+            &["a", "first line\nsecond line"],
+            &["b", "short"],
+            &["c", long],
+        ]),
+        columns: 2,
+        total: 4,
+    };
+    let m = grid::Metrics::from_tokens();
+    let w = sheet::column_widths(&sh, true, m);
+    assert_eq!(w[1], m.max_cell, "a long cell is held to max-width");
+    assert!(w[0] < m.max_cell);
+    let h = sheet::row_heights(&sh, &w, true, m);
+    assert_eq!(h.len(), 3, "the header row stays one line, out of the body");
+    assert_eq!(h[0], 2.0 * m.line + 2.0 * m.pad_y + m.border);
+    assert_eq!(h[1], m.row());
+    assert!(h[2] >= h[0], "the long note wraps to two lines or more");
+    assert_eq!(
+        grid::one_line("first line\nsecond  line "),
+        "first line second line"
+    );
+}

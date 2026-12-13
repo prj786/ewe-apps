@@ -18,6 +18,8 @@ blitz-traits = "=0.3.0-beta.7"
 anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 data-url = "0.3"
+# the font collection Blitz shapes with (to add the app's own faces)
+parley = "0.14"
 # answers come back as futures (an app awaits them in its own runtime)
 tokio = { version = "1", features = ["sync"] }
 

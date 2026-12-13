@@ -132,9 +132,27 @@ impl NetProvider for Gate {
     }
 }
 
+/// Faces the app brings (its own font, embedded), added before the system's.
+static FACES: OnceLock<&'static [&'static [u8]]> = OnceLock::new();
+
+/// Give documents the app's own faces — libewe embeds Geist as static TTFs
+/// (`ewe::font::FILES`), while the system's copy is a variable WOFF2 the font
+/// scan cannot read. Call once, before the first document.
+pub fn add_faces(faces: &'static [&'static [u8]]) {
+    let _ = FACES.set(faces);
+}
+
 thread_local! {
     /// One font collection for the worker: fonts are scanned once.
-    static FONTS: blitz_dom::FontContext = blitz_dom::FontContext::default();
+    static FONTS: blitz_dom::FontContext = {
+        let mut ctx = blitz_dom::FontContext::default();
+        for face in FACES.get().copied().unwrap_or_default() {
+            let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(*face);
+            ctx.collection
+                .register_fonts(parley::fontique::Blob::new(data), None);
+        }
+        ctx
+    };
 }
 
 /// Parse and lay out a document on this thread.

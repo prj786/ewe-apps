@@ -38,6 +38,8 @@ pub struct Page {
     pub family: String,
     pub font_px: f32,
     pub line_px: f32,
+    /// A page's corners (`.docx-wrapper > section.docx { border-radius: slight }`).
+    pub radius_px: f32,
 }
 
 impl Default for Page {
@@ -46,6 +48,7 @@ impl Default for Page {
             family: "Geist".into(),
             font_px: 13.0,
             line_px: 18.0,
+            radius_px: 4.0,
         }
     }
 }
@@ -1938,7 +1941,7 @@ fn base_css(page: &Page) -> String {
         "html,body{{margin:0;padding:0;background:transparent}}\
 body{{font-family:{family};font-size:{font}px;line-height:{line}px}}\
 .docx-wrapper{{display:flex;flex-direction:column;align-items:flex-start}}\
-section.docx{{box-sizing:border-box;display:flex;flex-direction:column;flex-wrap:nowrap;position:relative;overflow:hidden;background:white;color:black;flex:none}}\
+section.docx{{box-sizing:border-box;display:flex;flex-direction:column;flex-wrap:nowrap;position:relative;overflow:hidden;background:white;color:black;flex:none;border-radius:{radius}px}}\
 section.docx>article{{margin-bottom:auto;z-index:1}}\
 section.docx>header,section.docx>footer{{z-index:1}}\
 .docx table{{border-collapse:collapse}}\
@@ -1951,6 +1954,7 @@ section.docx>header,section.docx>footer{{z-index:1}}\
         family = family_css(&page.family),
         font = page.font_px,
         line = page.line_px,
+        radius = page.radius_px,
     )
 }
 

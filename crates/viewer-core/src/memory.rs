@@ -167,7 +167,9 @@ mod tests {
         std::fs::write(&file, m.to_json()).expect("written");
         let again = load_from(&file);
         assert_eq!(
-            again.position(Path::new("/b.epub")).and_then(|p| p.cfi.clone()),
+            again
+                .position(Path::new("/b.epub"))
+                .and_then(|p| p.cfi.clone()),
             Some("epubcfi(/6/4!/4/2)".into())
         );
     }

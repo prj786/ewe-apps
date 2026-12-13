@@ -64,7 +64,11 @@ pub struct Html {
 }
 
 const PX_PER_PT: f32 = 96.0 / 72.0;
-const PARTS_LIMIT: u64 = 256 * 1024 * 1024;
+/// The most of one part that is read (a crafted 4 GB part of a small zip is not).
+const PARTS_LIMIT: u64 = 64 * 1024 * 1024;
+/// The most picture bytes inlined into one document (as data: URLs); past it a
+/// picture keeps its place, blank.
+const IMAGE_BUDGET: usize = 64 * 1024 * 1024;
 
 fn twips_pt(t: i64) -> f32 {
     t as f32 / 20.0
@@ -1092,6 +1096,9 @@ struct Writer<'p> {
     /// The current page has something on it.
     filled: bool,
     images: usize,
+    /// Picture bytes inlined so far, and how many may be ([`IMAGE_BUDGET`]).
+    image_bytes: usize,
+    image_budget: usize,
 }
 
 /// A paragraph cut at its page breaks: the pieces (the first goes on the current page).
@@ -1534,9 +1541,20 @@ impl Writer<'_> {
                 "<span style=\"display:inline-block;width:{w_pt}pt;height:{h_pt}pt\"></span>"
             );
         };
+        let blank = || {
+            format!("<span style=\"display:inline-block;width:{w_pt}pt;height:{h_pt}pt\"></span>")
+        };
+        if self.image_bytes >= self.image_budget {
+            return blank();
+        }
         let Some(bytes) = self.pkg.bytes(&target) else {
             return String::new();
         };
+        if self.image_bytes + bytes.len() > self.image_budget {
+            self.image_bytes = self.image_budget;
+            return blank();
+        }
+        self.image_bytes += bytes.len();
         self.images += 1;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         format!("<img src=\"data:{mime};base64,{b64}\"{size}>")
@@ -1966,6 +1984,16 @@ pub fn convert(path: &Path, page: &Page) -> Result<Html, String> {
 
 /// Convert a DOCX from its bytes.
 pub fn convert_bytes(bytes: Vec<u8>, page: &Page) -> Result<Html, String> {
+    convert_bytes_budget(bytes, page, IMAGE_BUDGET)
+}
+
+/// [`convert_bytes`] with its own budget for inlined pictures (tests).
+#[doc(hidden)]
+pub fn convert_bytes_budget(
+    bytes: Vec<u8>,
+    page: &Page,
+    image_budget: usize,
+) -> Result<Html, String> {
     let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
         .map_err(|_| "This file is not a Word document.".to_string())?;
     let mut pkg = Package { zip };
@@ -2046,6 +2074,8 @@ pub fn convert_bytes(bytes: Vec<u8>, page: &Page) -> Result<Html, String> {
         cur_index: 0,
         filled: false,
         images: 0,
+        image_bytes: 0,
+        image_budget,
     };
     w.footnotes = notes_of(&mut w, footnotes_part, "footnote");
     w.endnotes = notes_of(&mut w, endnotes_part, "endnote");

@@ -205,8 +205,47 @@ fn format_code(style: Option<&calamine::Style>) -> String {
         })
 }
 
+/// What calamine reads whole (the shared strings, the styles, the workbook and
+/// relationships) is at most this, by the sizes the zip states; worksheets it
+/// streams, and they are left after the rows shown.
+const WHOLE_PART_LIMIT: u64 = 64 * 1024 * 1024;
+/// A worksheet past this (stated) is not read.
+const SHEET_PART_LIMIT: u64 = 1024 * 1024 * 1024;
+
+/// The parts' stated sizes, before calamine opens the workbook.
+fn xlsx_sizes_ok(path: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| not_a_workbook())?;
+    for i in 0..zip.len() {
+        let Ok(f) = zip.by_index_raw(i) else { continue };
+        let name = f.name().unwrap_or_default().to_string();
+        if part_limit(&name).is_some_and(|limit| f.size() > limit) {
+            return Err("This workbook is too large to show.".into());
+        }
+    }
+    Ok(())
+}
+
+/// The most a part may state, for the parts calamine reads (a picture or a
+/// drawing it never opens has none).
+fn part_limit(name: &str) -> Option<u64> {
+    let n = name.to_ascii_lowercase();
+    if n.contains("worksheets/") {
+        return Some(SHEET_PART_LIMIT);
+    }
+    let whole = n.ends_with(".rels")
+        || n.ends_with("sharedstrings.xml")
+        || n.ends_with("styles.xml")
+        || n.ends_with("workbook.xml")
+        || n.ends_with("metadata.xml")
+        || n.contains("/theme/")
+        || n.contains("/tables/");
+    whole.then_some(WHOLE_PART_LIMIT)
+}
+
 fn xlsx(path: &Path) -> Result<Vec<Sheet>, String> {
     use calamine::{DataRef, Reader};
+    xlsx_sizes_ok(path)?;
     let mut book: calamine::Xlsx<_> =
         calamine::open_workbook(path).map_err(|_| not_a_workbook())?;
     let names = book.sheet_names();
@@ -772,6 +811,23 @@ mod tests {
         for s in ["", "-", "%", "12a", "1 2", "$5", "abc"] {
             assert!(!is_numeric(s), "{s}");
         }
+    }
+
+    #[test]
+    fn the_parts_calamine_reads_have_a_size_limit() {
+        assert_eq!(part_limit("xl/sharedStrings.xml"), Some(WHOLE_PART_LIMIT));
+        assert_eq!(part_limit("xl/styles.xml"), Some(WHOLE_PART_LIMIT));
+        assert_eq!(
+            part_limit("xl/_rels/workbook.xml.rels"),
+            Some(WHOLE_PART_LIMIT)
+        );
+        assert_eq!(part_limit("xl/theme/theme1.xml"), Some(WHOLE_PART_LIMIT));
+        assert_eq!(
+            part_limit("xl/worksheets/sheet1.xml"),
+            Some(SHEET_PART_LIMIT)
+        );
+        // a photo in the workbook is never read
+        assert_eq!(part_limit("xl/media/image1.png"), None);
     }
 
     #[test]

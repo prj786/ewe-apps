@@ -924,3 +924,44 @@ fn deeply_nested_word_documents_are_refused_not_a_crash() {
     );
     assert!(ewe_office::docx::convert(&p, &Default::default()).is_ok());
 }
+
+#[test]
+fn inlined_pictures_stop_at_their_budget() {
+    // a small zip can hold many big pictures (each inlined as a data: URL): past
+    // the budget a picture keeps its place, blank (64 MB in the app; here one
+    // picture's bytes)
+    let dir = tempfile::tempdir().unwrap();
+    let pic = inline_picture("rId4", "embed");
+    let path = word(
+        dir.path(),
+        &format!("{}{}", p(None, None, &pic), p(None, None, &pic)),
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let all =
+        ewe_office::docx::convert_bytes_budget(bytes.clone(), &Default::default(), usize::MAX)
+            .unwrap();
+    assert_eq!(all.html.matches("data:image/png;base64").count(), 2);
+    let one =
+        ewe_office::docx::convert_bytes_budget(bytes, &Default::default(), PNG.len()).unwrap();
+    assert_eq!(one.html.matches("data:image/png;base64").count(), 1);
+    assert!(
+        one.html.contains("display:inline-block"),
+        "the second keeps its place"
+    );
+}
+
+#[test]
+fn a_row_of_very_many_cells_keeps_its_first_columns() {
+    // the review: one row of 2 000 000 cells went into memory whole (626 MB);
+    // calamine streams the cells and the grid keeps 256 columns (here 100 000)
+    let dir = tempfile::tempdir().unwrap();
+    let mut sheet = String::from("<worksheet><sheetData><row r=\"1\">");
+    for _ in 0..100_000 {
+        sheet.push_str("<c t=\"str\"><v>abcdefghij</v></c>");
+    }
+    sheet.push_str("</row></sheetData></worksheet>");
+    let p = crafted_workbook(dir.path(), "bigrow.xlsx", sheet.as_bytes());
+    let sheets = ewe_office::sheet::read(&p).unwrap();
+    assert_eq!(sheets[0].rows.len(), 1);
+    assert_eq!(sheets[0].rows[0].len(), ewe_office::sheet::MAX_COLS);
+}

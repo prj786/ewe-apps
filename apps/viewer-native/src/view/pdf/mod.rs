@@ -4,17 +4,23 @@
 //! actual / a zoom menu, Ctrl+wheel; the page field; find with highlights;
 //! text selection and copy; links; the Pages (thumbnails) and Contents sidebar;
 //! rotation, night mode, presentation, Save a copy, Document properties; where
-//! you were (page, zoom, mode, rotation) remembered. Forms, passwords and
-//! printing are the PDF-extras slice (docs/VIEWER-LIBEWE.md "Phase 2").
+//! you were (page, zoom, mode, rotation) remembered. The PDF extras: forms
+//! ([`forms`]: fields filled over the page, `--fill=`, Save a copy with the
+//! fields), locked PDFs ([`password`]), Print… ([`print`]: the PDF itself
+//! through the print portal), the wheel turning pages in single-page mode,
+//! Send to <phone>.
 
 pub mod engine;
+pub mod forms;
+pub mod password;
+pub mod print;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ewe::iced::keyboard::key::Named;
-use ewe::iced::mouse;
+use ewe::iced::mouse::{self, ScrollDelta};
 use ewe::iced::widget::canvas::{self, Frame, Geometry};
 use ewe::iced::widget::scrollable::{AbsoluteOffset, Viewport};
 use ewe::iced::widget::{canvas as canvas_widget, image as iced_image, mouse_area, stack};
@@ -30,8 +36,12 @@ use ewe_viewer_core::flags;
 use ewe_viewer_core::memory::{Position, sanitize_zoom};
 
 use self::engine::{Engine, Hits, Info, Key};
+use self::password::{Secret, Unlock};
+use self::print::PrintCopy;
+use super::wheel::Stepper;
 use super::{Press, format, toolbar};
 use crate::app::{Ctx, Out};
+use crate::phone::Phone;
 use crate::style;
 
 /// CSS pixels per point: 100 % = 96 dpi, as pdf.js counts.
@@ -203,6 +213,14 @@ pub struct PdfView {
     open_items: HashSet<Vec<usize>>,
     props: bool,
     drawn_first: bool,
+    /// The document's form (fields filled over the pages).
+    pub form: forms::Form,
+    /// A locked PDF: the password dialog.
+    pub unlock: Option<Unlock>,
+    /// A print or a save with the fields is under way (one at a time).
+    pub printing: bool,
+    saving: bool,
+    wheel: Stepper,
 }
 
 #[derive(Debug, Clone)]
@@ -241,6 +259,20 @@ pub enum Msg {
     SaveCopy,
     SaveTo(Option<PathBuf>),
     Saved(Result<String, String>),
+    Form(forms::Msg),
+    /// The password dialog: what is typed, Open, Cancel (the tab closes).
+    PasswordInput(Secret),
+    Unlock,
+    CancelUnlock,
+    Print,
+    /// The filled copy is written (or why not), ready for the printer.
+    Printable(Result<Arc<PrintCopy>, String>),
+    /// The print portal answered: `Ok(false)` = cancelled.
+    Printed(Result<bool, String>),
+    /// The wheel over the stage (single page: it turns pages).
+    Wheel(ScrollDelta),
+    SendTo(Phone),
+    AskPhones,
 }
 
 impl PdfView {
@@ -291,6 +323,11 @@ impl PdfView {
             open_items: HashSet::new(),
             props: false,
             drawn_first: false,
+            form: forms::Form::default(),
+            unlock: None,
+            printing: false,
+            saving: false,
+            wheel: Stepper::pages(),
         };
         (
             v,
@@ -619,6 +656,9 @@ impl PdfView {
                     .unwrap_or(1);
                 let page = (wanted.max(1) as usize - 1).min(self.pages().saturating_sub(1));
                 let mut tasks = vec![self.go(page, None, ctx, out)];
+                if let Some(e) = &self.engine {
+                    tasks.push(e.fields().map(|f| Msg::Form(forms::Msg::Loaded(f))));
+                }
                 if let Some(q) = flags::value(&self.flags, "find")
                     .filter(|q| !q.is_empty())
                     .map(str::to_string)
@@ -633,6 +673,15 @@ impl PdfView {
             }
             Msg::Opened(r) => {
                 let Err(e) = *r else { return Task::none() };
+                self.engine = None;
+                if matches!(e, OpenError::NeedsPassword | OpenError::WrongPassword) {
+                    // locked: ask (again), the stage stays empty behind the dialog
+                    self.unlock = Some(Unlock {
+                        text: Secret::default(),
+                        wrong: e == OpenError::WrongPassword,
+                    });
+                    return ewe::focus::to(password::field_id());
+                }
                 self.status = Status::Failed(match e {
                     OpenError::NeedsPassword | OpenError::WrongPassword => {
                         "This PDF needs a password.".into()
@@ -945,34 +994,173 @@ impl PdfView {
                 ewe::dialog::save_file(req).map(Msg::SaveTo)
             }
             Msg::SaveTo(Some(to)) => {
+                let name = to
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if self.form.dirty {
+                    // the document with its fields as filled, written by poppler
+                    let Some(e) = &self.engine else {
+                        return Task::none();
+                    };
+                    if self.saving {
+                        return Task::none();
+                    }
+                    self.saving = true;
+                    return e.save_as(self.form.changes(), to).map(move |r| {
+                        Msg::Saved(match r {
+                            Some(Ok(())) => Ok(name.clone()),
+                            Some(Err(e)) => Err(format!("Could not save: {e}")),
+                            None => Err("Could not save: the PDF was closed".into()),
+                        })
+                    });
+                }
                 let from = self.path.clone();
                 ewe::desktop::blocking(move || {
+                    // a copy onto the file itself would empty it
+                    let same = matches!(
+                        (std::fs::canonicalize(&from), std::fs::canonicalize(&to)),
+                        (Ok(a), Ok(b)) if a == b
+                    );
+                    if same {
+                        return Ok(name);
+                    }
                     std::fs::copy(&from, &to)
-                        .map(|_| {
-                            to.file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default()
-                        })
-                        .map_err(|e| e.to_string())
+                        .map(|_| name)
+                        .map_err(|e| format!("Could not save: {e}"))
                 })
                 .map(Msg::Saved)
             }
             Msg::SaveTo(None) => Task::none(),
             Msg::Saved(Ok(name)) => {
                 if !name.is_empty() {
+                    if self.saving {
+                        // `resetModified`: the fields are in the copy now
+                        self.form.dirty = false;
+                    }
                     out.push(Out::Toast(format!("Saved {name}"), false));
                 }
+                self.saving = false;
                 Task::none()
             }
             Msg::Saved(Err(e)) => {
+                self.saving = false;
                 out.push(Out::Toast(e, true));
+                Task::none()
+            }
+            Msg::Form(forms::Msg::Loaded(fields)) => {
+                let fills = flags::fills(&self.flags);
+                self.form.load(fields.unwrap_or_default(), &fills);
+                Task::none()
+            }
+            Msg::Form(m) => {
+                self.form.update(m);
+                Task::none()
+            }
+            Msg::PasswordInput(secret) => {
+                if let Some(u) = &mut self.unlock {
+                    u.text = secret;
+                }
+                Task::none()
+            }
+            Msg::Unlock => {
+                let Some(u) = self.unlock.take() else {
+                    return Task::none();
+                };
+                // the workers open their documents with it and let it go
+                let (engine, task) = Engine::open(self.path.clone(), Some(u.text));
+                self.engine = Some(engine);
+                task.map(|r| Msg::Opened(Box::new(r)))
+            }
+            Msg::CancelUnlock => {
+                self.unlock = None;
+                self.status = Status::Failed("This PDF needs a password.".into());
+                out.push(Out::Close);
+                Task::none()
+            }
+            Msg::Print => {
+                if self.printing || !matches!(self.status, Status::Ready) {
+                    return Task::none();
+                }
+                if print::refused() {
+                    out.push(Out::Toast(print::REFUSED.into(), true));
+                    return Task::none();
+                }
+                let Some(e) = &self.engine else {
+                    return Task::none();
+                };
+                self.printing = true;
+                if self.form.dirty {
+                    // the printer gets the fields: a private copy, removed after
+                    return e.save_private(self.form.changes()).map(|r| {
+                        Msg::Printable(match r {
+                            Some(Ok(copy)) => Ok(Arc::new(copy)),
+                            Some(Err(e)) => Err(e),
+                            None => Err("the PDF was closed".into()),
+                        })
+                    });
+                }
+                let (title, path) = (self.print_title(), self.path.clone());
+                Task::future(print::print(title, path, None)).map(Msg::Printed)
+            }
+            Msg::Printable(Ok(copy)) => {
+                let (title, path) = (self.print_title(), copy.path().to_path_buf());
+                Task::future(async move {
+                    let r = print::print(title, path, None).await;
+                    // the copy goes when the printer has it (or not)
+                    drop(copy);
+                    r
+                })
+                .map(Msg::Printed)
+            }
+            Msg::Printable(Err(e)) => self.update(Msg::Printed(Err(e)), ctx, out),
+            Msg::Printed(r) => {
+                self.printing = false;
+                if let Err(e) = r {
+                    out.push(Out::Toast(format!("Could not print: {e}"), true));
+                }
+                Task::none()
+            }
+            Msg::Wheel(delta) => {
+                if self.mode != Mode::Single && !self.presenting {
+                    return Task::none();
+                }
+                match self.wheel.step(delta, std::time::Instant::now()) {
+                    0 => Task::none(),
+                    d => self.update(Msg::Step(d), ctx, out),
+                }
+            }
+            Msg::SendTo(phone) => {
+                out.push(Out::SendTo(phone, self.path.clone()));
+                Task::none()
+            }
+            Msg::AskPhones => {
+                out.push(Out::AskPhones);
                 Task::none()
             }
         }
     }
 
+    /// The print job's name: the document's title, else the file's name.
+    fn print_title(&self) -> String {
+        self.info
+            .as_ref()
+            .and_then(|i| i.meta.title.clone())
+            .or_else(|| {
+                self.path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether a field was filled ("Save a copy with the filled fields…").
+    pub fn dirty(&self) -> bool {
+        self.form.dirty
+    }
+
     pub fn key(&mut self, p: &Press, ctx: &Ctx, out: &mut Vec<Out>) -> Option<Task<Msg>> {
-        if self.props {
+        if self.props || self.unlock.is_some() {
             return None;
         }
         if p.named(Named::Escape) {
@@ -995,7 +1183,9 @@ impl PdfView {
                 _ if p.is('-') => Msg::ZoomBy(-1),
                 _ if p.is('0') => Msg::Zoom(Zoom::PageWidth),
                 _ if p.is('s') => Msg::SaveCopy,
-                _ if p.is('c') => Msg::Copy,
+                _ if p.is('p') => Msg::Print,
+                // a field being typed in copies its own words
+                _ if p.is('c') && !p.captured => Msg::Copy,
                 _ if p.is('g') && self.find.open => Msg::FindNext(p.mods.shift()),
                 _ => return None,
             };
@@ -1039,6 +1229,8 @@ impl PdfView {
         let t = ewe::theme::tokens();
         let s = &t.size;
         let stage: Element<'_, Msg> = match &self.status {
+            // a locked PDF: nothing behind the password dialog
+            Status::Loading if self.unlock.is_some() => space().into(),
             Status::Loading => container(
                 container(indeterminate().label("Loading"))
                     .width(s.panel_sm.min(ctx.size.width * 0.6)),
@@ -1092,7 +1284,16 @@ impl PdfView {
             }
             c.push(body).into()
         };
-        modal(page, self.props.then(|| self.properties()))
+        let dialog = match &self.unlock {
+            Some(u) => Some(password::dialog_view(
+                u,
+                Msg::PasswordInput,
+                Msg::Unlock,
+                Msg::CancelUnlock,
+            )),
+            None => self.props.then(|| self.properties()),
+        };
+        modal(page, dialog)
     }
 
     fn bar(&self, ctx: &Ctx) -> Element<'_, Msg> {
@@ -1194,6 +1395,22 @@ impl PdfView {
             _ => {}
         }
         bar = bar.push(space().width(Length::Fill));
+        if self.form.dirty {
+            // filled fields: Save a copy is the thing to do
+            bar = bar.push(if tier == 0 {
+                Element::from(
+                    button("Save a copy")
+                        .primary()
+                        .icon("save")
+                        .size(ControlSize::Sm)
+                        .on_press(Msg::SaveCopy),
+                )
+            } else {
+                icon_button("save", "Save a copy (Ctrl+S)")
+                    .on_press(Msg::SaveCopy)
+                    .into()
+            });
+        }
         if tier < 2 {
             bar = bar.push(
                 icon_button("search", "Find (Ctrl+F)")
@@ -1219,10 +1436,13 @@ impl PdfView {
                 .on_press(Msg::Night),
             );
         }
-        bar = bar.push(menu_button(
-            icon_button("ellipsis", "More"),
-            self.more_menu(tier, tight),
-        ));
+        bar = bar.push(
+            mouse_area(menu_button(
+                icon_button("ellipsis", "More"),
+                self.more_menu(tier, tight, ctx.phones),
+            ))
+            .on_enter(Msg::AskPhones),
+        );
         toolbar::bar(bar.width(Length::Fill))
     }
 
@@ -1262,7 +1482,7 @@ impl PdfView {
             })
     }
 
-    fn more_menu(&self, tier: u8, tight: bool) -> ewe::widget::Menu<'_, Msg> {
+    fn more_menu(&self, tier: u8, tight: bool, phones: &[Phone]) -> ewe::widget::Menu<'_, Msg> {
         let mut m = menu();
         if tier == 2 {
             m = m
@@ -1291,37 +1511,49 @@ impl PdfView {
             }
             m = m.divider();
         }
-        m.item(
-            menu_item("Presentation")
-                .icon("presentation")
-                .shortcut(["F11"])
-                .on_press(Msg::Present(true)),
-        )
-        .item(
-            menu_item("Save a copy…")
+        let m = m
+            .item(
+                menu_item("Presentation")
+                    .icon("presentation")
+                    .shortcut(["F11"])
+                    .on_press(Msg::Present(true)),
+            )
+            .item(
+                menu_item("Print…")
+                    .icon("printer")
+                    .shortcut(["Ctrl", "P"])
+                    .on_press(Msg::Print),
+            )
+            .item(
+                menu_item(if self.form.dirty {
+                    "Save a copy with the filled fields…"
+                } else {
+                    "Save a copy…"
+                })
                 .icon("save")
                 .shortcut(["Ctrl", "S"])
                 .on_press(Msg::SaveCopy),
-        )
-        .divider()
-        .item(
-            menu_item("Rotate left")
-                .icon("rotate-ccw")
-                .shortcut(["Shift", "R"])
-                .on_press(Msg::Rotate(-90)),
-        )
-        .item(
-            menu_item("Rotate right")
-                .icon("rotate-cw")
-                .shortcut(["R"])
-                .on_press(Msg::Rotate(90)),
-        )
-        .divider()
-        .item(
-            menu_item("Document properties")
-                .icon("info")
-                .on_press(Msg::Props(true)),
-        )
+            );
+        super::send_items(m, phones, Some(&self.path), Msg::SendTo)
+            .divider()
+            .item(
+                menu_item("Rotate left")
+                    .icon("rotate-ccw")
+                    .shortcut(["Shift", "R"])
+                    .on_press(Msg::Rotate(-90)),
+            )
+            .item(
+                menu_item("Rotate right")
+                    .icon("rotate-cw")
+                    .shortcut(["R"])
+                    .on_press(Msg::Rotate(90)),
+            )
+            .divider()
+            .item(
+                menu_item("Document properties")
+                    .icon("info")
+                    .on_press(Msg::Props(true)),
+            )
     }
 
     fn findbar(&self, ctx: &Ctx) -> Element<'_, Msg> {
@@ -1598,7 +1830,7 @@ impl PdfView {
         if total > y {
             col = col.push(space().width(1).height(total - y));
         }
-        scrollable(col)
+        let strip = scrollable(col)
             .id(strip_id())
             .direction(ewe::iced::widget::scrollable::Direction::Both {
                 vertical: Default::default(),
@@ -1606,8 +1838,13 @@ impl PdfView {
             })
             .on_scroll(Msg::Scrolled)
             .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+            .height(Length::Fill);
+        if self.mode == Mode::Single || self.presenting {
+            // one page: a wheel notch (or a swipe) the page cannot scroll turns it
+            mouse_area(strip).on_scroll(Msg::Wheel).into()
+        } else {
+            strip.into()
+        }
     }
 
     fn page_view(&self, page: usize, scale: f32, ctx: &Ctx) -> Element<'_, Msg> {
@@ -1637,7 +1874,25 @@ impl PdfView {
         })
         .width(b.width)
         .height(b.height);
-        let sheet = container(stack![pic, overlay]).class(if self.night {
+        let mut layers = stack![pic, overlay];
+        if !self.form.on_page(page).is_empty() {
+            let size = self
+                .info
+                .as_ref()
+                .and_then(|i| i.sizes.get(page).copied())
+                .unwrap_or((612.0, 792.0));
+            for w in forms::widgets(
+                &self.form,
+                page,
+                size,
+                self.rotation,
+                PX * scale,
+                self.night,
+            ) {
+                layers = layers.push(w.map(Msg::Form));
+            }
+        }
+        let sheet = container(layers).class(if self.night {
             style::stage(false, true)
         } else {
             style::paper(self.presenting)
@@ -1696,23 +1951,17 @@ struct Pointer {
 impl Overlay<'_> {
     /// Page points → this box's logical px (turned).
     fn to_box(&self, r: &Rect) -> Rectangle {
-        let k = PX * self.scale;
-        let (pw, ph) = self
+        let size = self
             .view
             .info
             .as_ref()
             .and_then(|i| i.sizes.get(self.page).copied())
             .unwrap_or((612.0, 792.0));
-        let (x0, y0, x1, y1) = match self.view.rotation {
-            90 => (ph - r.y1, r.x0, ph - r.y0, r.x1),
-            180 => (pw - r.x1, ph - r.y1, pw - r.x0, ph - r.y0),
-            270 => (r.y0, pw - r.x1, r.y1, pw - r.x0),
-            _ => (r.x0, r.y0, r.x1, r.y1),
-        };
-        Rectangle::new(
-            Point::new(x0 * k, y0 * k),
-            Size::new((x1 - x0) * k, (y1 - y0) * k),
-        )
+        forms::place(r, size, self.view.rotation, PX * self.scale)
+    }
+
+    fn button_at(&self, p: Point) -> Option<usize> {
+        forms::button_at(&self.view.form, self.page, p, |r| self.to_box(r))
     }
 
     /// This box's logical px → page points.
@@ -1763,6 +2012,11 @@ impl canvas::Program<Msg, ewe::Theme> for Overlay<'_> {
         match event {
             canvas::Event::Mouse(M::ButtonPressed(mouse::Button::Left)) => {
                 let at = cursor.position_in(bounds)?;
+                if let Some(i) = self.button_at(at) {
+                    return Some(
+                        canvas::Action::publish(Msg::Form(forms::Msg::Press(i))).and_capture(),
+                    );
+                }
                 state.down = Some(at);
                 state.dragged = false;
                 let ch = self.char_at(at)?;
@@ -1793,10 +2047,18 @@ impl canvas::Program<Msg, ewe::Theme> for Overlay<'_> {
         _state: &Pointer,
         renderer: &Renderer,
         theme: &ewe::Theme,
-        _bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, self.size);
+        forms::draw_buttons(
+            &self.view.form,
+            self.page,
+            &mut frame,
+            |r| self.to_box(r),
+            cursor.position_in(bounds),
+            self.view.night,
+        );
         let c = &theme.tokens().color;
         let current = self.view.find.hits.get(self.view.find.current);
         for (i, (p, rects)) in self.view.find.hits.iter().enumerate() {
@@ -1842,6 +2104,7 @@ impl canvas::Program<Msg, ewe::Theme> for Overlay<'_> {
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
         match cursor.position_in(bounds) {
+            Some(p) if self.button_at(p).is_some() => mouse::Interaction::Pointer,
             Some(p) if self.link_at(p).is_some() => mouse::Interaction::Pointer,
             Some(_) if self.view.texts.contains_key(&self.page) => mouse::Interaction::Text,
             _ => mouse::Interaction::default(),

@@ -2161,14 +2161,17 @@ dependencies = [
  "futures-lite",
  "gio",
  "glib",
+ "iced_runtime",
  "image",
  "libewe",
+ "md-5",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "url",
  "zbus 5.19.0",
+ "zeroize",
  "zip",
 ]
 

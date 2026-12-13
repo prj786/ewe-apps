@@ -11,10 +11,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 
 use ewe::iced::Task;
-use ewe_poppler::{Document, Link, Meta, OpenError, OutlineItem, PageText, Pixels, Rect};
+use ewe_poppler::{
+    Document, Field, FieldValue, Link, Meta, OpenError, OutlineItem, PageText, Pixels, Rect,
+};
+
+use super::password::Secret;
+use super::print::PrintCopy;
 
 /// Workers that draw pages.
 const DRAWERS: usize = 2;
+/// The fields' text sizes are read from files up to this size.
+const SIZES_FROM: u64 = 64 * 1024 * 1024;
 
 /// One drawn page: page index, device px per point × 100, rotation, night.
 pub type Key = (usize, u32, u32, bool);
@@ -40,6 +47,7 @@ type Draw = (Key, tokio::sync::oneshot::Sender<Option<Pixels>>);
 struct Worker {
     doc: Document,
     texts: Vec<Option<Arc<PageText>>>,
+    path: PathBuf,
 }
 
 impl Worker {
@@ -112,7 +120,7 @@ impl Engine {
     /// Open `path` on the workers; the task answers the document's facts.
     pub fn open(
         path: PathBuf,
-        password: Option<String>,
+        password: Option<Secret>,
     ) -> (Engine, Task<Result<Info, OpenError>>) {
         let shared = Arc::new(Shared {
             q: Mutex::new(Queues::default()),
@@ -126,7 +134,10 @@ impl Engine {
             std::thread::Builder::new()
                 .name("viewer-pdf-text".into())
                 .spawn(move || {
-                    let doc = match Document::open(&path, password.as_deref()) {
+                    let opened = Document::open(&path, password.as_ref().map(Secret::expose));
+                    // the secret goes as soon as the document is open
+                    drop(password);
+                    let doc = match opened {
                         Ok(d) => d,
                         Err(e) => {
                             let _ = tx.send(Err(e));
@@ -147,6 +158,7 @@ impl Engine {
                     let mut w = Worker {
                         doc,
                         texts: vec![None; n],
+                        path,
                     };
                     loop {
                         let job = {
@@ -172,7 +184,9 @@ impl Engine {
             let _ = std::thread::Builder::new()
                 .name(format!("viewer-pdf-draw-{n}"))
                 .spawn(move || {
-                    let Ok(doc) = Document::open(&path, password.as_deref()) else {
+                    let opened = Document::open(&path, password.as_ref().map(Secret::expose));
+                    drop(password);
+                    let Ok(doc) = opened else {
                         return;
                     };
                     loop {
@@ -193,15 +207,16 @@ impl Engine {
                             continue;
                         }
                         let (page, s100, rotation, dark) = key;
-                        let px =
-                            doc.render(page, s100 as f64 / 100.0, rotation)
-                                .ok()
-                                .map(|mut p| {
-                                    if dark {
-                                        night(&mut p);
-                                    }
-                                    p
-                                });
+                        // without the fields the view draws itself (forms)
+                        let px = doc
+                            .render_view(page, s100 as f64 / 100.0, rotation)
+                            .ok()
+                            .map(|mut p| {
+                                if dark {
+                                    night(&mut p);
+                                }
+                                p
+                            });
                         let _ = reply.send(px);
                     }
                 });
@@ -287,4 +302,93 @@ impl Engine {
             out
         })
     }
+
+    /// Every form field of the document, page by page (none without a form).
+    pub fn fields(&self) -> Task<Option<Vec<Field>>> {
+        self.call(|w| {
+            let mut fields: Vec<Field> = (0..w.texts.len())
+                .flat_map(|page| w.doc.fields(page))
+                .collect();
+            if fields.iter().any(|f| f.is_fillable() && f.font_size <= 0.0) {
+                // poppler-glib gives no field's text size: the file's `/DA`
+                let small = std::fs::metadata(&w.path).is_ok_and(|m| m.len() <= SIZES_FROM);
+                if let Some(bytes) = small.then(|| std::fs::read(&w.path).ok()).flatten() {
+                    let (sizes, default) = ewe_poppler::appearance_sizes(&bytes);
+                    for f in fields.iter_mut().filter(|f| f.font_size <= 0.0) {
+                        f.font_size = sizes.get(&f.name).copied().or(default).unwrap_or(0.0);
+                    }
+                }
+            }
+            fields
+        })
+    }
+
+    /// Fill the fields (`id`, value) and write the whole document to `to`
+    /// (a new file beside it, renamed over it when complete: never half a PDF,
+    /// and never the open file written while it is read).
+    pub fn save_as(
+        &self,
+        values: Vec<(i32, FieldValue)>,
+        to: PathBuf,
+    ) -> Task<Option<Result<(), String>>> {
+        self.call(move |w| {
+            fill(&w.doc, &values);
+            let part = beside(&to)?;
+            match w
+                .doc
+                .save(&part)
+                .and_then(|()| std::fs::rename(&part, &to).map_err(|e| e.to_string()))
+            {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    let _ = std::fs::remove_file(&part);
+                    Err(e)
+                }
+            }
+        })
+    }
+
+    /// Fill the fields and write the document into a private copy for the
+    /// printer ([`PrintCopy`]: 0600, removed when dropped).
+    pub fn save_private(
+        &self,
+        values: Vec<(i32, FieldValue)>,
+    ) -> Task<Option<Result<PrintCopy, String>>> {
+        self.call(move |w| {
+            fill(&w.doc, &values);
+            // made 0600 here; poppler truncates it and keeps the mode
+            let (copy, file) = super::print::private_copy()?;
+            drop(file);
+            w.doc.save(copy.path())?;
+            Ok(copy)
+        })
+    }
+}
+
+fn fill(doc: &Document, values: &[(i32, FieldValue)]) {
+    for (id, v) in values {
+        doc.set_field(*id, v);
+    }
+}
+
+/// A new (empty) file beside `to`, to write it whole first.
+fn beside(to: &std::path::Path) -> Result<PathBuf, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let dir = to.parent().ok_or("no folder to save in")?;
+    let name = to
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let part = dir.join(format!(
+        ".{name}.ewe-viewer-{}-{}.part",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .map_err(|e| e.to_string())?;
+    Ok(part)
 }

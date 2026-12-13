@@ -12,13 +12,14 @@ use ewe::app::{App, Args, Core, Settings as WindowSettings};
 use ewe::iced::keyboard::{self, Key, Modifiers, key::Named};
 use ewe::iced::{Size, Subscription, Task, event, window};
 use ewe::prelude::*;
-use ewe::widget::{ToastEvent, Toasts, toast};
+use ewe::widget::{ToastEvent, ToastId, Toasts, toast};
 use ewe_viewer_core::files::{self, RecentDoc};
 use ewe_viewer_core::kinds::DocKind;
 use ewe_viewer_core::memory::{self, Memory, Position};
 
+use crate::phone::{self, Phone, SendOutcome};
 use crate::settings::Settings;
-use crate::view::{self, book, image, office, other, pdf, text};
+use crate::view::{self, book, comic, image, office, other, pdf, text};
 
 /// The window's first size (the old `SPEC`: 1000 × 700).
 pub const WINDOW: Size = Size::new(1000.0, 700.0);
@@ -49,6 +50,10 @@ pub enum Out {
     Recent(PathBuf, Option<String>),
     /// Ask which app should open this file.
     OpenWith(PathBuf),
+    /// Send this file to that phone ("Send to <phone>").
+    SendTo(Phone, PathBuf),
+    /// A menu that offers phones is about to open: ask who is in reach.
+    AskPhones,
 }
 
 /// What a view sees of the app while it builds or updates.
@@ -61,6 +66,8 @@ pub struct Ctx<'a> {
     pub memory: &'a Memory,
     pub settings: &'a Settings,
     pub active: bool,
+    /// The phones in reach, as last asked ("Send to <phone>").
+    pub phones: &'a [Phone],
 }
 
 /// One tab's view.
@@ -73,6 +80,7 @@ pub enum View {
     Book(Box<book::BookView>),
     Docx(Box<office::docx::DocxView>),
     Sheet(Box<office::sheet::SheetView>),
+    Comic(Box<comic::ComicView>),
 }
 
 /// A view's own messages.
@@ -85,6 +93,7 @@ pub enum TabMsg {
     Book(book::Msg),
     Docx(office::docx::Msg),
     Sheet(office::sheet::Msg),
+    Comic(comic::Msg),
 }
 
 /// One open document.
@@ -130,6 +139,12 @@ pub enum Message {
     Rescaled(f32),
     /// A warning toast.
     Notice(String),
+    /// Ask `ewe-mobile` who is in reach (a menu that offers phones is near).
+    AskPhones,
+    Phones(Vec<Phone>),
+    /// Send to <phone>, and how it went.
+    SendTo(Phone, Vec<PathBuf>),
+    Sent(Phone, usize, Option<ToastId>, SendOutcome),
     Done,
 }
 
@@ -153,6 +168,9 @@ pub struct Viewer {
     pub shot_size: (Option<f32>, Option<f32>),
     pub shot: Option<String>,
     open_with_flag: bool,
+    /// The phones in reach, as last asked, and whether an ask is out.
+    pub phones: Vec<Phone>,
+    asking_phones: bool,
 }
 
 impl std::fmt::Debug for Viewer {
@@ -184,6 +202,8 @@ impl Viewer {
             shot_size: (None, None),
             shot: None,
             open_with_flag: false,
+            phones: Vec::new(),
+            asking_phones: false,
         }
     }
 
@@ -209,6 +229,7 @@ impl Viewer {
             memory: &self.memory,
             settings: &self.settings,
             active,
+            phones: &self.phones,
         }
     }
 
@@ -370,6 +391,8 @@ impl Viewer {
                     .map(|_| Message::Done),
                 ),
                 Out::OpenWith(p) => tasks.push(open_with(p)),
+                Out::SendTo(phone, path) => tasks.push(self.send_to(phone, vec![path])),
+                Out::AskPhones => tasks.push(self.ask_phones()),
             }
         }
         Task::batch(tasks)
@@ -387,6 +410,7 @@ impl Viewer {
             memory: &self.memory,
             settings: &self.settings,
             active,
+            phones: &self.phones,
         };
         let task = match (&mut self.tabs[i].view, msg) {
             (View::Pdf(v), TabMsg::Pdf(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Pdf),
@@ -396,6 +420,7 @@ impl Viewer {
             (View::Book(v), TabMsg::Book(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Book),
             (View::Docx(v), TabMsg::Docx(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Docx),
             (View::Sheet(v), TabMsg::Sheet(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Sheet),
+            (View::Comic(v), TabMsg::Comic(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Comic),
             _ => Task::none(),
         };
         let task = task.map(move |m| Message::Tab(id, Box::new(m)));
@@ -479,6 +504,7 @@ impl Viewer {
             memory: &self.memory,
             settings: &self.settings,
             active: true,
+            phones: &self.phones,
         };
         let task = match &mut self.tabs[i].view {
             View::Pdf(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Pdf)),
@@ -488,11 +514,32 @@ impl Viewer {
             View::Book(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Book)),
             View::Docx(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Docx)),
             View::Sheet(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Sheet)),
+            View::Comic(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Comic)),
         };
         let task = task
             .unwrap_or_else(Task::none)
             .map(move |m| Message::Tab(id, Box::new(m)));
         Task::batch([task, self.outs(id, outs)])
+    }
+
+    /// Ask `ewe-mobile --status` (off the UI thread; one ask at a time).
+    fn ask_phones(&mut self) -> Task<Message> {
+        if self.asking_phones {
+            return Task::none();
+        }
+        self.asking_phones = true;
+        ewe::desktop::blocking(phone::status).map(Message::Phones)
+    }
+
+    /// Send files to a phone: a busy toast until it answers, then how it went.
+    fn send_to(&mut self, phone: Phone, paths: Vec<PathBuf>) -> Task<Message> {
+        let wait = self
+            .toasts
+            .push(toast(format!("Sending to {}…", phone.name)).busy());
+        let asked = paths.len();
+        let id = phone.id.clone();
+        ewe::desktop::blocking(move || phone::send(&id, &paths))
+            .map(move |o| Message::Sent(phone.clone(), asked, Some(wait), o))
     }
 }
 
@@ -512,6 +559,10 @@ fn make_view(kind: DocKind, path: &Path, flags: &[String], ctx: &Ctx) -> (View, 
         DocKind::Epub => {
             let (v, t) = book::BookView::new(path.to_path_buf(), flags.to_vec(), ctx);
             (View::Book(Box::new(v)), t.map(TabMsg::Book))
+        }
+        DocKind::Comic => {
+            let (v, t) = comic::ComicView::new(path.to_path_buf(), flags.to_vec(), ctx);
+            (View::Comic(Box::new(v)), t.map(TabMsg::Comic))
         }
         DocKind::Text | DocKind::Markdown => {
             let (v, t) = text::TextView::new(path.to_path_buf(), flags.to_vec(), ctx);
@@ -597,6 +648,10 @@ impl App for Viewer {
         app.loaded = false;
         let args = &core.args;
         app.shot = args.value("--shot").map(str::to_string);
+        if app.shot.is_some() {
+            // a scene never prints
+            pdf::print::refuse_all();
+        }
         app.shot_size = (
             args.value("--shot-width").and_then(|v| v.parse().ok()),
             args.value("--shot-height").and_then(|v| v.parse().ok()),
@@ -639,6 +694,9 @@ impl App for Viewer {
             }
             Message::TabMenu(m) => {
                 self.tab_menu = m;
+                if m.is_some() {
+                    return self.ask_phones();
+                }
                 Task::none()
             }
             Message::Browse => browse(self),
@@ -702,6 +760,7 @@ impl App for Viewer {
                     .filter_map(|t| match t.view {
                         View::Pdf(_) => Some((t.id, TabMsg::Pdf(pdf::Msg::Resized))),
                         View::Docx(_) => Some((t.id, TabMsg::Docx(office::docx::Msg::Resized))),
+                        View::Comic(_) => Some((t.id, TabMsg::Comic(comic::Msg::Resized))),
                         _ => None,
                     })
                     .collect();
@@ -718,6 +777,31 @@ impl App for Viewer {
             }
             Message::Notice(words) => {
                 self.toasts.push(toast(words));
+                Task::none()
+            }
+            Message::AskPhones => self.ask_phones(),
+            Message::Phones(p) => {
+                self.asking_phones = false;
+                self.phones = p;
+                Task::none()
+            }
+            Message::SendTo(phone, paths) => self.send_to(phone, paths),
+            Message::Sent(phone, asked, wait, outcome) => {
+                if let Some(w) = wait {
+                    self.toasts.dismiss(w);
+                }
+                let name = if outcome.name.is_empty() {
+                    phone.name.clone()
+                } else {
+                    outcome.name.clone()
+                };
+                let (words, bad) = phone::send_words(&outcome, &name, asked);
+                let t = toast(words);
+                self.toasts.push(match bad {
+                    Some(true) => t.danger(),
+                    Some(false) => t.success(),
+                    None => t,
+                });
                 Task::none()
             }
             Message::Done => Task::none(),

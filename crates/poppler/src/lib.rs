@@ -433,6 +433,14 @@ impl Document {
                 &mut err,
             )
         };
+        // the password's bytes do not outlive the call (the caller holds it as a secret)
+        if let Some(p) = pass {
+            let mut bytes = p.into_bytes_with_nul();
+            for b in bytes.iter_mut() {
+                // SAFETY: a valid &mut u8; a volatile write is not optimised away
+                unsafe { std::ptr::write_volatile(b, 0) };
+            }
+        }
         match NonNull::new(ptr) {
             Some(ptr) => {
                 // SAFETY: a live document.
@@ -497,6 +505,18 @@ impl Document {
     /// Draw page `index` at `scale` device pixels per point, turned by
     /// `rotation` degrees clockwise (0, 90, 180, 270), on white paper.
     pub fn render(&self, index: usize, scale: f64, rotation: u32) -> Result<Pixels, String> {
+        self.draw(index, scale, rotation, None)
+    }
+
+    /// [`Document::render`], with only the annotations `annots` names
+    /// (poppler's `PopplerRenderAnnotsFlags`; `None` = poppler's default).
+    fn draw(
+        &self,
+        index: usize,
+        scale: f64,
+        rotation: u32,
+        annots: Option<(forms::RenderFull, c_uint)>,
+    ) -> Result<Pixels, String> {
         let page = self.page(index).ok_or("no such page")?;
         let (pw, ph) = {
             let (mut w, mut h) = (0.0, 0.0);
@@ -544,7 +564,10 @@ impl Document {
                 _ => {}
             }
             (l.scale)(cr, w as f64 / pw, h as f64 / ph);
-            (l.page_render)(page.ptr, cr);
+            match annots {
+                Some((full, flags)) => full(page.ptr, cr, 0, flags),
+                None => (l.page_render)(page.ptr, cr),
+            }
             (l.cairo_destroy)(cr);
             (l.surface_flush)(surface);
             let data = (l.surface_data)(surface);
@@ -879,6 +902,9 @@ pub fn char_at(text: &PageText, x: f32, y: f32) -> Option<usize> {
     }
     best.map(|(_, i)| i)
 }
+
+mod forms;
+pub use forms::{Field, FieldKind, FieldValue, appearance_sizes};
 
 #[cfg(test)]
 mod tests;

@@ -23,6 +23,11 @@ pub struct Settings {
     pub book_toc: bool,
     pub sheet_header: bool,
     pub docx_zoom: u32,
+    pub comic_spread: bool,
+    pub comic_cover_alone: bool,
+    pub comic_rtl: bool,
+    /// "height" (fit page) or "width".
+    pub comic_fit: String,
 }
 
 impl Default for Settings {
@@ -42,6 +47,10 @@ impl Default for Settings {
             book_toc: false,
             sheet_header: true,
             docx_zoom: 100,
+            comic_spread: false,
+            comic_cover_alone: true,
+            comic_rtl: false,
+            comic_fit: "height".into(),
         }
     }
 }

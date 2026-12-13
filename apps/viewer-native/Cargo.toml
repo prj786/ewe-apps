@@ -30,10 +30,13 @@ glib = "0.18"
 gio = "0.18"
 tokio = { version = "1", features = ["sync", "macros", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-# the office slice: Word documents through Blitz, spreadsheets and CSV, print through the portal
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# a PDF's password is held zeroed on drop
+zeroize = "1"
+# Word documents through Blitz, spreadsheets and CSV
 ewe-html = { workspace = true }
 ewe-office = { workspace = true }
+# print = the document itself through the print portal (org.freedesktop.portal.Print)
 zbus = "5"
 futures-lite = "2"
 flate2 = "1"
@@ -41,9 +44,13 @@ flate2 = "1"
 [dev-dependencies]
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
 tempfile = "3"
-# the tests write their documents: EPUBs and Word/Excel files (zip), an old .xls (cfb), an FB2 in
-# windows-1251 (encoding_rs); the books gate is asked about URLs (url)
+# the tests write their documents: EPUBs, Word/Excel files and CBZs (zip), an old .xls (cfb), an
+# FB2 in windows-1251 (encoding_rs), an RC4-locked PDF by hand (md-5); the books gate is asked
+# about URLs (url)
 zip = { version = "9", default-features = false, features = ["deflate"] }
 cfb = "0.14"
 encoding_rs = "0.8"
 url = "2"
+md-5 = "0.10"
+# run a Task to its end in a test (the engine's jobs, the decoders)
+iced_runtime = "0.14"

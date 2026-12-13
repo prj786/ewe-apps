@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ewe::app::{App, Args, Core, Window};
-use ewe::iced::widget::{Space, column, container, row, text};
+use ewe::iced::widget::{Space, column, container, row};
 use ewe::iced::{Alignment, Length, Size, Subscription, Task, window};
 use ewe::icon::icon;
 use ewe::shortcuts::{Shortcut, Shortcuts};
@@ -125,6 +125,14 @@ pub enum Message {
     Resized(Size),
     Quit,
     Nothing,
+    /// the playlist panel (`playlist::Msg`)
+    Panel(crate::playlist::Msg),
+    /// the start screen (`start::Msg`)
+    Start(crate::start::Msg),
+    /// a drag from another app over the window, or its drop (`playlist::drop`)
+    Drop(crate::playlist::drop::Event),
+    /// a picture made on the worker (`pictures`): a recent video's, a link's
+    Picture(String, Option<ewe::iced::widget::image::Handle>),
 }
 
 pub struct Player {
@@ -152,6 +160,12 @@ pub struct Player {
     pending: Vec<Launch>,
     pub places: Places,
     pub music: music::Music,
+    /// thumbnails and link pictures, made off the UI thread
+    pub pictures: crate::pictures::Pictures,
+    /// the start screen's recents
+    pub start: start::Start,
+    /// a drag from another app is over the window ("Drop to play")
+    pub dropping: bool,
 }
 
 impl Player {
@@ -184,6 +198,9 @@ impl Player {
             pending: Vec::new(),
             places: Places::default(),
             music: music::Music::default(),
+            pictures: crate::pictures::Pictures::default(),
+            start: start::Start::default(),
+            dropping: false,
         }
     }
 
@@ -434,6 +451,10 @@ impl Player {
             "url" => Task::done(Message::UrlDialog(true)),
             "app-menu" => Task::done(Message::AppMenu(true)),
             "mini" => Task::done(Message::Mini(true)),
+            "drop" => {
+                self.dropping = true;
+                Task::none()
+            }
             s if s.starts_with("music") => {
                 self.state.mode = Mode::Music;
                 Task::none()
@@ -451,11 +472,11 @@ impl Player {
             icon("play")
                 .into_text()
                 .class(style::ink(tk.color.accent_text)),
-            text("ewe Player")
+            // in a narrow window the name ends in an ellipsis, then only the mark is left
+            ewe::widget::ellipsis::ellipsis("ewe Player")
                 .size(s.font_md)
                 .line_height(video::view::px(s.line_md))
-                .font(video::view::weight(ewe::iced::font::Weight::Semibold))
-                .wrapping(text::Wrapping::None),
+                .font(video::view::weight(ewe::iced::font::Weight::Semibold)),
         ]
         .spacing(s.space_s)
         .align_y(Alignment::Center);
@@ -472,19 +493,21 @@ impl Player {
         let more =
             container(icon_button("ellipsis", "Menu").on_press(Message::AppMenu(!self.app_menu)))
                 .id(MENU_BUTTON);
-        let bar = row![
-            name,
+        // the name gives way first (`flex: 0 1 auto`); the switch, Open and ⋯ keep their room
+        let lead = row![
+            crate::widget::shrink::shrink(name),
             container(mode).padding(ewe::iced::Padding {
                 left: s.space_s,
                 ..Default::default()
             }),
-            Space::new().width(Length::Fill),
-            open,
-            more
         ]
         .spacing(s.space_s)
         .align_y(Alignment::Center)
-        .height(Length::Fill);
+        .width(Length::Fill);
+        let bar = row![lead, open, more]
+            .spacing(s.space_s)
+            .align_y(Alignment::Center)
+            .height(Length::Fill);
         let bar = container(bar)
             .height(s.bar_height - tk.shape.border_1)
             .padding(ewe::iced::Padding {
@@ -745,7 +768,7 @@ fn places() -> Places {
     }
 }
 
-fn media_filter() -> ewe::dialog::FileFilter {
+pub(crate) fn media_filter() -> ewe::dialog::FileFilter {
     let mut f = ewe::dialog::FileFilter::new("Video and music");
     for ext in [
         "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts",
@@ -798,7 +821,8 @@ impl App for Player {
         p.pending.push(launch);
         // MPRIS: the name appears a moment later; method calls come back as messages
         p.mpris = Some(crate::services::mpris::start(ID, "ewe Player"));
-        let read = ewe::desktop::blocking(|| (PlayerState::load(ID), places()))
+        // the prefs file; 0.8.1's localStorage brought over once when there is none
+        let read = ewe::desktop::blocking(|| (crate::import::load(ID), places()))
             .map(|(s, pl)| Message::Started(Box::new(s), pl));
         let support =
             ewe::desktop::blocking(ewe_player_core::support::cached).map(Message::Support);
@@ -824,6 +848,8 @@ impl App for Player {
             Message::Handles(display, surface) => {
                 video::session::DISPLAY.store(display as u64, std::sync::atomic::Ordering::Relaxed);
                 self.handles = Some((display, surface));
+                // drops from other apps, on the same connection (libewe ask 1)
+                crate::playlist::drop::attach(display);
                 // a video asked for before the window was up starts now
                 if self.page() == Page::Video
                     && self.video.session.is_none()
@@ -1023,6 +1049,20 @@ impl App for Player {
             }
             Message::Quit => ewe::app::exit(),
             Message::Nothing => Task::none(),
+            Message::Panel(m) => self.update_panel(m),
+            Message::Start(m) => self.update_start(m),
+            Message::Drop(crate::playlist::drop::Event::Hover(on)) => {
+                self.dropping = on;
+                Task::none()
+            }
+            Message::Drop(crate::playlist::drop::Event::Dropped { paths, urls }) => {
+                self.dropping = false;
+                open_targets(paths, urls, false)
+            }
+            Message::Picture(key, picture) => {
+                self.pictures.insert(key, picture);
+                Task::none()
+            }
         }
     }
 
@@ -1032,6 +1072,12 @@ impl App for Player {
             Page::Start => start::view(self),
             Page::Video => self.video_view(),
             Page::Music => music::view(self),
+        };
+        // "Drop to play" over the page while a drag from another app is over the window
+        let body: Element<'_, Message> = if self.dropping {
+            ewe::iced::widget::stack![body, crate::playlist::drop_hint()].into()
+        } else {
+            body
         };
         let root: Element<'_, Message> = if self.fullscreen || self.mini {
             body
@@ -1081,6 +1127,10 @@ impl App for Player {
         if self.music.scanning() {
             subs.push(self.music.subscription());
         }
+        // drops from other apps, the start screen's recents, pictures made on the worker
+        subs.push(crate::playlist::drop::subscription().map(Message::Drop));
+        subs.push(start::subscription(self));
+        subs.push(crate::pictures::subscription(self));
         Subscription::batch(subs)
     }
 

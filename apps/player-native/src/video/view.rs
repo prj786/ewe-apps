@@ -54,9 +54,8 @@ impl Player {
     pub fn video_view(&self) -> Element<'_, Message> {
         let stage = self.stage();
         let body: Element<'_, Message> = if self.state.video.panel && !self.mini {
-            row![stage, self.playlist_panel()]
-                .height(Length::Fill)
-                .into()
+            // beside the stage, or a page over it in a narrow window (the panel slice)
+            crate::playlist::beside(self, stage)
         } else {
             stage
         };
@@ -68,11 +67,6 @@ impl Player {
             .placement(Placement::Above)
             .on_close(m(Msg::CloseMenu))
             .into()
-    }
-
-    /// Phase 2 (the playlist panel slice) fills this: the queue and "In this folder".
-    fn playlist_panel(&self) -> Element<'_, Message> {
-        crate::playlist::panel(self)
     }
 
     fn stage(&self) -> Element<'_, Message> {

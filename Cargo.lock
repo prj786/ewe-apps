@@ -2037,6 +2037,7 @@ dependencies = [
  "chrono",
  "ewe-app-core",
  "ewe-files-core",
+ "ewe-look",
  "gio",
  "glib",
  "gstreamer",

@@ -20,6 +20,8 @@ path = "src/main.rs"
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-files-core = { workspace = true }
+# the code view, syntax colours, Markdown and picture decoding, shared with ewe Viewer
+ewe-look = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # the GLib thread: a MainContext + MainLoop for GIO (launching, volumes, mounts)

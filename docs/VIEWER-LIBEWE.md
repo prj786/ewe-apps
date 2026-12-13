@@ -35,6 +35,85 @@ read the owner's decision at its top; prototype `spikes/viewer-pdf/`, worktree `
 
 ## The contract inventory
 
+What ewe Viewer 0.8.1 promises to the rest of the desktop (phase 0, 2026-12-13; read from
+`apps/viewer/` at `5971cb2`, ewe `main`, ewe-companion, ewe-plugin-companion, libewe, the
+Send-to-phone branch). The port keeps every line of it; until the switch the new binary and app
+id are `ewe-viewer-next`.
+
+**Who starts it**
+
+| caller | how | what it relies on |
+|---|---|---|
+| every file open in ewe Files, the file picker's "Open", xdg-open | GIO default app: `mimeapps.list` → `ewe-viewer.desktop`, `Exec=ewe-viewer %U` | `%U` = `file://` URIs (spaces as `%20`) or paths; several at once → several tabs |
+| ewe `packaging/ewe-setup`, `phases/60-userconfig.sh` | `_mime ewe-viewer.desktop` (PDF, EPUB, comics, DOCX, XLSX, ODS, CSV, PNG/JPEG/GIF/WebP/BMP/TIFF/AVIF/SVG) and `_mime_take` from `imv.desktop` / `org.pwmt.zathura.desktop` (0.44 stamp) | the desktop file's **name** `ewe-viewer.desktop` |
+| ewe `phases/90-postcheck.sh` | `command -v ewe-viewer` | the binary on PATH |
+| ewe `dotfiles/hypr/scripts/warmup.sh` | reads `/usr/bin/ewe-viewer` into the page cache on AC | the path |
+| Shaun (ewe-companion `media.rs` `APPS`, `context.rs`) via the island (`ewe.companion` `Service.qml` `do app`, also ewe-plugin-companion) | `ewe-viewer <args…>` as argv, only the bin names ewe-player / ewe-files-app / ewe-viewer | the binary name; a file path as argument |
+| libewe `ewe-desktop::mime` tests | `ewe-viewer.desktop` as a default for `image/png`, `application/pdf` | the desktop id |
+| a second launch | single instance: argv (paths + flags) handed to the running window → more tabs, the window raised | tabs, not windows |
+
+**The desktop entry** (`packaging/ewe-viewer.desktop`, unchanged by the port): `Name=ewe Viewer`,
+`GenericName=Document Viewer`, `Exec=ewe-viewer %U`, `TryExec=ewe-viewer`, `Icon=ewe-viewer`,
+`StartupWMClass=ewe-viewer`, `StartupNotify=true`, Categories Office;Viewer;Graphics;2DGraphics;RasterGraphics;GTK;
+(GTK goes at the switch), MimeType = 58 types: PDF (`application/pdf`, `application/x-pdf`), EPUB,
+comic zip/rar (`application/vnd.comicbook+zip|rar`, `application/x-cbz|cbr`), pictures (png, jpeg,
+gif, webp, avif, bmp, svg+xml(-compressed), tiff, x-icon, vnd.microsoft.icon, heif, heic, jxl,
+x-tga, x-portable-pixmap, x-xpixmap, qoi), text (markdown, plain, x-log, csv, tab-separated-values,
+x-python, x-shellscript, x-csrc, x-c++src, x-rust, x-go, json, x-yaml, toml, html), office (docx,
+msword, odt, rtf, xlsx, ms-excel, ods, pptx, ms-powerpoint, odp — the last ones land on the
+"cannot show this" page with Open with).
+
+**Launch flags** (`--key=value`, a value is never a separate token; they apply to the paths on the
+same command line, a second launch included): `--page=N`, `--find=text`, `--sidebar=pages|contents`
+(also `thumbs|outline`), `--mode=continuous|single|two`, `--zoom=page-width|page-fit|auto|page-actual|<factor>`,
+`--night`, `--present`, `--fill=field=value` (repeatable) — PDF; `--toc`, `--flow=paged|scrolled`,
+`--theme=auto|light|sepia|dark` — books; `--spread`, `--page=N` — comics; `--source` — Markdown;
+`--sheet=N` (1-based) — spreadsheets; `--info`, `--slideshow`, `--zoom=<percent>` — pictures;
+`--encoding=<WHATWG label>|auto` (not remembered), `--encoding-menu` — text; `--open-with` (the
+Open with card for the current file, 600 ms after start); `--shot-width=` / `--shot-height=`
+(the kit's `applyShotSize`: the root narrowed inside cage's 1280×720). `--version` →
+`{"ok":true,"name":"ewe-viewer","product":"ewe Viewer","version":"0.8.1-beta"}`, exit 0.
+Unknown flags are ignored. Non-`file://` URIs are dropped; relative paths join the launch's cwd.
+
+**Tabs and single instance**: a path already open selects its tab (the picture a tab steps to
+counts); a new path opens a tab at once, `stat`ed behind it (missing → toast "<name> is not there",
+tab closed). Keys: Ctrl+O / Ctrl+T open (portal file picker, filters "Everything ewe Viewer opens",
+PDF, Books and comics, Pictures, Office documents, Text and code), Ctrl+W close (no tab: the
+window), Ctrl+Q quit, Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PageDown / Ctrl+PageUp cycle, Ctrl+1–8 the
+nth tab, Ctrl+9 the last. Drops (files from any app) open tabs ("Drop to open"). Window title
+"<tab title> — ewe Viewer" or "ewe Viewer"; a PDF's metadata Title and a book's title retitle the tab.
+
+**Files on disk**
+
+| file | who | what |
+|---|---|---|
+| `$XDG_DATA_HOME/ewe-viewer/positions.json` | read once, written 800 ms after the last change and on close (temp + rename, 0600) | `{"version":1,"files":{"<path>":{page, zoom ("page-width"/"page-fit"/"auto"/"page-actual"/"<0.1–10>"), mode, rotation, cfi, scroll (0–1), encoding ("auto" or a WHATWG name), at (ms)}}}`, at most 500 files, oldest dropped. **The port reads and writes the same file** (not `ewe-viewer-next`: the positions follow the person across the switch) |
+| WebKit localStorage `ewe-viewer-settings` | small UI settings | `pdfSide`, `pdfNight`, `imageInfo`, `slideSeconds`, `imageChecker`, `mdMode`, `textWrap`, `textFont`, `bookFlow`, `bookTheme`, `bookFont`, `bookToc`, `comicSpread`, `comicCoverAlone`, `comicRtl`, `comicFit`, `sheetHeader`, `docxZoom`. The port keeps them in app state (`$XDG_STATE_HOME/<app id>/settings.json`): WebKit's store is not ours to read, so they start at their defaults once (known difference) |
+| `$XDG_DATA_HOME/recently-used.xbel` | `add_recent` on every open (`exec="'ewe-viewer %u'"`, mime), 30-day prune; the start screen lists the newest 24 that exist and the Viewer can show | the core's `recent` |
+| `$XDG_CACHE_HOME/thumbnails/{normal,large}` | the start screen's picture tiles (read + written, freedesktop) | the core's `thumbs` |
+| `$XDG_CACHE_HOME/ewe-apps/pictures/<md5>-<size>-<mtime>.jpg` | HEIC/HEIF viewable copies (heif-dec) | the core's `picture` |
+| `$TMPDIR/ewe-viewer-<pid>-<n>` | CBR/CB7 pages unpacked (bsdtar/7z/unar) | `comics.rs` |
+
+**What it runs and calls** (all through the core or `commands.rs`; the port keeps each one):
+GIO — `mime_of`, `apps_for {contentType, all}`, `set_default_app`, `launch_with {desktopId|null,
+paths}` (Open with, "Show in folder" = the folder with the default file manager, "Open with the
+default app"), `trash_file` (`g_file_trash`), `open_external` (http/https/mailto only:
+`g_app_info_launch_default_for_uri`); `ewe-conf set desktop.wallpapers.default "<json path>"` then
+`$XDG_CONFIG_HOME/hypr/scripts/wallpaper.sh --reapply` (Set as wallpaper — ewe-conf stays the only
+writer); `wl-copy --type <mime>` < the file (Copy picture); `heif-dec` (HEIC); `bsdtar` → `7z` →
+`lsar`/`unar` (CBR/CB7); the portal file chooser (Open…, Save a copy); print = WebKit's
+`window.print()` (pdf.js renders every page at 150 dpi first; a DOCX prints itself).
+**Send to phone** (branch `feat/send-to-phone` `f979da3`, unmerged in the Tauri app, the spec for
+the port; ewe Files 0.8 already has it natively in `services/phone.rs`): `ewe-mobile --status`
+(cached) → "Send to <phone>" items in the app menu, a tab's menu, the picture's ⋯ and the PDF's ⋯;
+`ewe-mobile --send <path>` with a timeout and toasts.
+
+**Words and looks that other places quote**: About = "ewe Viewer", "Version x · the document and
+picture viewer of the ewe desktop.", engine rows (PDF pdf.js, Books foliate-js, Word docx-preview,
+Spreadsheets SheetJS, Code highlight.js/marked/DOMPurify — the port lists its own engines:
+poppler, Blitz, calamine, …).
+
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/viewer-libewe` (`feat/viewer-libewe` from main `5971cb2`).

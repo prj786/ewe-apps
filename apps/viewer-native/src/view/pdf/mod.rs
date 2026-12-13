@@ -47,6 +47,9 @@ use crate::style;
 
 /// CSS pixels per point: 100 % = 96 dpi, as pdf.js counts.
 const PX: f32 = 96.0 / 72.0;
+/// pdf.js' `MATCH_SCROLL_OFFSET_TOP`: a find hit is scrolled to this far under
+/// the stage's top (CSS px).
+const MATCH_TOP: f32 = 50.0; // ewe-lint: allow
 /// pdf.js' `SCROLLBAR_PADDING` and `VERTICAL_PADDING` for the fits.
 const H_PAD: f32 = 40.0; // ewe-lint: allow
 const V_PAD: f32 = 10.0; // ewe-lint: allow
@@ -631,7 +634,11 @@ impl PdfView {
         let Some((page, rects)) = self.find.hits.get(self.find.current).cloned() else {
             return Task::none();
         };
-        let top = rects.first().map(|r| (r.y0 - 48.0).max(0.0));
+        // pdf.js' scrollMatchIntoView: the hit's top MATCH_TOP px under the stage's
+        // top (`go` puts a page's top a margin under it)
+        let px = PX * self.scale(ctx);
+        let margin = ewe::theme::tokens().size.space_md;
+        let top = rects.first().map(|r| r.y0 - (MATCH_TOP - margin) / px);
         self.go(page, top, ctx, out)
     }
 
@@ -1756,10 +1763,16 @@ impl PdfView {
                 .on_press(Msg::OutlineToggle(path.clone()))
                 .into()
             };
-            let link =
-                ewe::iced::widget::button(text(item.title.clone()).size(s.font_s).line_height(
-                    ewe::iced::widget::text::LineHeight::Absolute(s.line_s.into()),
-                ))
+            // `.pdf-outline-link`: min-height control-sm (a zero-wide strut; a long
+            // title still wraps taller)
+            let label = row![
+                space().width(0).height(s.control_sm - 2.0 * s.space_xxs),
+                text(item.title.clone()).size(s.font_s).line_height(
+                    ewe::iced::widget::text::LineHeight::Absolute(s.line_s.into())
+                ),
+            ]
+            .align_y(Alignment::Center);
+            let link = ewe::iced::widget::button(label)
                 .class(style::quiet_row(true))
                 .padding(Padding {
                     top: s.space_xxs,

@@ -644,6 +644,9 @@ impl App for Viewer {
 
     fn init(core: &Core) -> (Self, Task<Message>) {
         crate::glib::start();
+        // the HTML engine's documents (books, Word) get the app's own font, as the
+        // kit's CSS gave foliate-js and docx-preview: libewe's embedded Geist
+        ewe_html::add_faces(ewe::font::FILES);
         let mut app = Viewer::new(core.window_size);
         app.loaded = false;
         let args = &core.args;

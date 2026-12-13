@@ -10,20 +10,10 @@ description = "ewe Viewer's books without a UI toolkit: EPUB and FB2 read from t
 
 [dependencies]
 # The HTML engine (docs/VIEWER-LIBEWE.md, decision "books, DOCX, Markdown"): Blitz
-# without its shell — Stylo styles, Taffy lays out, Parley shapes, painted on the
-# CPU by vello_cpu. No network of its own: every request goes through the book's
-# gate (src/gate.rs), which answers from the book and nothing else. Pinned
-# exactly: a beta that moves fast (the same pins as ewe Mail's body). `floats`
-# is off upstream by default; books need it.
-blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "floats"] }
-blitz-html = "=0.3.0-beta.7"
-blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
-blitz-traits = "=0.3.0-beta.7"
-anyrender = "0.16"
-# the line boxes' text offsets → the DOM (a place as a CFI); the same version Blitz uses
-parley_web = "=0.1.0"
-anyrender_vello_cpu = "0.20"
-data-url = "0.3"
+# through ewe-html — the one place it is pinned, its gate (the book's files and
+# `data:`, nothing else) and its one font set. A section is laid out and painted on
+# the book's own thread; its DOM is walked through ewe-html's re-exports.
+ewe-html = { workspace = true }
 url = "2"
 # the book's files: EPUB is a zip (the same zip as ewe-viewer-core's comics)
 zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "zstd", "lzma"] }

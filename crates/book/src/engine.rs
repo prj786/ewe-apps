@@ -12,16 +12,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyrender::ImageRenderer;
-use anyrender_vello_cpu::VelloCpuImageRenderer;
-use blitz_dom::{BaseDocument, DocumentConfig, LocalName, Node, NodeId, UserAgentStylesheet};
-use blitz_html::HtmlDocument;
-use blitz_traits::net::NetProvider;
-use blitz_traits::shell::{ColorScheme, Viewport};
+use ewe_html::blitz_dom::{BaseDocument, LocalName, Node, NodeId};
+use ewe_html::blitz_html::HtmlDocument;
+use ewe_html::parley_web;
+use ewe_html::{Frame, Gate};
 
 use crate::book::{Book, Info, Markup, OpenError, resolve};
 use crate::cfi::{self, Cfi, Step};
-use crate::gate::Gate;
+
+pub use ewe_html::Tile;
 
 /// How many laid-out sections a reader keeps (the one read and its neighbours).
 const KEEP: usize = 3;
@@ -188,20 +187,6 @@ impl Laid {
     }
 }
 
-/// A painted stretch of a section: `width` × `height` device pixels, RGBA8.
-#[derive(Clone)]
-pub struct Tile {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
-impl std::fmt::Debug for Tile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Tile({}×{})", self.width, self.height)
-    }
-}
-
 /// Where to go in a section.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
@@ -312,25 +297,14 @@ struct Doc {
     used: u64,
 }
 
-thread_local! {
-    static FONTS: blitz_dom::FontContext = blitz_dom::FontContext::default();
-}
-
-/// What WebKitGTK assumes and Blitz does not: text without a `font-family` is
-/// sans-serif (`WebKitSettings:default-font-family`), as 0.8.1 showed it.
-fn webkit_defaults() -> UserAgentStylesheet {
-    static SHEET: std::sync::LazyLock<UserAgentStylesheet> = std::sync::LazyLock::new(|| {
-        UserAgentStylesheet::parse("html { font-family: sans-serif; }")
-    });
-    SHEET.clone()
-}
-
 /// A book open on this thread.
 pub struct Reader {
     book: Book,
     gate: Arc<Gate>,
     docs: Vec<Doc>,
     tick: u64,
+    /// One painter for the thread's drawings.
+    renderer: Option<ewe_html::doc::Renderer>,
 }
 
 impl std::fmt::Debug for Reader {
@@ -346,12 +320,16 @@ impl Reader {
     }
 
     pub fn new(book: Book) -> Reader {
-        let gate = Arc::new(Gate::new(book.store.clone(), Arc::new(book.fonts.clone())));
+        let gate = Arc::new(crate::gate::new(
+            book.store.clone(),
+            Arc::new(book.fonts.clone()),
+        ));
         Reader {
             book,
             gate,
             docs: Vec::new(),
             tick: 0,
+            renderer: None,
         }
     }
 
@@ -413,37 +391,18 @@ impl Reader {
         let text = crate::xml::decode(&bytes);
         let text = with_style(&text, &look.css(), sec.markup);
         let scale = look.scale.max(0.5);
-        let pw = (look.width * scale).round().max(1.0) as u32;
-        let ph = (look.height * scale).round().max(1.0) as u32;
-        let scheme = if look.paper == Paper::Dark {
-            ColorScheme::Dark
-        } else {
-            ColorScheme::Light
-        };
-        let config = DocumentConfig {
-            viewport: Some(Viewport::new(pw, ph, scale, scheme)),
+        let frame = Frame {
+            width: (look.width * scale).round().max(1.0) as u32,
+            height: (look.height * scale).round().max(1.0) as u32,
+            scale,
+            dark: look.paper == Paper::Dark,
             base_url: info.url_of(section).map(|u| u.to_string()),
-            net_provider: Some(self.gate.clone() as Arc<dyn NetProvider>),
-            font_ctx: Some(FONTS.with(|f| f.clone())),
-            ua_stylesheets: vec![UserAgentStylesheet::default_sheet(), webkit_defaults()],
-            ..Default::default()
         };
-        let mut html = match sec.markup {
-            Markup::Xhtml => HtmlDocument::from_xml(&text, config),
-            Markup::Html => HtmlDocument::from_html(&text, config),
+        let markup = match sec.markup {
+            Markup::Xhtml => ewe_html::Markup::Xhtml,
+            Markup::Html => ewe_html::Markup::Html,
         };
-        // the gate answers at once: the resources are queued, resolving takes them in
-        {
-            let base: &mut BaseDocument = &mut html;
-            base.resolve_at_time_origin();
-            for _ in 0..4 {
-                base.handle_messages();
-                base.resolve_at_frame_time();
-                if !base.has_pending_critical_resources() {
-                    break;
-                }
-            }
-        }
+        let html = ewe_html::doc::load(markup, &text, &frame, self.gate.clone());
         let base: &BaseDocument = &html;
         let height = base.root_element().final_layout().size.height.max(1.0);
         let atoms = collect_atoms(base);
@@ -491,26 +450,19 @@ impl Reader {
     /// Paint `height` CSS px of `section` from `top` down.
     pub fn paint(&mut self, section: usize, look: &Look, top: f32, height: f32) -> Option<Tile> {
         let i = self.doc(section, look).ok()?;
-        let scale = look.scale.max(0.5);
-        let pw = (look.width * scale).round().max(1.0) as u32;
-        let ph = (height * scale).round().max(1.0) as u32;
         let base: &mut BaseDocument = &mut self.docs[i].html;
-        base.set_viewport_scroll(blitz_dom::Point {
+        let r = ewe_html::Rect {
             x: 0.0,
-            y: f64::from(top),
-        });
-        let mut renderer = VelloCpuImageRenderer::new(pw, ph);
-        let mut rgba = Vec::with_capacity((pw * ph * 4) as usize);
-        renderer.render_to_vec(
-            |scene| blitz_paint::paint_scene(scene, base, f64::from(scale), pw, ph, 0, 0),
-            &mut rgba,
-        );
-        base.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
-        Some(Tile {
-            width: pw,
-            height: ph,
-            rgba,
-        })
+            y: top,
+            w: look.width,
+            h: height,
+        };
+        Some(ewe_html::doc::paint(
+            base,
+            &mut self.renderer,
+            r,
+            look.scale.max(0.5),
+        ))
     }
 
     /// Where `target` is in `section`.

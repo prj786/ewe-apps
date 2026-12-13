@@ -1930,17 +1930,10 @@ dependencies = [
 name = "ewe-book"
 version = "0.8.1-beta"
 dependencies = [
- "anyrender",
- "anyrender_vello_cpu",
- "blitz-dom",
- "blitz-html",
- "blitz-paint",
- "blitz-traits",
- "data-url",
  "encoding_rs",
+ "ewe-html",
  "html-escape",
  "image",
- "parley_web",
  "percent-encoding",
  "roxmltree 0.21.2",
  "sha1",
@@ -2039,7 +2032,9 @@ dependencies = [
  "blitz-traits",
  "data-url",
  "parley",
+ "parley_web",
  "tokio",
+ "url",
 ]
 
 [[package]]

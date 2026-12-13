@@ -97,7 +97,8 @@ impl DocxView {
             line_px: s.line_md,
             radius_px: ewe::theme::tokens().shape.slight,
         };
-        // the page's own font, as the kit's CSS gave docx-preview
+        // the page's own font (Geist, as the kit's CSS gave docx-preview): the app
+        // gave the engine its faces at start; a test's window may not have
         ewe_html::add_faces(ewe::font::FILES);
         let p = path.clone();
         let paper = Arc::new(std::sync::Mutex::new(Vec::new()));

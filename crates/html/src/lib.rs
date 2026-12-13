@@ -1,37 +1,51 @@
 //! HTML documents drawn on the CPU: Blitz (Stylo styles, Taffy lays out,
 //! Parley shapes text) painting through anyrender_vello_cpu into RGBA tiles —
 //! the engine of ewe Mail's spike (`spike/html-body`, docs/SPIKE-HTML.md),
-//! grown into a worker that keeps documents alive.
+//! ewe Viewer's ONE HTML engine: Word documents through [`Engine`], books
+//! (`ewe-book`) through [`doc`] on their own threads. The Blitz crates are
+//! pinned here and nowhere else (`=0.3.0-beta.7`); a user that walks the DOM
+//! takes them from this crate's re-exports.
 //!
-//! - **One thread for every document.** A Blitz document holds raw pointers
-//!   (it is not `Send`), so documents are made, laid out, painted and dropped on
-//!   one worker thread (started on first use), which also keeps the font
-//!   collection warm: the system-font scan happens once per process, not per
-//!   document. An [`Engine`] is a handle to one document there; dropping it lets
-//!   the document go.
+//! - **The gate** ([`gate::Gate`]). Every request a document makes goes through
+//!   it: Blitz has no network of its own (no `blitz-net`), so what the gate does
+//!   not answer does not exist. It answers `data:` URLs and the caller's own
+//!   scheme (a book's `book://`) and nothing else — no `http(s)`, no `file:`;
+//!   what it refused is listed.
+//! - **One font set** ([`fonts`]): the system's fonts scanned once per process,
+//!   with the app's own faces ([`add_faces`]) added before them.
+//! - **One thread for every Word document.** A Blitz document holds raw
+//!   pointers (it is not `Send`), so documents are made, laid out, painted and
+//!   dropped on one worker thread (started on first use). An [`Engine`] is a
+//!   handle to one document there; dropping it lets the document go.
 //! - **Paint what is asked, newest first.** [`Engine::paint`] queues a tile (a
 //!   rectangle of the laid-out document in CSS px, at a scale); the queue is
 //!   newest-first and forgets: a tile no longer [`Engine::want`]ed is answered
 //!   `None` without painting, so a fling through a long document never builds a
 //!   backlog. The layout is done once, at scale 1; tiles are painted at any
 //!   scale from it (zoom and the screen's scale cost a paint, not a layout).
-//! - **The gate.** Every request a document makes goes through [`Gate`]: Blitz
-//!   has no network of its own (no `blitz-net`), so what the gate does not
-//!   answer does not exist. It answers `data:` URLs and nothing else — no
-//!   `http(s)`, no `file:`; what it refused is listed in [`Layout::blocked`].
 //!
 //! Answers are futures (`tokio::sync::oneshot`): an app awaits them in its own
 //! runtime (iced's `Task::future`).
 
+pub mod doc;
+pub mod fonts;
+pub mod gate;
+
+pub use doc::{Frame, Markup};
+pub use fonts::add_faces;
+pub use gate::{Answer, Gate, Source};
+
+// the engine's own crates, for a user that walks the laid-out DOM (books)
+pub use blitz_dom;
+pub use blitz_html;
+pub use parley_web;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
-use anyrender::ImageRenderer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
-use blitz_dom::{BaseDocument, DocumentConfig};
+use blitz_dom::BaseDocument;
 use blitz_html::HtmlDocument;
-use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
-use blitz_traits::shell::{ColorScheme, Viewport};
 
 /// A rectangle in CSS px from the document's top left.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -67,8 +81,7 @@ pub struct Layout {
     pub anchors: HashMap<String, Rect>,
     /// What the gate refused.
     pub blocked: Vec<String>,
-    /// Milliseconds: parse, then resolve + layout.
-    pub ms_parse: f64,
+    /// Milliseconds to parse, resolve and lay out.
     pub ms_layout: f64,
 }
 
@@ -82,11 +95,17 @@ impl Layout {
 }
 
 /// Painted pixels: RGBA8, `width` × `height`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Tile {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Tile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Tile({}×{})", self.width, self.height)
+    }
 }
 
 /// A document to lay out.
@@ -99,89 +118,23 @@ pub struct Job {
     pub boxes: Vec<String>,
 }
 
-/// The only way out of a document: `data:` URLs, nothing else.
-#[derive(Default)]
-pub struct Gate {
-    blocked: Mutex<Vec<String>>,
-}
-
-impl Gate {
-    pub fn blocked(&self) -> Vec<String> {
-        self.blocked.lock().map(|b| b.clone()).unwrap_or_default()
-    }
-}
-
-impl NetProvider for Gate {
-    fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
-        let url = request.url.clone();
-        if url.scheme() == "data" {
-            match data_url::DataUrl::process(url.as_str())
-                .ok()
-                .and_then(|d| d.decode_to_vec().ok())
-            {
-                Some((body, _)) => handler.bytes(url.to_string(), Bytes::from(body)),
-                None => handler.error(url.to_string(), "a damaged data: URL".into()),
-            }
-            return;
-        }
-        // http(s), file:, anything else: there is no network here
-        if let Ok(mut b) = self.blocked.lock() {
-            b.push(url.to_string());
-        }
-        handler.error(url.to_string(), "refused".into());
-    }
-}
-
-/// Faces the app brings (its own font, embedded), added before the system's.
-static FACES: OnceLock<&'static [&'static [u8]]> = OnceLock::new();
-
-/// Give documents the app's own faces — libewe embeds Geist as static TTFs
-/// (`ewe::font::FILES`), while the system's copy is a variable WOFF2 the font
-/// scan cannot read. Call once, before the first document.
-pub fn add_faces(faces: &'static [&'static [u8]]) {
-    let _ = FACES.set(faces);
-}
-
-thread_local! {
-    /// One font collection for the worker: fonts are scanned once.
-    static FONTS: blitz_dom::FontContext = {
-        let mut ctx = blitz_dom::FontContext::default();
-        for face in FACES.get().copied().unwrap_or_default() {
-            let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(*face);
-            ctx.collection
-                .register_fonts(parley::fontique::Blob::new(data), None);
-        }
-        ctx
-    };
-}
-
-/// Parse and lay out a document on this thread.
+/// Parse and lay out a document on this thread (at scale 1, in the light).
 fn open(job: &Job) -> (HtmlDocument, Layout) {
-    let gate = Arc::new(Gate::default());
+    let gate = Arc::new(Gate::new());
     let t0 = std::time::Instant::now();
-    let w = job.width.max(1.0).round() as u32;
-    let mut doc = HtmlDocument::from_html(
-        &job.html,
-        DocumentConfig {
-            viewport: Some(Viewport::new(w, 800, 1.0, ColorScheme::Light)),
-            base_url: Some("about:blank".into()),
-            net_provider: Some(gate.clone() as Arc<dyn NetProvider>),
-            font_ctx: Some(FONTS.with(|f| f.clone())),
-            ..Default::default()
-        },
-    );
-    let ms_parse = t0.elapsed().as_secs_f64() * 1000.0;
-    let t1 = std::time::Instant::now();
+    let frame = Frame {
+        width: job.width.max(1.0).round() as u32,
+        height: 800,
+        scale: 1.0,
+        dark: false,
+        base_url: None,
+    };
+    let mut doc = doc::load(Markup::Html, &job.html, &frame, gate.clone());
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let base: &mut BaseDocument = &mut doc;
-    // the gate answers at once: the resources are queued, resolving takes them in
-    base.resolve_at_time_origin();
-    base.handle_messages();
-    base.resolve_at_frame_time();
-    let ms_layout = t1.elapsed().as_secs_f64() * 1000.0;
     let mut layout = measure(base, &job.boxes);
-    layout.blocked = gate.blocked();
-    layout.ms_parse = ms_parse;
-    layout.ms_layout = ms_layout;
+    layout.blocked = gate.refused();
+    layout.ms_layout = ms;
     (doc, layout)
 }
 
@@ -266,34 +219,6 @@ fn measure(doc: &mut BaseDocument, wanted: &[String]) -> Layout {
 /// vello_cpu's scene is `u16`-sized: a tile is never taller or wider than this.
 pub const MAX_TILE_PX: u32 = 8192;
 
-/// Paint one rectangle of a laid-out document at `scale` (device px per CSS px).
-fn paint_rect(
-    doc: &mut BaseDocument,
-    renderer: &mut Option<VelloCpuImageRenderer>,
-    r: Rect,
-    scale: f32,
-) -> Tile {
-    let pw = ((r.w * scale).round() as u32).clamp(1, MAX_TILE_PX);
-    let ph = ((r.h * scale).round() as u32).clamp(1, MAX_TILE_PX);
-    doc.set_viewport_scroll(blitz_dom::Point {
-        x: r.x as f64,
-        y: r.y as f64,
-    });
-    let renderer = renderer.get_or_insert_with(|| VelloCpuImageRenderer::new(pw, ph));
-    renderer.resize(pw, ph);
-    let mut rgba = Vec::with_capacity((pw * ph * 4) as usize);
-    renderer.render_to_vec(
-        |scene| blitz_paint::paint_scene(scene, doc, scale as f64, pw, ph, 0, 0),
-        &mut rgba,
-    );
-    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
-    Tile {
-        width: pw,
-        height: ph,
-        rgba,
-    }
-}
-
 /// Lay out and paint a whole document on this thread, in tiles of `tile` CSS
 /// px (tests, one-off pictures).
 pub fn render_once(job: &Job, scale: f32, tile: f32) -> (Layout, Vec<(Rect, Tile)>) {
@@ -308,7 +233,7 @@ pub fn render_once(job: &Job, scale: f32, tile: f32) -> (Layout, Vec<(Rect, Tile
             w: layout.width,
             h: tile.min(layout.height - y),
         };
-        tiles.push((r, paint_rect(&mut doc, &mut renderer, r, scale)));
+        tiles.push((r, doc::paint(&mut doc, &mut renderer, r, scale)));
         y += tile;
     }
     (layout, tiles)
@@ -394,7 +319,7 @@ fn worker(hub: &'static Hub) {
                     continue;
                 };
                 let (x, y, w, h, s100) = key;
-                let tile = paint_rect(
+                let tile = doc::paint(
                     doc,
                     &mut docs.renderer,
                     Rect {
@@ -506,7 +431,7 @@ impl Engine {
             let tile = docs
                 .docs
                 .get_mut(&id)
-                .map(|d| paint_rect(d, &mut docs.renderer, r, scale));
+                .map(|d| doc::paint(d, &mut docs.renderer, r, scale));
             let _ = tx.send(tile);
         }));
         h.ready.notify_one();

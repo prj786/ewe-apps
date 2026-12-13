@@ -200,7 +200,7 @@ fn the_gate_refuses_the_network_and_files_outside_the_book() {
     }
     // the gate itself, for every scheme
     let book = ewe_book::Book::open(&p).unwrap();
-    let gate = ewe_book::gate::Gate::new(book.store.clone(), Arc::new(Default::default()));
+    let gate = ewe_book::gate::new(book.store.clone(), Arc::new(Default::default()));
     for u in [
         "file:///etc/hostname",
         "https://example.org/a.png",

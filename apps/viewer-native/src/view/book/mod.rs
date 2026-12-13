@@ -217,6 +217,11 @@ pub struct BookView {
     tick: u64,
     /// The place in view, as a CFI (what is remembered, and kept through a relayout).
     pub cfi: Option<String>,
+    /// The place a relayout goes back to: set by the reader's own moves, not
+    /// by a relayout's landing (which starts its screen a little earlier), so
+    /// text size steps do not creep backwards (foliate's `#anchor`).
+    anchor: Option<String>,
+    anchored: bool,
     cfi_seq: u64,
     resize_seq: u64,
     relayout_due: bool,
@@ -281,6 +286,8 @@ impl BookView {
             drawing: HashSet::new(),
             tick: 0,
             cfi: None,
+            anchor: None,
+            anchored: false,
             cfi_seq: 0,
             resize_seq: 0,
             relayout_due: false,
@@ -656,9 +663,11 @@ impl BookView {
             w.forget(look);
         }
         let section = self.going.as_ref().map_or(self.section, |g| g.0);
+        self.anchored = true;
         let target = self
-            .cfi
+            .anchor
             .as_deref()
+            .or(self.cfi.as_deref())
             .and_then(cfi::parse)
             .filter(|c| c.section() == Some(section))
             .map(Target::Cfi)
@@ -775,6 +784,20 @@ impl BookView {
     }
 
     fn handle(&mut self, msg: Msg, ctx: &Ctx, out: &mut Vec<Out>) -> Task<Msg> {
+        // the reader moved: where they are now is what a relayout keeps
+        if matches!(
+            msg,
+            Msg::Turn(_)
+                | Msg::Home
+                | Msg::End
+                | Msg::Go(..)
+                | Msg::Link(_)
+                | Msg::Click
+                | Msg::Wheel(_)
+                | Msg::Scrolled(_)
+        ) {
+            self.anchored = false;
+        }
         match msg {
             Msg::Opened(r) => match *r {
                 Ok(info) => {
@@ -805,6 +828,7 @@ impl BookView {
                     let (section, target) = match saved.cfi.as_deref().and_then(cfi::parse) {
                         Some(c) if c.section().is_some_and(|s| s < n) => {
                             self.cfi = saved.cfi.clone();
+                            self.anchor = saved.cfi.clone();
                             (c.section().unwrap_or(start), Target::Cfi(c))
                         }
                         _ => (start, Target::Start),
@@ -913,6 +937,9 @@ impl BookView {
                     && let Some(c) = c
                 {
                     self.cfi = Some(c.clone());
+                    if !self.anchored {
+                        self.anchor = Some(c.clone());
+                    }
                     out.push(Out::Remember(
                         self.path.clone(),
                         Position {

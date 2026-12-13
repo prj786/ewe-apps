@@ -485,6 +485,16 @@ fn settle(app: &mut Viewer, r: &mut Reader) {
     }
 }
 
+/// Answer the view's last "where is this" (the CFI it remembers).
+fn answer_cfi(app: &mut Viewer, r: &mut Reader) {
+    let ctx = app.ctx(true);
+    let v = book_of(app);
+    let look = v.look_for(&ctx);
+    let (seq, section, top) = (v.cfi_seq(), v.section, v.top());
+    let c = r.cfi_at(section, &look, top);
+    send(app, book::Msg::Cfi(seq, c));
+}
+
 fn going(v: &BookView) -> Option<usize> {
     v.going_to().map(|g| g.0)
 }
@@ -748,4 +758,37 @@ fn a_narrow_window_folds_the_layout_and_the_text_size_into_more() {
     assert!(!ui.has_text("Scroll"), "the layout is in ⋯");
     assert!(!ui.has_text("100%"), "the text size is in ⋯");
     assert!(ui.has_text("The Test Flock"));
+}
+
+#[test]
+fn text_size_steps_keep_the_place_and_do_not_creep() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = epub(dir.path(), "flock.epub", 1, 60, "");
+    let mut app = Viewer::new(SIZE);
+    let mut r = book_tab(&mut app, &p, &[]);
+    for _ in 0..5 {
+        key(
+            &mut app,
+            Key::Named(Named::ArrowRight),
+            None,
+            Modifiers::empty(),
+        );
+    }
+    answer_cfi(&mut app, &mut r);
+    let (page, cfi) = (book_of(&app).page, book_of(&app).cfi.clone().unwrap());
+    assert_eq!(page, 10);
+    for d in ["=", "=", "-", "-", "=", "-"] {
+        key(
+            &mut app,
+            Key::Character(d.into()),
+            d.chars().next(),
+            Modifiers::CTRL,
+        );
+        settle(&mut app, &mut r);
+        answer_cfi(&mut app, &mut r);
+    }
+    let v = book_of(&app);
+    assert_eq!(v.font, 100);
+    assert_eq!(v.page, page, "back at 100 %, the same screen");
+    assert_eq!(v.cfi.as_deref(), Some(cfi.as_str()));
 }

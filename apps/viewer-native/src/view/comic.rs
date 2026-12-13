@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use ewe::iced::keyboard::key::Named;
 use ewe::iced::mouse::ScrollDelta;
-use ewe::iced::widget::{image as iced_image, mouse_area};
+use ewe::iced::widget::{image as iced_image, mouse_area, responsive};
 use ewe::iced::{ContentFit, Point, Subscription, Task};
 use ewe::prelude::*;
 use ewe::theme::{Container, bg, color, rounded, shadow};
@@ -35,6 +35,8 @@ use crate::app::{Ctx, Out};
 pub const CACHE_BYTES: usize = 128 * 1024 * 1024;
 /// Pages kept around the one in view (`ComicView.tsx`: "keep ~12 pages").
 const KEEP: usize = 6;
+/// Pages are decoded this much larger than the room is reckoned.
+const SLACK: f32 = 1.05; // ewe-lint: allow
 /// Read ahead of the page in view, in this order (`[1, 2, -1, -2, 3, 4]`).
 const AHEAD: [i64; 6] = [1, 2, -1, -2, 3, 4];
 
@@ -302,7 +304,8 @@ impl ComicView {
     fn target(&self, ctx: &Ctx) -> (u32, u32) {
         let (w, h) = self.room(ctx);
         let w = if self.shown().len() > 1 { w / 2.0 } else { w };
-        let k = ctx.scale.max(1.0);
+        // a little more than the room is reckoned at: never drawn up
+        let k = ctx.scale.max(1.0) * SLACK;
         let (w, h) = ((w * k).ceil() as u32, (h * k).ceil() as u32);
         match self.fit {
             Fit::Page => (w, h),
@@ -537,8 +540,8 @@ impl ComicView {
                 if !matches!(self.status, Status::Ready) {
                     return Task::none();
                 }
-                let (w, _) = self.room(ctx);
-                let left = self.pointer.is_some_and(|p| p.x < w / 2.0);
+                // the stage's left half (the pointer is in the stage's own px)
+                let left = self.pointer.is_some_and(|p| p.x < ctx.size.width / 2.0);
                 let back = left != self.rtl;
                 self.update(if back { Msg::Prev } else { Msg::Next }, ctx, out)
             }
@@ -685,15 +688,11 @@ impl ComicView {
         let words = |w: &'static str| text(w).size(s.font_s);
         let line = row![
             switch(self.cover_alone)
-                .label("Cover on its own")
                 .size(ControlSize::Sm)
                 .on_toggle(Msg::CoverAlone),
             words("Cover on its own"),
             space().width(s.space_md - s.space_s),
-            switch(self.rtl)
-                .label("Right to left (manga)")
-                .size(ControlSize::Sm)
-                .on_toggle(Msg::Rtl),
+            switch(self.rtl).size(ControlSize::Sm).on_toggle(Msg::Rtl),
             words("Right to left"),
         ]
         .spacing(s.space_s)
@@ -727,7 +726,8 @@ impl ComicView {
                     .center(Length::Fill)
                     .into()
             }
-            Status::Ready => self.pages_view(ctx),
+            // laid out in the room the stage really has
+            Status::Ready => responsive(move |room| self.pages_view(room)).into(),
         };
         let stage = container(inner)
             .class(stage_look())
@@ -745,8 +745,8 @@ impl ComicView {
 
     /// The pages in view, side by side: fitted into the room (fit page) or as
     /// wide as it (fit width, scrolling down).
-    fn pages_view(&self, ctx: &Ctx) -> Element<'_, Msg> {
-        let (rw, rh) = self.room(ctx);
+    fn pages_view(&self, room: ewe::iced::Size) -> Element<'_, Msg> {
+        let (rw, rh) = (room.width.max(1.0), room.height.max(1.0));
         let shown = self.shown();
         let share = if shown.len() > 1 { rw / 2.0 } else { rw };
         let mut line = row![].spacing(0).align_y(Alignment::Center);

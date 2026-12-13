@@ -374,6 +374,11 @@ fn make_theme(night: bool) -> ewe::Theme {
     }
     c.border_strong = Rgba::TRANSPARENT;
     c.text_muted = c.text_primary;
+    // a read-only field (iced's disabled look): no fill, no line, its words
+    // as they are (pdf.js' `[disabled]`)
+    c.surface_raised = Rgba::TRANSPARENT;
+    c.border_subtle = Rgba::TRANSPARENT;
+    c.text_disabled = c.text_primary;
     t.shape.field_border_width = BORDER;
     t.shape.primary = t.shape.slight.min(BORDER);
     ewe::Theme::new(t)
@@ -503,13 +508,15 @@ pub fn widgets<'a>(
             }
             _ => continue,
         };
+        // pdf.js' `[disabled]`: a read-only field has no fill
+        let fill = editable;
         let boxed = container(el)
             .width(b.width)
             .height(b.height)
             .clip(true)
-            .class(ewe::theme::Container::custom(|t: &ewe::Theme| {
+            .class(ewe::theme::Container::custom(move |t: &ewe::Theme| {
                 ewe::iced::widget::container::Style {
-                    background: Some(bg(t.tokens().color.surface_sunken)),
+                    background: fill.then(|| bg(t.tokens().color.surface_sunken)),
                     ..Default::default()
                 }
             }));

@@ -7,9 +7,35 @@ use ewe::widget::{column, container, divider, ellipsis, row, vertical_divider};
 
 use crate::style;
 
-/// The bar around `content` (a row of tools), with the line under it.
+/// A bar's whole height, its line included. `.view-toolbar` is border-box
+/// with a `min-height` of `bar-height`: a bar of tools only (the PDF's) is
+/// `bar-height` with its line inside; a bar with a `.view-title` (the name over
+/// its meta line: pictures, text, books, comics, sheets, Word) grows by the
+/// line to `bar-height` + 1 (measured on 0.8.1's shots: the line at y 79 and 80
+/// under the 40 px header).
+pub fn height(titled: bool) -> f32 {
+    let t = ewe::theme::tokens();
+    if titled {
+        t.size.bar_height + t.shape.border_1
+    } else {
+        t.size.bar_height
+    }
+}
+
+/// The bar around `content` (a row of tools with a [`title`]), with the line
+/// under it: [`height`]`(true)` in all.
 pub fn bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    let s = &ewe::theme::tokens().size;
+    framed(content, true)
+}
+
+/// A bar of tools only (no title, the PDF's): [`height`]`(false)` in all.
+pub fn tools_bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    framed(content, false)
+}
+
+fn framed<'a, M: 'a>(content: impl Into<Element<'a, M>>, titled: bool) -> Element<'a, M> {
+    let t = ewe::theme::tokens();
+    let s = &t.size;
     column![
         container(content)
             .class(style::raised())
@@ -19,7 +45,7 @@ pub fn bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
                 bottom: 0.0,
                 left: s.space_xs,
             })
-            .height(s.bar_height)
+            .height(height(titled) - t.shape.border_1)
             .width(Length::Fill)
             .align_y(Alignment::Center)
             .clip(true),

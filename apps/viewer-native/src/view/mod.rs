@@ -188,7 +188,8 @@ fn header(app: &Viewer) -> Element<'_, Message> {
             bottom: 0.0,
             left: s.space_md,
         })
-        .height(s.bar_height)
+        // `.app-header`: bar-height with its line inside (border-box)
+        .height(s.bar_height - t.shape.border_1)
         .width(Length::Fill)
         .align_y(Alignment::Center)
         .into()
@@ -294,12 +295,17 @@ fn about(core: &Core) -> ewe::widget::Dialog<'_, Message> {
             core.version
         ))
         .push(key_value([
+            // 0.8.1's rows in its order, each with the port's own engine
             kv("PDF", "poppler (GPL-2.0 or GPL-3.0)"),
-            kv("Toolkit", "libewe, on iced (MIT)"),
-            kv("Pictures", "image-rs (MIT), resvg (Apache-2.0), libheif"),
-            kv("Text", "encoding_rs, chardetng (Apache-2.0 / MIT)"),
+            kv("Books", "Blitz, Stylo (MIT / Apache-2.0, MPL-2.0)"),
             kv("Word", "Blitz, Stylo (MIT / Apache-2.0, MPL-2.0)"),
-            kv("Spreadsheets", "ewe-office: xlsx, ods, xls, csv (GPL-3.0)"),
+            kv("Spreadsheets", "calamine (MIT)"),
+            kv(
+                "Code",
+                "pulldown-cmark (MIT), encoding_rs, chardetng (Apache-2.0 / MIT)",
+            ),
+            kv("Pictures", "image-rs (MIT), resvg (Apache-2.0), libheif"),
+            kv("Toolkit", "libewe, on iced (MIT)"),
         ]))
         .on_close(Message::About(false))
 }

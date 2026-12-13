@@ -344,7 +344,7 @@ impl BookView {
         let line = if side > 0.0 { t.shape.border_1 } else { 0.0 };
         Size::new(
             (ctx.size.width - side - line).max(1.0),
-            (ctx.size.height - t.size.bar_height - t.shape.border_1 - t.shape.border_2).max(1.0),
+            (ctx.size.height - super::toolbar::height(true) - t.shape.border_2).max(1.0),
         )
     }
 

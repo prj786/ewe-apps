@@ -725,6 +725,69 @@ def xbel(home, paths):
     write(os.path.join(home, ".local/share/recently-used.xbel"), "\n".join(out) + "\n")
 
 
+def locked(path):
+    """A one-page PDF locked with the user password "ewe" (RC4 40-bit, R2) — the
+    document tests/pdfx.rs writes (the password scene)."""
+    import hashlib
+    pad_bytes = bytes([0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56,
+                       0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80,
+                       0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A])
+
+    def rc4(key, data):
+        s = list(range(256))
+        j = 0
+        for i in range(256):
+            j = (j + s[i] + key[i % len(key)]) % 256
+            s[i], s[j] = s[j], s[i]
+        i = j = 0
+        out = bytearray()
+        for b in data:
+            i = (i + 1) % 256
+            j = (j + s[i]) % 256
+            s[i], s[j] = s[j], s[i]
+            out.append(b ^ s[(s[i] + s[j]) % 256])
+        return bytes(out)
+
+    def pad(pw):
+        return pw + pad_bytes[:32 - len(pw)]
+
+    user, owner = pad(b"ewe"), pad(b"shepherd")
+    o = rc4(hashlib.md5(owner).digest()[:5], user)
+    p = -4
+    ident = b"ewe-viewer-tests"
+    key = hashlib.md5(user + o + p.to_bytes(4, "little", signed=True) + ident).digest()[:5]
+    u = rc4(key, pad_bytes)
+
+    def objkey(n):
+        return hashlib.md5(key + bytes([n & 255, (n >> 8) & 255, (n >> 16) & 255, 0, 0])).digest()[:10]
+
+    enc = rc4(objkey(5), b"BT /F1 24 Tf 72 700 Td (Locked page) Tj ET")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+        b"/Resources << /Font << /F1 4 0 R >> >> >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d >>\nstream\n" % len(enc) + enc + b"\nendstream",
+        b"<< /Filter /Standard /V 1 /R 2 /O <%s> /U <%s> /P %d >>"
+        % (o.hex().upper().encode(), u.hex().upper().encode(), p),
+    ]
+    out = bytearray(b"%PDF-1.7\n")
+    offs = []
+    for i, ob in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + ob + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for of in offs:
+        out += b"%010d 00000 n \n" % of
+    h = ident.hex().upper().encode()
+    out += b"trailer\n<< /Size %d /Root 1 0 R /Encrypt 6 0 R /ID [<%s> <%s>] >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1, h, h, x)
+    with open(path, "wb") as f:
+        f.write(out)
+
+
 def main():
     out = sys.argv[1]
     big = "--big" in sys.argv
@@ -734,6 +797,7 @@ def main():
     os.makedirs(docs, exist_ok=True)
     guide(os.path.join(docs, "guide.pdf"))
     form(os.path.join(docs, "form.pdf"))
+    locked(os.path.join(docs, "locked.pdf"))
     epub(os.path.join(docs, "flock.epub"))
     fb2(os.path.join(docs, "flock.fb2"))
     cbz(os.path.join(docs, "comic.cbz"))

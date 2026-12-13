@@ -178,7 +178,7 @@ impl DocxView {
     fn stage(&self, ctx: &Ctx) -> Size {
         self.viewport.unwrap_or(Size::new(
             ctx.size.width,
-            (ctx.size.height - ewe::theme::tokens().size.bar_height).max(0.0),
+            (ctx.size.height - super::super::toolbar::height(true)).max(0.0),
         ))
     }
 

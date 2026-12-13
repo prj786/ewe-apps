@@ -59,6 +59,20 @@ the shot (default 2.5).
 | other | letter.odt | |
 | open-with | guide.pdf --open-with | 3.5 |
 
+## The slices' extra scenes (phase 2, shot in phase 3)
+
+States 0.8.1 reaches with the same flags that the first table did not hold: a locked PDF
+(`locked.pdf`, password `ewe`, from `viewer-fixtures.py`), filled form fields, the form at
+night and narrow, a spread turned to its second page.
+
+| scene | arguments | wait |
+|---|---|---|
+| x-pdf-locked | locked.pdf | 5 |
+| x-pdf-form-filled | form.pdf --fill=name=Shaun --fill=agree=true | 5 |
+| x-pdf-form-night | form.pdf --night | 5 |
+| x-pdf-form-w560 | form.pdf --shot-width=560 | 5 |
+| x-comic-spread-p2 | comic.cbz --spread --page=2 | 5 |
+
 The port's scenes are the same names, reached with `--shot=<scene>` plus the same arguments
 (the flags are real: the port honours them), so `ref/<scene>-<theme>.png` and
 `new/<scene>-<theme>.png` sit side by side.

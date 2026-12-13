@@ -161,7 +161,7 @@ impl ImageView {
         };
         ewe::iced::Size::new(
             (ctx.size.width - info).max(1.0),
-            (ctx.size.height - s.bar_height - 1.0).max(1.0),
+            (ctx.size.height - toolbar::height(true)).max(1.0),
         )
     }
 

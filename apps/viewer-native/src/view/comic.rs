@@ -292,7 +292,7 @@ impl ComicView {
     /// stage's padding (logical px).
     fn room(&self, ctx: &Ctx) -> (f32, f32) {
         let s = &ewe::theme::tokens().size;
-        let mut h = ctx.size.height - s.bar_height - 1.0 - 2.0 * s.space_s;
+        let mut h = ctx.size.height - toolbar::height(true) - 2.0 * s.space_s;
         if self.spread {
             h -= s.control_sm + 2.0 * s.space_xs + 1.0;
         }

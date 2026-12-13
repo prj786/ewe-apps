@@ -372,7 +372,7 @@ impl PdfView {
         let s = &ewe::theme::tokens().size;
         let mut h = ctx.size.height;
         if !self.presenting {
-            h -= s.bar_height + 1.0;
+            h -= toolbar::height(false);
             if self.find.open {
                 h -= s.control_sm + 2.0 * s.space_xs + 1.0;
             }
@@ -1476,7 +1476,7 @@ impl PdfView {
             ))
             .on_enter(Msg::AskPhones),
         );
-        toolbar::bar(bar.width(Length::Fill))
+        toolbar::tools_bar(bar.width(Length::Fill))
     }
 
     fn zoom_menu(&self, scale: f32) -> ewe::widget::Menu<'_, Msg> {

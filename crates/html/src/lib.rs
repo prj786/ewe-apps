@@ -119,7 +119,7 @@ pub struct Job {
 }
 
 /// Parse and lay out a document on this thread (at scale 1, in the light).
-fn open(job: &Job) -> (HtmlDocument, Layout) {
+fn open(job: &Job) -> Result<(HtmlDocument, Layout), String> {
     let gate = Arc::new(Gate::new());
     let t0 = std::time::Instant::now();
     let frame = Frame {
@@ -129,13 +129,13 @@ fn open(job: &Job) -> (HtmlDocument, Layout) {
         dark: false,
         base_url: None,
     };
-    let mut doc = doc::load(Markup::Html, &job.html, &frame, gate.clone());
+    let mut doc = doc::load(Markup::Html, &job.html, &frame, gate.clone())?;
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let base: &mut BaseDocument = &mut doc;
     let mut layout = measure(base, &job.boxes);
     layout.blocked = gate.refused();
     layout.ms_layout = ms;
-    (doc, layout)
+    Ok((doc, layout))
 }
 
 fn rect_of(b: &blitz_dom::BoundingRect) -> Rect {
@@ -221,8 +221,12 @@ pub const MAX_TILE_PX: u32 = 8192;
 
 /// Lay out and paint a whole document on this thread, in tiles of `tile` CSS
 /// px (tests, one-off pictures).
-pub fn render_once(job: &Job, scale: f32, tile: f32) -> (Layout, Vec<(Rect, Tile)>) {
-    let (mut doc, layout) = open(job);
+pub fn render_once(
+    job: &Job,
+    scale: f32,
+    tile: f32,
+) -> Result<(Layout, Vec<(Rect, Tile)>), String> {
+    let (mut doc, layout) = open(job)?;
     let mut renderer = None;
     let mut tiles = Vec::new();
     let mut y = 0.0;
@@ -236,7 +240,7 @@ pub fn render_once(job: &Job, scale: f32, tile: f32) -> (Layout, Vec<(Rect, Tile
         tiles.push((r, doc::paint(&mut doc, &mut renderer, r, scale)));
         y += tile;
     }
-    (layout, tiles)
+    Ok((layout, tiles))
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +287,7 @@ fn hub() -> &'static Hub {
         }));
         let _ = std::thread::Builder::new()
             .name("ewe-html".into())
+            .stack_size(doc::STACK)
             .spawn(move || worker(hub));
         hub
     })
@@ -381,10 +386,10 @@ impl Engine {
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
         lock(h).jobs.push_back(Box::new(move |docs: &mut Docs| {
-            let answer = make().map(|job| {
-                let (doc, layout) = open(&job);
+            let answer = make().and_then(|job| {
+                let (doc, layout) = open(&job)?;
                 docs.docs.insert(id, doc);
-                layout
+                Ok(layout)
             });
             let _ = tx.send(answer);
         }));
@@ -462,7 +467,7 @@ mod tests {
              <img src=\"data:image/png;base64,{png}\" style=\"width:20px;height:20px;display:block\">\
              <section class=\"page\" id=\"two\" style=\"height:50px\"><a href=\"https://ewe.example/\">a link</a></section></body></html>"
         );
-        let (layout, tiles) = render_once(&job(&html), 1.0, 1024.0);
+        let (layout, tiles) = render_once(&job(&html), 1.0, 1024.0).expect("laid out");
         let blocked = layout.blocked.join(" ");
         assert!(blocked.contains("https://example.com/a.css"), "{blocked}");
         assert!(
@@ -487,6 +492,42 @@ mod tests {
             .iter()
             .any(|p| p[0] > 200 && p[1] < 60 && p[2] < 60 && p[3] > 200);
         assert!(red, "the data: picture was drawn");
+    }
+
+    #[test]
+    fn a_document_nested_too_deeply_is_refused_before_blitz_resolves_it() {
+        // 800 nested <div>s overflowed a 2 MiB stack in Blitz; the markup's depth
+        // is read before any parser sees it (here on a 2 MiB thread)
+        let r = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(|| {
+                let html = format!(
+                    "<body>{}x{}</body>",
+                    "<div>".repeat(800),
+                    "</div>".repeat(800)
+                );
+                render_once(&job(&html), 1.0, 512.0).map(|(l, _)| l.height)
+            })
+            .expect("a thread")
+            .join()
+            .expect("the thread lived");
+        assert_eq!(r.unwrap_err(), "This is nested too deeply to show.");
+        // within the cap it lays out — on a thread with the stack the app gives
+        // Blitz (a debug build's frames are large)
+        let ok = std::thread::Builder::new()
+            .stack_size(doc::STACK)
+            .spawn(|| {
+                let html = format!(
+                    "<body>{}x{}</body>",
+                    "<div>".repeat(200),
+                    "</div>".repeat(200)
+                );
+                render_once(&job(&html), 1.0, 512.0).is_ok()
+            })
+            .expect("a thread")
+            .join()
+            .expect("the thread lived");
+        assert!(ok);
     }
 
     #[test]

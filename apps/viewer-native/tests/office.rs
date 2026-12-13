@@ -285,7 +285,8 @@ fn word_tables_pictures_footnotes_links_and_pages() {
         },
         1.0,
         1024.0,
-    );
+    )
+    .expect("laid out");
     assert_eq!(layout.boxes.len(), 2);
     assert!(layout.boxes[0].h >= 1122.0, "a page is at least its paper");
     assert!(
@@ -866,4 +867,60 @@ fn stray_end_tags_in_a_worksheet_do_not_panic() {
         let r = std::panic::catch_unwind(|| ewe_office::sheet::read(&p));
         assert!(r.is_ok(), "reading stray{i}.xlsx panicked");
     }
+}
+
+/// A Word document whose body is `body` (the review's probe shape).
+fn crafted_docx(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let p = dir.join(name);
+    let doc = format!("<w:document xmlns:w=\"{W}\"><w:body>{body}</w:body></w:document>");
+    zip(
+        &p,
+        &[
+            (
+                "_rels/.rels",
+                rels(&[("r1", "officeDocument", "word/document.xml")]).as_bytes(),
+            ),
+            ("word/document.xml", doc.as_bytes()),
+        ],
+    );
+    p
+}
+
+#[test]
+fn deeply_nested_word_documents_are_refused_not_a_crash() {
+    // ~10 000 nested <w:sdt><w:sdtContent> (blocks) or <w:smartTag> (runs) recursed
+    // the converter off a 2 MiB stack on the shared HTML worker: every Word tab
+    // and the app gone. Refused by depth before converting; shown on 2 MiB.
+    let dir = tempfile::tempdir().unwrap();
+    let blocks = format!(
+        "{}<w:p><w:r><w:t>deep</w:t></w:r></w:p>{}",
+        "<w:sdt><w:sdtContent>".repeat(10_000),
+        "</w:sdtContent></w:sdt>".repeat(10_000)
+    );
+    let runs = format!(
+        "<w:p>{}<w:r><w:t>deep</w:t></w:r>{}</w:p>",
+        "<w:smartTag>".repeat(20_000),
+        "</w:smartTag>".repeat(20_000)
+    );
+    for (name, body) in [("blocks.docx", blocks), ("runs.docx", runs)] {
+        let p = crafted_docx(dir.path(), name, &body);
+        let r = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || ewe_office::docx::convert(&p, &Default::default()).map(|h| h.html.len()))
+            .unwrap()
+            .join()
+            .expect("the thread lived");
+        assert_eq!(
+            r,
+            Err("This document is nested too deeply to show.".to_string()),
+            "{name}"
+        );
+    }
+    // a few levels are fine
+    let p = crafted_docx(
+        dir.path(),
+        "fine.docx",
+        "<w:sdt><w:sdtContent><w:p><w:r><w:t>fine</w:t></w:r></w:p></w:sdtContent></w:sdt>",
+    );
+    assert!(ewe_office::docx::convert(&p, &Default::default()).is_ok());
 }

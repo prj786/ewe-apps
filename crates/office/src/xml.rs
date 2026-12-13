@@ -15,6 +15,40 @@ use std::io::Read;
 /// The most text kept for the parser (a row of two million cells is not kept whole).
 pub const KEEP_LIMIT: usize = 32 * 1024 * 1024;
 
+/// Elements nested deeper than this are refused: a crafted file (800 nested
+/// `<div>`s, 10 000 nested `<w:sdt>`s) would recurse a converter — or Blitz
+/// after it — off its thread's stack, and that kills the whole app.
+pub const MAX_DEPTH: usize = 512;
+
+/// How deep `doc`'s nodes nest (one pass in document order, each node one
+/// deeper than its parent; never recursed).
+pub fn depth(doc: &roxmltree::Document<'_>) -> usize {
+    let mut depths: Vec<u32> = Vec::new();
+    let mut max = 0;
+    for n in doc.descendants() {
+        let d = n
+            .parent()
+            .and_then(|p| depths.get(p.id().get_usize()))
+            .map_or(0, |d| d + 1);
+        let i = n.id().get_usize();
+        if depths.len() <= i {
+            depths.resize(i + 1, 0);
+        }
+        depths[i] = d;
+        max = max.max(d);
+    }
+    max as usize
+}
+
+/// Parse `text`, refusing elements nested deeper than [`MAX_DEPTH`].
+pub fn parse(text: &str) -> Result<roxmltree::Document<'_>, String> {
+    let doc = roxmltree::Document::parse(text).map_err(|e| e.to_string())?;
+    if depth(&doc) > MAX_DEPTH {
+        return Err("it is nested too deeply to show".into());
+    }
+    Ok(doc)
+}
+
 /// Elements named `local` (any prefix) beyond the first `keep` under one
 /// parent are left out; `stop` = stop reading at the first one left out (a
 /// worksheet has nothing after its rows that the viewer needs).

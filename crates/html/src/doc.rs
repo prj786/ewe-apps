@@ -43,9 +43,134 @@ fn webkit_defaults() -> UserAgentStylesheet {
     SHEET.clone()
 }
 
+/// Elements nested deeper than this are refused before Blitz styles or lays
+/// them out: its resolve recurses down the tree (`propagate_damage_flags`), and
+/// 800 nested `<div>`s overflowed a 2 MiB stack — a crash that takes every tab
+/// with it. The threads that run Blitz also get [`STACK`].
+pub const MAX_DEPTH: usize = 512;
+
+/// The stack every thread that parses, converts or lays out a document gets.
+pub const STACK: usize = 64 << 20;
+
+/// How deep the parsed DOM nests (walked with a stack of its own).
+pub fn dom_depth(doc: &BaseDocument) -> usize {
+    let mut max = 0;
+    let mut stack = vec![(doc.root_node().id, 0usize)];
+    while let Some((id, d)) = stack.pop() {
+        max = max.max(d);
+        if let Some(node) = doc.get_node(id) {
+            stack.extend(node.children.iter().map(|c| (*c, d + 1)));
+        }
+    }
+    max
+}
+
+/// Elements that never take children (HTML) or whose end tag is optional: a
+/// sloppy page's unclosed `<p>`s are not nesting (the parser closes them).
+const FLAT: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr", "p", "li", "dt", "dd", "option", "optgroup", "tr", "td", "th", "thead",
+    "tbody", "tfoot", "colgroup", "rb", "rt", "rp", "rtc",
+];
+/// Elements whose content is text up to their own end tag (HTML).
+const RAW: &[&str] = &[
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes",
+];
+
+/// How deep `text`'s elements nest, read off the markup before any parser
+/// sees it (a parser — Blitz's too — recurses on what nests; 200 000 nested
+/// `<div>`s fit in a few KB of zip). Stops counting past `limit`. Comments,
+/// CDATA, processing instructions and the DOCTYPE are skipped; for HTML, the
+/// [`FLAT`] elements do not count and [`RAW`] elements' text is skipped.
+pub fn markup_depth(text: &str, markup: Markup, limit: usize) -> usize {
+    let b = text.as_bytes();
+    let html = markup == Markup::Html;
+    let (mut i, mut depth, mut max) = (0usize, 0usize, 0usize);
+    let find = |from: usize, needle: &[u8]| -> usize {
+        b.get(from..)
+            .and_then(|r| r.windows(needle.len()).position(|w| w == needle))
+            .map_or(b.len(), |p| from + p + needle.len())
+    };
+    while let Some(lt) = b.get(i..).and_then(|r| r.iter().position(|c| *c == b'<')) {
+        i += lt;
+        let rest = &b[i..];
+        if rest.starts_with(b"<!--") {
+            i = find(i + 4, b"-->");
+            continue;
+        }
+        if rest.starts_with(b"<![CDATA[") {
+            i = find(i + 9, b"]]>");
+            continue;
+        }
+        if rest.starts_with(b"<!") || rest.starts_with(b"<?") {
+            i = find(i + 2, b">");
+            continue;
+        }
+        let close = rest.get(1) == Some(&b'/');
+        let name_from = i + 1 + usize::from(close);
+        let name_len = b[name_from..]
+            .iter()
+            .position(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/')
+            .unwrap_or(b.len() - name_from);
+        let name = text
+            .get(name_from..name_from + name_len)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        // the tag's end, quotes respected
+        let mut q: Option<u8> = None;
+        let mut end = b.len();
+        for (k, c) in b[name_from + name_len..].iter().enumerate() {
+            match (q, *c) {
+                (Some(x), c) if c == x => q = None,
+                (Some(_), _) => {}
+                (None, b'"' | b'\'') => q = Some(*c),
+                (None, b'>') => {
+                    end = name_from + name_len + k + 1;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let empty = end >= 2 && b.get(end - 2) == Some(&b'/');
+        i = end;
+        if name.is_empty() || !name.as_bytes()[0].is_ascii_alphabetic() {
+            continue;
+        }
+        let local = name.rsplit(':').next().unwrap_or(&name);
+        if html && FLAT.contains(&local) {
+            continue;
+        }
+        if close {
+            depth = depth.saturating_sub(1);
+        } else if !empty {
+            if html && RAW.contains(&local) {
+                // its text runs to its own end tag
+                let end_tag = format!("</{local}");
+                i = text
+                    .get(i..)
+                    .and_then(|r| r.to_ascii_lowercase().find(&end_tag))
+                    .map_or(b.len(), |p| i + p);
+                continue;
+            }
+            depth += 1;
+            max = max.max(depth);
+            if max > limit {
+                return max;
+            }
+        }
+    }
+    max
+}
+
 /// Parse `text`, then resolve and lay it out; every request goes through
-/// `gate` (which answers at once, so a few rounds take everything in).
-pub fn load(markup: Markup, text: &str, frame: &Frame, gate: Arc<Gate>) -> HtmlDocument {
+/// `gate` (which answers at once, so a few rounds take everything in). A
+/// document nested deeper than [`MAX_DEPTH`] is refused before it is styled.
+pub fn load(
+    markup: Markup,
+    text: &str,
+    frame: &Frame,
+    gate: Arc<Gate>,
+) -> Result<HtmlDocument, String> {
     let config = DocumentConfig {
         viewport: Some(Viewport::new(
             frame.width.max(1),
@@ -68,10 +193,18 @@ pub fn load(markup: Markup, text: &str, frame: &Frame, gate: Arc<Gate>) -> HtmlD
         ua_stylesheets: vec![UserAgentStylesheet::default_sheet(), webkit_defaults()],
         ..Default::default()
     };
+    // refused before any parser sees it (parsers recurse on what nests), and
+    // the parsed tree checked again (what the markup count could not see)
+    if markup_depth(text, markup, MAX_DEPTH) > MAX_DEPTH {
+        return Err("This is nested too deeply to show.".into());
+    }
     let mut doc = match markup {
         Markup::Xhtml => HtmlDocument::from_xml(text, config),
         Markup::Html => HtmlDocument::from_html(text, config),
     };
+    if dom_depth(&doc) > MAX_DEPTH {
+        return Err("This is nested too deeply to show.".into());
+    }
     {
         let base: &mut BaseDocument = &mut doc;
         base.resolve_at_time_origin();
@@ -83,7 +216,7 @@ pub fn load(markup: Markup, text: &str, frame: &Frame, gate: Arc<Gate>) -> HtmlD
             }
         }
     }
-    doc
+    Ok(doc)
 }
 
 /// The painter a thread keeps between drawings.
@@ -115,5 +248,37 @@ pub fn paint(
         width: pw,
         height: ph,
         rgba,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_markup_depth_is_read_without_a_parser() {
+        let d = |t: &str, m| markup_depth(t, m, 10_000);
+        assert_eq!(d("<a><b><c/></b><d>x</d></a>", Markup::Xhtml), 2);
+        assert_eq!(
+            d(
+                "<!-- <a><a><a> --><![CDATA[<b><b>]]><?pi <c>?><a x='>'>y</a>",
+                Markup::Xhtml
+            ),
+            1
+        );
+        // HTML: void elements, unclosed paragraphs and raw text do not nest
+        assert_eq!(
+            d(
+                "<html><body><p>a<p>b<br><img src=x><div><script>if (a<b) { '<div><div>' }</script></div>",
+                Markup::Html
+            ),
+            3
+        );
+        assert_eq!(d(&"<div>".repeat(600), Markup::Html), 600);
+        // it stops counting past the limit
+        assert_eq!(
+            markup_depth(&"<div>".repeat(200_000), Markup::Html, 512),
+            513
+        );
     }
 }

@@ -71,6 +71,9 @@ impl Worker {
         let s = shared.clone();
         let spawned = std::thread::Builder::new()
             .name("viewer-book".into())
+            // Blitz recurses down a section's tree (its depth is capped at
+            // ewe_html::doc::MAX_DEPTH; the stack has room well past it)
+            .stack_size(ewe_html::doc::STACK)
             .spawn(move || {
                 let mut reader = match Reader::open(&path) {
                     Ok(r) => r,

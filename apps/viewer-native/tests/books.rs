@@ -792,3 +792,69 @@ fn text_size_steps_keep_the_place_and_do_not_creep() {
     assert_eq!(v.page, page, "back at 100 %, the same screen");
     assert_eq!(v.cfi.as_deref(), Some(cfi.as_str()));
 }
+
+// ---------------------------------------------------------------------------
+// Crafted books (the security review of 2b55415)
+// ---------------------------------------------------------------------------
+
+/// A one-chapter EPUB whose chapter is `xhtml` (the review's probe shape).
+fn crafted_epub(dir: &Path, xhtml: &str) -> PathBuf {
+    let path = dir.join("crafted.epub");
+    let f = std::fs::File::create(&path).unwrap();
+    let mut z = zip::ZipWriter::new(f);
+    let o = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (n, b) in [
+        ("mimetype", &b"application/epub+zip"[..]),
+        (
+            "META-INF/container.xml",
+            br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+        ),
+        (
+            "OEBPS/content.opf",
+            br#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#,
+        ),
+        ("OEBPS/c1.xhtml", xhtml.as_bytes()),
+    ] {
+        z.start_file(n, o).unwrap();
+        z.write_all(b).unwrap();
+    }
+    z.finish().unwrap();
+    path
+}
+
+fn nested_divs(n: usize) -> String {
+    format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><body>{}deep{}</body></html>"#,
+        "<div>".repeat(n),
+        "</div>".repeat(n)
+    )
+}
+
+#[test]
+fn a_deeply_nested_chapter_is_refused_not_a_crash() {
+    // 800 nested <div>s overflowed the book worker's 2 MiB stack inside Blitz's
+    // resolve (SIGSEGV: every tab gone). Refused before Blitz styles it — shown
+    // here on a 2 MiB thread, as the worker had.
+    let dir = tempfile::tempdir().unwrap();
+    for n in [800, 20_000] {
+        let p = crafted_epub(dir.path(), &nested_divs(n));
+        let r = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                let mut reader = Reader::open(&p).unwrap();
+                reader
+                    .layout(0, &look(600.0, 800.0, 100))
+                    .map(|l| l.pages.len())
+            })
+            .unwrap()
+            .join()
+            .expect("the thread lived");
+        let e = r.expect_err("refused");
+        assert!(e.contains("nested too deeply"), "{e}");
+    }
+    // a chapter well inside the cap still reads
+    let p = crafted_epub(dir.path(), &nested_divs(100));
+    let mut reader = Reader::open(&p).unwrap();
+    assert!(reader.layout(0, &look(600.0, 800.0, 100)).is_ok());
+}

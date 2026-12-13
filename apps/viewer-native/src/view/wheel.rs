@@ -101,8 +101,10 @@ mod tests {
                 t + Duration::from_millis(500 + i * 10),
             );
         }
-        // 200 px down: four steps, not one per event and not one per swipe
-        assert_eq!(steps, 4);
+        // 200 px in 8 px events: a step each time 50 px are passed (the count starts
+        // again at each step, as wheel.ts does: 56, 112, 168) — not one per event,
+        // not one per swipe
+        assert_eq!(steps, 3);
     }
 
     #[test]

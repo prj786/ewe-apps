@@ -78,16 +78,46 @@ pub fn entities_as_numbers(text: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-/// Parse `text` as XML, tolerating a DOCTYPE and HTML's named entities.
+/// Elements nested deeper than this are refused: a crafted file (800 nested
+/// `<div>`s, 10 000 nested `<w:sdt>`s) would recurse a converter — or Blitz
+/// after it — off its thread's stack, and that kills the whole app.
+pub const MAX_DEPTH: usize = 512;
+
+/// How deep `doc`'s nodes nest (one pass in document order, each node one
+/// deeper than its parent; never recursed).
+pub fn depth(doc: &roxmltree::Document<'_>) -> usize {
+    let mut depths: Vec<u32> = Vec::new();
+    let mut max = 0;
+    for n in doc.descendants() {
+        let d = n
+            .parent()
+            .and_then(|p| depths.get(p.id().get_usize()))
+            .map_or(0, |d| d + 1);
+        let i = n.id().get_usize();
+        if depths.len() <= i {
+            depths.resize(i + 1, 0);
+        }
+        depths[i] = d;
+        max = max.max(d);
+    }
+    max as usize
+}
+
+/// Parse `text` as XML, tolerating a DOCTYPE and HTML's named entities;
+/// deeper than [`MAX_DEPTH`] is refused.
 pub fn parse(text: &str) -> Result<roxmltree::Document<'_>, String> {
-    roxmltree::Document::parse_with_options(
+    let doc = roxmltree::Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {
             allow_dtd: true,
             ..roxmltree::ParsingOptions::default()
         },
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    if depth(&doc) > MAX_DEPTH {
+        return Err("it is nested too deeply to show".into());
+    }
+    Ok(doc)
 }
 
 /// Collapse white space as `normalizeWhitespace` does (foliate).

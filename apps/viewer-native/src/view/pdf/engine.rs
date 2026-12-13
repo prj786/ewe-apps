@@ -133,6 +133,8 @@ impl Engine {
             let (path, password) = (path.clone(), password.clone());
             std::thread::Builder::new()
                 .name("viewer-pdf-text".into())
+                // poppler's parser recurses on what a crafted PDF nests
+                .stack_size(ewe_html::doc::STACK)
                 .spawn(move || {
                     let opened = Document::open(&path, password.as_ref().map(Secret::expose));
                     // the secret goes as soon as the document is open
@@ -183,6 +185,7 @@ impl Engine {
             let (path, password) = (path.clone(), password.clone());
             let _ = std::thread::Builder::new()
                 .name(format!("viewer-pdf-draw-{n}"))
+                .stack_size(ewe_html::doc::STACK)
                 .spawn(move || {
                     let opened = Document::open(&path, password.as_ref().map(Secret::expose));
                     drop(password);

@@ -625,7 +625,7 @@ struct Styles {
 impl Styles {
     fn read(xml: Option<&str>, theme: &Theme) -> Styles {
         let mut s = Styles::default();
-        let Some(doc) = xml.and_then(|x| roxmltree::Document::parse(x).ok()) else {
+        let Some(doc) = xml.and_then(|x| crate::xml::parse(x).ok()) else {
             return s;
         };
         let root = doc.root_element();
@@ -760,7 +760,7 @@ struct Numbering {
 impl Numbering {
     fn read(xml: Option<&str>) -> Numbering {
         let mut n = Numbering::default();
-        let Some(doc) = xml.and_then(|x| roxmltree::Document::parse(x).ok()) else {
+        let Some(doc) = xml.and_then(|x| crate::xml::parse(x).ok()) else {
             return n;
         };
         let root = doc.root_element();
@@ -954,7 +954,7 @@ impl Package {
         let Some(text) = self.text(&path) else {
             return HashMap::new();
         };
-        let Ok(doc) = roxmltree::Document::parse(&text) else {
+        let Ok(doc) = crate::xml::parse(&text) else {
             return HashMap::new();
         };
         doc.descendants()
@@ -1874,7 +1874,7 @@ impl Writer<'_> {
         let Some(xml) = self.pkg.text(part) else {
             return String::new();
         };
-        let Ok(doc) = roxmltree::Document::parse(&xml) else {
+        let Ok(doc) = crate::xml::parse(&xml) else {
             return String::new();
         };
         // its pictures and links are its own part's relationships
@@ -1911,7 +1911,7 @@ fn notes_of(w: &mut Writer, part: Option<String>, tag: &str) -> HashMap<String, 
     let Some(xml) = part.and_then(|p| w.pkg.text(&p)) else {
         return out;
     };
-    let Ok(doc) = roxmltree::Document::parse(&xml) else {
+    let Ok(doc) = crate::xml::parse(&xml) else {
         return out;
     };
     for n in doc
@@ -1978,8 +1978,13 @@ pub fn convert_bytes(bytes: Vec<u8>, page: &Page) -> Result<Html, String> {
     let xml = pkg
         .text(&main)
         .ok_or_else(|| "This file is not a Word document.".to_string())?;
-    let doc =
-        roxmltree::Document::parse(&xml).map_err(|e| format!("The document is damaged ({e})."))?;
+    let doc = crate::xml::parse(&xml).map_err(|e| {
+        if e.contains("nested too deeply") {
+            "This document is nested too deeply to show.".to_string()
+        } else {
+            format!("The document is damaged ({e}).")
+        }
+    })?;
     let rels = pkg.rels(&main);
     let find = |kind: &str| {
         rels.values()
@@ -1989,7 +1994,7 @@ pub fn convert_bytes(bytes: Vec<u8>, page: &Page) -> Result<Html, String> {
     let theme = {
         let mut t = Theme::default();
         if let Some(x) = find("/theme").and_then(|p| pkg.text(&p))
-            && let Ok(d) = roxmltree::Document::parse(&x)
+            && let Ok(d) = crate::xml::parse(&x)
         {
             for (tag, slot) in [("majorFont", 0), ("minorFont", 1)] {
                 let face = d
@@ -2013,7 +2018,7 @@ pub fn convert_bytes(bytes: Vec<u8>, page: &Page) -> Result<Html, String> {
     let footnotes_part = find("/footnotes");
     let endnotes_part = find("/endnotes");
     let title = pkg.text("docProps/core.xml").and_then(|x| {
-        let d = roxmltree::Document::parse(&x).ok()?;
+        let d = crate::xml::parse(&x).ok()?;
         d.descendants()
             .find(|n| n.tag_name().name() == "title")
             .and_then(|n| n.text())

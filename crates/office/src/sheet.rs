@@ -332,7 +332,7 @@ fn ods(zip: &mut Zip) -> Result<Vec<Sheet>, String> {
     // every table keeps its first rows (row elements, repeats aside)
     let xml = crate::xml::read_filtered(f, "table-row", MAX_ROWS + 1, false, PART_LIMIT)
         .map_err(|e| e.to_string())?;
-    let doc = roxmltree::Document::parse(&xml).map_err(|_| not_a_workbook())?;
+    let doc = crate::xml::parse(&xml).map_err(|_| not_a_workbook())?;
     let mut out = Vec::new();
     for table in doc.descendants().filter(|n| {
         n.tag_name().name() == "table"

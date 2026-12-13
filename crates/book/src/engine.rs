@@ -402,7 +402,7 @@ impl Reader {
             Markup::Xhtml => ewe_html::Markup::Xhtml,
             Markup::Html => ewe_html::Markup::Html,
         };
-        let html = ewe_html::doc::load(markup, &text, &frame, self.gate.clone());
+        let html = ewe_html::doc::load(markup, &text, &frame, self.gate.clone())?;
         let base: &BaseDocument = &html;
         let height = base.root_element().final_layout().size.height.max(1.0);
         let atoms = collect_atoms(base);

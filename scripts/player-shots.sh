@@ -55,6 +55,14 @@ declare -A S=(
   [fill]="3|$v --scene=fill"
   [zoom]="3|$v --scene=zoom"
   [drop]="2.5|--scene=drop"
+  # the music view's own (phase 2's music slice)
+  [music-artists]="4|--scene=music-artists"
+  [music-artist]="4|--scene=music-artist"
+  [music-queue]="4|--scene=music-queue"
+  [music-playlists]="4|--scene=music-playlists"
+  [music-search]="4|--scene=music-search"
+  [music-menu]="4|--scene=music-menu"
+  [music-empty]="5|--scene=music-albums"
   # links (0.8.1 reached these without a flag: a page and a yt-dlp, below)
   [getting]="2.5|'{L}'"
   [error-link]="3|'{L}'"
@@ -68,7 +76,10 @@ declare -A E=(
   [error-link]="EWE_PLAYER_YTDLP=/nonexistent"
   [error-link-private]="EWE_PLAYER_YTDLP=$lk/yt-dlp-private"
   [error-link-mpv]="EWE_PLAYER_YTDLP=$lk/yt-dlp-split"
+  # an empty music folder: "No music yet"
+  [music-empty]="EWE_MUSIC_DIR=$base/empty-music"
 )
+mkdir -p "$base/empty-music"
 ORDER=(start controls subs subs-menu subs-encoding audio-menu playlist playlist-w500 mini m3u error
   music-albums music-album music-songs music-now music-playing music-w720 music-w520 music-w420
   bar-w560 bar-w470 bar-w370 bar-w300 getting error-link)

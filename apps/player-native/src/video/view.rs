@@ -545,7 +545,7 @@ impl Player {
                             .font(f)
                             .align_x(Horizontal::Center),
                     )
-                    .padding([0.0, s.space_xs])
+                    // `::cue`: the box hugs the words (WebKit gives it no padding)
                     .class(style::cue()),
                 );
             }
@@ -555,11 +555,14 @@ impl Player {
         let stage_h = self.video.stage.height.max(1) as f32;
         let (align, pad) = match self.state.video.sub_position {
             SubPosition::Bottom => {
+                // WebKit's cue line sits on the video's bottom edge, lifted by
+                // `--vp-cue-lift` (the bar's height + space-md) while the bar shows — no
+                // margin of its own (measured against 0.8.1: the bar up and hidden)
                 let lift = if bar_up { bar_height + s.space_md } else { 0.0 };
                 (
                     Vertical::Bottom,
                     Padding {
-                        bottom: s.space_md + lift,
+                        bottom: lift,
                         ..Padding::ZERO
                     },
                 )

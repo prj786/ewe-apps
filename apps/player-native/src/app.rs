@@ -1142,12 +1142,23 @@ impl App for Player {
         match self.shot {
             // a smaller root inside cage's fixed output (`--shot-width` / `--shot-height`)
             Some(_) => {
+                // the rest of the output painted BESIDE and BELOW the root, never under it:
+                // the stage is a hole the video's sub-surface shows through
                 let size = self.root_size();
-                container(container(root).width(size.width).height(size.height))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .class(style::fill(|c| c.surface_base))
-                    .into()
+                let rest = || {
+                    container(Space::new())
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .class(style::fill(|c| c.surface_base))
+                };
+                column![
+                    row![
+                        container(root).width(size.width).height(size.height),
+                        rest().height(size.height)
+                    ],
+                    rest()
+                ]
+                .into()
             }
             None => root,
         }

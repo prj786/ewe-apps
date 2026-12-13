@@ -822,3 +822,48 @@ fn a_word_document_prints_through_the_one_print_path_which_refuses_in_tests() {
         .unwrap_or_default();
     assert_eq!(out, vec![Err(ewe_viewer_next::print::REFUSED.to_string())]);
 }
+
+// ---------------------------------------------------------------------------
+// Crafted files (the security review of 2b55415): each answers, none kills the app
+// ---------------------------------------------------------------------------
+
+/// A workbook whose one worksheet is `sheet` (the review's probe shape).
+fn crafted_workbook(dir: &Path, name: &str, sheet: &[u8]) -> PathBuf {
+    let p = dir.join(name);
+    let wb = format!(
+        "<workbook xmlns=\"{S}\" xmlns:r=\"{R}\"><sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+    );
+    zip(
+        &p,
+        &[
+            (
+                "_rels/.rels",
+                rels(&[("r1", "officeDocument", "xl/workbook.xml")]).as_bytes(),
+            ),
+            ("xl/workbook.xml", wb.as_bytes()),
+            (
+                "xl/_rels/workbook.xml.rels",
+                rels(&[("rId1", "worksheet", "worksheets/sheet1.xml")]).as_bytes(),
+            ),
+            ("xl/worksheets/sheet1.xml", sheet),
+        ],
+    );
+    p
+}
+
+#[test]
+fn stray_end_tags_in_a_worksheet_do_not_panic() {
+    // 1.1 KB: `</a></b>` before the root aborted 0.8.1-port builds ("the root count")
+    let dir = tempfile::tempdir().unwrap();
+    for (i, sheet) in [
+        &br#"<?xml version="1.0"?></a></b><worksheet><sheetData><row r="1"><c r="A1" t="str"><v>x</v></c></row></sheetData></worksheet>"#[..],
+        &br#"<?xml version="1.0"?></a><row r="1"><c r="A1" t="str"><v>x</v></c></row><worksheet><sheetData><row r="2"><c r="A2" t="str"><v>y</v></c></row></sheetData></worksheet>"#[..],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = crafted_workbook(dir.path(), &format!("stray{i}.xlsx"), sheet);
+        let r = std::panic::catch_unwind(|| ewe_office::sheet::read(&p));
+        assert!(r.is_ok(), "reading stray{i}.xlsx panicked");
+    }
+}

@@ -166,7 +166,7 @@ pub fn read_csv(path: &Path) -> Result<(Sheet, String), String> {
 type Zip = zip::ZipArchive<std::fs::File>;
 
 /// Parts are never read past this (a zip bomb stays a small one).
-const PART_LIMIT: u64 = 512 * 1024 * 1024;
+const PART_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// A part's target relative to the folder of the part that names it.
 pub(crate) fn resolve(base: &str, target: &str) -> String {

@@ -1736,24 +1736,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ewe-desktop"
-version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
-dependencies = [
- "fluent-bundle",
- "fluent-syntax",
- "futures-lite",
- "notify 8.2.2",
- "percent-encoding",
- "roxmltree 0.20.0",
- "serde",
- "serde_json",
- "toml 1.2.1+spec-1.1.0",
- "unic-langid",
- "zbus 5.19.0",
-]
-
-[[package]]
 name = "ewe-files-app"
 version = "0.8.1-beta"
 dependencies = [
@@ -1766,7 +1748,7 @@ dependencies = [
  "gstreamer-app",
  "gstreamer-video",
  "image",
- "libewe 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87)",
+ "libewe",
  "libloading 0.8.9",
  "resvg",
  "serde",
@@ -1843,7 +1825,7 @@ dependencies = [
  "gstreamer-app",
  "gstreamer-video",
  "image",
- "libewe 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
+ "libewe",
  "lofty",
  "raw-window-handle",
  "rusqlite",
@@ -1872,16 +1854,6 @@ version = "0.1.0-alpha.1"
 source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
  "ewe-theme",
- "notify 8.2.2",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ewe-tokens"
-version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
-dependencies = [
  "notify 8.2.2",
  "serde",
  "serde_json",
@@ -3173,7 +3145,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3919,33 +3891,8 @@ name = "libewe"
 version = "0.1.0-alpha.1"
 source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
- "ewe-desktop 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
- "ewe-tokens 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
- "iced",
- "iced_test",
- "image",
- "jiff 1.1.0",
- "md-5",
- "png 0.18.1",
- "raw-window-handle",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "smithay-client-toolkit 0.20.0",
- "tokio",
- "unicode-segmentation",
- "wayland-backend",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "libewe"
-version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
-dependencies = [
- "ewe-desktop 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87)",
- "ewe-tokens 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87)",
+ "ewe-desktop",
+ "ewe-tokens",
  "iced",
  "iced_test",
  "image",

@@ -33,9 +33,9 @@ serde_json = "1"
 # iced's software renderer with libewe's fixes (the clip mask filled once per clip,
 # a shadow clipped to the damage, damage regions merged): libewe carries the patched
 # crate in third_party/iced_tiny_skia, and every app on libewe patches it in the same
-# way until iced ships the fixes. The rev is the one the Files app pins for libewe.
+# way until iced ships the fixes. The rev is the one every libewe app here pins (apps/files, apps/viewer-native).
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "9fc1fe4b4134c26012a74cee5e9713a85c7a9c87" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
 # softbuffer 0.4.8 with its Wayland buffers in ARGB8888 (libewe's third_party/softbuffer,
 # README.ewe.md there): ewe Player's window is see-through where the video sub-surface
 # below it shows. Opaque windows (ewe Files) are unchanged — every pixel's alpha is 255.

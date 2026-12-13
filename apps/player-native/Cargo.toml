@@ -17,8 +17,8 @@ name = "ewe-player-next"
 path = "src/main.rs"
 
 [dependencies]
-# libewe main 0fa4886 (the rev the other ports of 2026-12-13 pin). The workspace's
-# [patch.crates-io] iced_tiny_skia stays at ewe Files' rev until Files moves (see the plan)
+# libewe main 0fa4886: the rev every libewe app of the workspace pins, with the root
+# [patch.crates-io] iced_tiny_skia and softbuffer (ARGB8888) at the same rev
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-player-core = { workspace = true }

@@ -1051,3 +1051,59 @@ fn a_song_that_does_not_play_says_so_in_the_bar_and_a_toast() {
     send(&mut p, Msg::Toggle);
     assert_ne!(p.music.token(), t);
 }
+
+#[test]
+fn fifty_thousand_songs_build_only_the_rows_in_view() {
+    setup();
+    let tracks: Vec<Track> = (0..50_000)
+        .map(|i| {
+            track(
+                &format!("/big/{:03}/{i:05}.mp3", i / 12),
+                &format!("Artist {:03}", i / 120),
+                &format!("Album {:03}", i / 12),
+                (i % 12) as u32 + 1,
+                &format!("Song {i:05}"),
+            )
+        })
+        .collect();
+    let t0 = Instant::now();
+    let c = Catalog::build(vec!["/big".into()], tracks, Vec::new(), false);
+    let built = t0.elapsed();
+    assert_eq!((c.albums.len(), c.artists.len()), (4167, 417));
+    let mut p = player();
+    send(&mut p, Msg::Library(Arc::new(c), true));
+    send(&mut p, Msg::Nav(MusicView::Songs));
+    let core = test::core::<Player>();
+    let t0 = Instant::now();
+    let mut ui = test::dark().app(&p, &core);
+    let first = t0.elapsed();
+    assert!(ui.has_text("Song 00000") && ui.has_text("Song 00010"));
+    assert!(
+        !ui.has_text("Song 00040"),
+        "far below the window: not built"
+    );
+    assert!(!ui.has_text("Song 49999"));
+    drop(ui);
+    // scrolled to the middle: the rows there, and none of the top
+    let h = ewe_player_native::music::rows::row_height();
+    p.music.scroll = (25_000.0 * h, 500.0);
+    let mut ui = test::dark().app(&p, &core);
+    assert!(ui.has_text("Song 25000") && !ui.has_text("Song 00000"));
+    drop(ui);
+    // the album grid: 4167 tiles, a few rows of them built
+    send(&mut p, Msg::Nav(MusicView::Albums));
+    let t0 = Instant::now();
+    let mut ui = test::dark().app(&p, &core);
+    let grid = t0.elapsed();
+    assert!(ui.has_text("Album 000") && !ui.has_text("Album 400"));
+    // a search of 50 000 songs
+    drop(ui);
+    let t0 = Instant::now();
+    send(&mut p, Msg::Query("song 4999".into()));
+    let searched = t0.elapsed();
+    // 04999, 14999, 24999, 34999, 44999 and 49990–49999
+    assert_eq!(p.music.found.len(), 15);
+    eprintln!(
+        "50 000 songs: catalog {built:?} (a worker's), songs page {first:?}, album grid {grid:?}, search {searched:?} (debug build)"
+    );
+}

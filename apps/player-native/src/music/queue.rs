@@ -20,7 +20,7 @@ pub fn queue_page(p: &Player) -> Element<'_, Message> {
     if music.queue.is_empty() {
         return scroller(
             p,
-            empty_line("The queue is empty. Play an album or add files.".into()),
+            empty_line(p, "The queue is empty. Play an album or add files.".into()),
         );
     }
     let shuffle = p.state.music.shuffle;

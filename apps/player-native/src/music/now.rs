@@ -191,7 +191,7 @@ pub fn now_page(p: &Player) -> Element<'_, Message> {
     let s = &tk.size;
     let music = &p.music;
     let Some(track) = music.current() else {
-        return scroller(p, empty_line("Nothing is playing.".into()));
+        return scroller(p, empty_line(p, "Nothing is playing.".into()));
     };
     let label = if track.album.is_empty() {
         track.title.as_str()

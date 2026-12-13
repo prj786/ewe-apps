@@ -55,7 +55,8 @@ pub fn playlists_page(p: &Player) -> Element<'_, Message> {
         );
         return scroller(
             p,
-            ewe::iced::widget::column![actions, empty_line(words)].width(ewe::iced::Length::Fill),
+            ewe::iced::widget::column![actions, empty_line(p, words)]
+                .width(ewe::iced::Length::Fill),
         );
     }
     let gap = s.space_xs;

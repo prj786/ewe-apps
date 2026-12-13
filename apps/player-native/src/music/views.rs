@@ -554,11 +554,14 @@ fn content(p: &Player) -> Element<'_, Message> {
     let music = &p.music;
     let lib = &music.lib;
     if lib.tracks.is_empty() && music.queue.is_empty() {
-        return empty_library(p);
+        return scroller(p, empty_library(p));
     }
     if !music.query.is_empty() {
         if music.found.is_empty() {
-            return scroller(p, empty_line(format!("Nothing matches “{}”", music.query)));
+            return scroller(
+                p,
+                empty_line(p, format!("Nothing matches “{}”", music.query)),
+            );
         }
         let songs = music.found.iter().map(|&i| &lib.tracks[i]).collect();
         return scroller(p, song_list(p, List::Found, songs, shape(p), 0.0));
@@ -584,20 +587,61 @@ fn content(p: &Player) -> Element<'_, Message> {
     }
 }
 
-/// `.mu-empty` with one line of words.
-pub fn empty_line<'a>(words: String) -> Element<'a, Message> {
+/// The height of the page's scrolling content (`.mu-content`'s box): the window less
+/// the app's header, the music bar, the head (and the tabs) and the bottom padding.
+pub fn content_height(p: &Player) -> f32 {
     let tk = ewe::theme::tokens();
     let s = &tk.size;
-    container(
+    let root = p.root_size();
+    let header = if p.fullscreen || p.mini {
+        0.0
+    } else {
+        s.bar_height
+    };
+    let tabs = if super::nav_for(root.width) == Nav::Top {
+        s.space_s + s.control_md
+    } else {
+        0.0
+    };
+    let pad = if pad_small(p) { s.space_s } else { s.space_md };
+    (root.height - header - super::bar::height() - (s.control_xl + s.space_md) - tabs - pad)
+        .max(0.0)
+}
+
+/// `.mu-empty`: at least 60 % of the content's height (`min-height: 60%`), the words
+/// in its middle, `space-xl` above and under them.
+fn empty_box<'a>(
+    p: &Player,
+    body: impl Into<Element<'a, Message>>,
+    natural: f32,
+) -> Element<'a, Message> {
+    let s = &ewe::theme::tokens().size;
+    let h = (content_height(p) * 0.6).max(natural + 2.0 * s.space_xl);
+    let height = if short(p) {
+        Length::Shrink
+    } else {
+        Length::Fixed(h)
+    };
+    container(body)
+        .padding([s.space_xl, s.space_md])
+        .center_x(Length::Fill)
+        .center_y(height)
+        .into()
+}
+
+/// `.mu-empty` with one line of words.
+pub fn empty_line<'a>(p: &Player, words: String) -> Element<'a, Message> {
+    let tk = ewe::theme::tokens();
+    let s = &tk.size;
+    empty_box(
+        p,
         text(words)
             .size(s.font_md)
             .line_height(lh())
             .align_x(Alignment::Center)
             .class(ink(tk.color.text_muted)),
+        s.line_md,
     )
-    .padding([s.space_xl, s.space_md])
-    .center_x(Length::Fill)
-    .into()
 }
 
 /// The library is empty: "Looking for music…" while the first scan runs, else "No
@@ -680,16 +724,10 @@ fn empty_library(p: &Player) -> Element<'_, Message> {
     ]
     .spacing(s.space_s)
     .align_x(Alignment::Center);
-    let height = if short(p) {
-        Length::Shrink
-    } else {
-        Length::Fill
-    };
-    container(body)
-        .padding([s.space_xl, s.space_md])
-        .center_x(Length::Fill)
-        .center_y(height)
-        .into()
+    // the art, its margin, the title, the words (one line), the buttons, the gaps
+    let natural =
+        2.0 * s.control_2xl + 5.0 * s.space_s + s.space_xs + 2.0 * s.line_md + s.control_sm;
+    empty_box(p, body, natural)
 }
 
 // ---------------------------------------------------------------------------

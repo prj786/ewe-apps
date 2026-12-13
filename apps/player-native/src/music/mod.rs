@@ -521,7 +521,7 @@ impl Player {
             Msg::PlayAlbum(a, shuffle) => {
                 if shuffle && !self.state.music.shuffle {
                     self.state.music.shuffle = true;
-                    self.publish(MprisUpdate {
+                    self.music_publish(MprisUpdate {
                         shuffle: Some(true),
                         ..Default::default()
                     });
@@ -593,7 +593,7 @@ impl Player {
                 if let Some(e) = &self.music.engine {
                     e.set_rate(self.music.rate, at);
                 }
-                self.publish(MprisUpdate {
+                self.music_publish(MprisUpdate {
                     rate: Some(self.music.rate),
                     ..Default::default()
                 });
@@ -643,7 +643,7 @@ impl Player {
                 self.music.plan.clear();
                 self.music.time = 0.0;
                 self.music.duration = 0.0;
-                self.publish(MprisUpdate {
+                self.music_publish(MprisUpdate {
                     status: Some("stopped".into()),
                     ..Default::default()
                 });
@@ -684,7 +684,7 @@ impl Player {
                 if self.music.current().map(|t| t.path.as_str()) != Some(path.as_str()) {
                     return Task::none();
                 }
-                self.publish(MprisUpdate {
+                self.music_publish(MprisUpdate {
                     metadata: self.meta(),
                     ..Default::default()
                 });
@@ -745,6 +745,10 @@ impl Player {
             );
         }
         if first {
+            // the page the music view showed last time (a pref), unless one was picked
+            if self.music.view == View::Main(MusicView::Albums) {
+                self.music.view = View::Main(self.state.music.view);
+            }
             for (items, append) in std::mem::take(&mut self.music.pending) {
                 tasks.push(self.music.request(items, append));
             }
@@ -781,7 +785,6 @@ impl Player {
         self.music.index = self.state.music.index.min(q.len() - 1);
         self.music.queue = q;
         self.music.duration = self.music.current().and_then(|t| t.duration).unwrap_or(0.0);
-        self.music.view = View::Main(self.state.music.view);
         self.music_meta()
     }
 
@@ -809,6 +812,32 @@ impl Player {
                 if scene == "music-now" {
                     self.music.view = View::Now;
                 }
+                t
+            }
+            // the port's own (0.8.1 had no flag for these pages)
+            "music-artists" => {
+                self.music.view = View::Main(MusicView::Artists);
+                Task::none()
+            }
+            "music-artist" => {
+                if let Some(a) = lib.artists.iter().max_by_key(|a| a.albums.len()) {
+                    self.music.view = View::Artist(a.name.clone());
+                }
+                Task::none()
+            }
+            "music-playlists" => {
+                self.music.view = View::Main(MusicView::Playlists);
+                Task::none()
+            }
+            "music-search" => {
+                self.music.view = View::Main(MusicView::Songs);
+                self.update_music(Msg::Query("light".into()))
+            }
+            "music-queue" | "music-menu" => {
+                let first = lib.tracks.first().cloned();
+                let t = self.play_list(lib.tracks.clone(), first);
+                self.music.view = View::Main(MusicView::Queue);
+                self.music.menu = scene == "music-menu";
                 t
             }
             _ => Task::none(),
@@ -1031,7 +1060,7 @@ impl Player {
             None => {
                 self.music.playing = false;
                 self.music.ended = true;
-                self.publish(MprisUpdate {
+                self.music_publish(MprisUpdate {
                     status: Some("stopped".into()),
                     ..Default::default()
                 });
@@ -1077,7 +1106,7 @@ impl Player {
         if let Some(e) = &self.music.engine {
             e.seek(to);
         }
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             position: Some(to),
             seeked: Some(true),
             ..Default::default()
@@ -1094,7 +1123,7 @@ impl Player {
         if let Some(e) = &self.music.engine {
             e.set_volume(v);
         }
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             volume: Some(v),
             ..Default::default()
         });
@@ -1105,7 +1134,7 @@ impl Player {
     /// to the library's order.
     fn set_shuffle(&mut self, on: bool) -> Task<Message> {
         self.state.music.shuffle = on;
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             shuffle: Some(on),
             ..Default::default()
         });
@@ -1128,7 +1157,7 @@ impl Player {
     fn set_repeat(&mut self, r: RepeatMode) -> Task<Message> {
         self.state.music.repeat = r;
         self.replan();
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             repeat: Some(repeat_word(r).into()),
             can_next: Some(self.music.queue.len() > 1 || r != RepeatMode::Off),
             ..Default::default()
@@ -1169,7 +1198,7 @@ impl Player {
             E::Playing(on) => {
                 if self.music.playing != on {
                     self.music.playing = on;
-                    self.publish(MprisUpdate {
+                    self.music_publish(MprisUpdate {
                         status: Some(if on { "playing" } else { "paused" }.into()),
                         position: Some(self.music.time),
                         ..Default::default()
@@ -1182,7 +1211,7 @@ impl Player {
                     self.music.time = secs;
                     if self.music.published.elapsed() >= Duration::from_secs(1) {
                         self.music.published = Instant::now();
-                        self.publish(MprisUpdate {
+                        self.music_publish(MprisUpdate {
                             position: Some(secs),
                             ..Default::default()
                         });
@@ -1217,7 +1246,7 @@ impl Player {
                 eprintln!("ewe-player: music: {message}");
                 self.music.playing = false;
                 self.music.ended = true;
-                self.publish(MprisUpdate {
+                self.music_publish(MprisUpdate {
                     status: Some("stopped".into()),
                     ..Default::default()
                 });
@@ -1297,6 +1326,15 @@ impl Player {
 
     // --- MPRIS --------------------------------------------------------------------------
 
+    /// What the music side tells MPRIS — only while the music view shows: the video
+    /// owns the player's MPRIS state otherwise (the library and a paused song live on
+    /// behind it).
+    fn music_publish(&self, u: MprisUpdate) {
+        if self.page() == crate::app::Page::Music {
+            self.publish(u);
+        }
+    }
+
     fn meta(&self) -> Option<TrackMeta> {
         let t = self.music.current()?;
         Some(TrackMeta {
@@ -1322,7 +1360,7 @@ impl Player {
         let Some(t) = self.music.current().cloned() else {
             return Task::none();
         };
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             metadata: self.meta(),
             can_next: Some(
                 self.music.queue.len() > 1 || self.state.music.repeat != RepeatMode::Off,
@@ -1355,7 +1393,7 @@ impl Player {
         } else {
             "stopped"
         };
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             status: Some(status.into()),
             volume: Some(self.state.music.volume),
             repeat: Some(repeat_word(self.state.music.repeat).into()),
@@ -1366,7 +1404,8 @@ impl Player {
         self.music_meta()
     }
 
-    /// The music view goes (0.8.1 unmounted it): the song pauses.
+    /// The music view goes (0.8.1 unmounted it): the song pauses. Called while the
+    /// music view still shows (MPRIS hears "stopped" before the video speaks).
     pub fn music_leave(&mut self) {
         self.music.menu = false;
         if let Some(e) = &self.music.engine
@@ -1374,7 +1413,7 @@ impl Player {
         {
             e.pause();
         }
-        self.publish(MprisUpdate {
+        self.music_publish(MprisUpdate {
             status: Some("stopped".into()),
             ..Default::default()
         });

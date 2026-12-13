@@ -384,7 +384,8 @@ fn songs_go_to_the_music_view_and_enqueue_appends() {
     };
     let _ = ewe::app::App::update(&mut p, &core, Message::Opened(Box::new(o)));
     assert_eq!(p.state.mode, Mode::Music);
-    assert_eq!(p.music.queue.len(), 2);
+    // the songs wait for the library (tests/music.rs follows them from there)
+    assert_eq!(p.music.waiting(), 1);
     let mut p = playing(&["/v/a.mp4"]);
     let more = ewe_player_native::app::Opened {
         items: vec![item("/v/b.mkv")],

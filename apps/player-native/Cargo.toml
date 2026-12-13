@@ -38,9 +38,14 @@ raw-window-handle = "0.6"
 rustix = { version = "1", features = ["fs"] }
 tokio = { version = "1", features = ["sync", "macros", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# album covers (embedded pictures come as bytes): decoded and cut round on a worker —
+# the version the core and libewe already build (nothing new is compiled)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # one instance: org.ewe.<id> on the session bus, libewe's own protocol (src/runtime.rs)
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
 tempfile = "3"
+# tags (and an embedded cover) written into generated songs (the version the core uses)
+lofty = "0.22"

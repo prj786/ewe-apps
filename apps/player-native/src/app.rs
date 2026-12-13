@@ -112,6 +112,8 @@ pub enum Message {
     Fullscreen(bool),
     Mini(bool),
     Video(V),
+    /// everything of the music view (the library, the engine's events included)
+    Music(music::Msg),
     Key(Key),
     Mpris(MprisCommand),
     Support(MediaSupport),
@@ -283,13 +285,19 @@ impl Player {
             .iter()
             .all(|i| i.kind == media::Kind::Audio && !i.remote);
         if all_audio {
-            // the music view (phase 2: the library's album, the now-playing page)
+            // the music view: the library's album, or the now-playing page
             self.close_video();
-            self.state.mode = Mode::Music;
-            self.music.request(o.items, o.append);
-            return self.save_state();
+            let enter = if self.state.mode == Mode::Music {
+                Task::none()
+            } else {
+                self.state.mode = Mode::Music;
+                self.music_enter()
+            };
+            let t = self.music.request(o.items, o.append);
+            return Task::batch([enter, t, self.save_state()]);
         }
         if self.state.mode != Mode::Video {
+            self.music_leave();
             self.state.mode = Mode::Video;
         }
         Task::batch([
@@ -336,6 +344,9 @@ impl Player {
     }
 
     fn on_key(&mut self, k: Key) -> Task<Message> {
+        if self.page() == Page::Music {
+            return self.music_key(k);
+        }
         if self.page() != Page::Video
             || self.video.menu.is_some()
             || self.url.is_some()
@@ -380,6 +391,11 @@ impl Player {
     }
 
     fn on_mpris(&mut self, c: MprisCommand) -> Task<Message> {
+        if self.page() == Page::Music
+            && !matches!(c.action, "fullscreen" | "open-uri" | "raise" | "quit")
+        {
+            return self.music_mpris(&c);
+        }
         let num = c.value.as_ref().and_then(|v| v.as_f64());
         let video = self.page() == Page::Video;
         let to_video = |msg: V| {
@@ -819,6 +835,8 @@ impl App for Player {
                     tasks.push(self.handle_launch(l));
                 }
                 tasks.push(self.refresh_phones());
+                // the music library: the index, then a scan (0.8.1 read it at start too)
+                tasks.push(self.music.start());
                 Task::batch(tasks)
             }
             Message::Handles(display, surface) => {
@@ -840,16 +858,21 @@ impl App for Player {
                 if mode == self.state.mode {
                     return Task::none();
                 }
-                if mode == Mode::Music {
+                let entered = if mode == Mode::Music {
                     self.close_video();
-                }
+                    self.state.mode = mode;
+                    self.music_enter()
+                } else {
+                    self.music_leave();
+                    Task::none()
+                };
                 self.state.mode = mode;
                 let t = if mode == Mode::Video && !self.video.queue.is_empty() {
                     self.load_current()
                 } else {
                     Task::none()
                 };
-                Task::batch([t, self.save_state()])
+                Task::batch([entered, t, self.save_state()])
             }
             Message::OpenFiles => {
                 self.app_menu = false;
@@ -947,6 +970,7 @@ impl App for Player {
             Message::Fullscreen(on) => self.set_fullscreen(on),
             Message::Mini(on) => self.set_mini(on),
             Message::Video(v) => self.update_video(v),
+            Message::Music(msg) => self.update_music(msg),
             Message::Key(k) => self.on_key(k),
             Message::Mpris(c) => self.on_mpris(c),
             Message::Support(s) => {
@@ -1066,21 +1090,29 @@ impl App for Player {
     fn title(&self) -> String {
         if self.mini {
             "ewe Player — Mini".into()
+        } else if let Some(t) = (self.page() == Page::Music)
+            .then(|| self.music.current())
+            .flatten()
+        {
+            // the music view's song (`document.title` in 0.8.1)
+            if t.artist.is_empty() {
+                t.title.clone()
+            } else {
+                format!("{} · {}", t.title, t.artist)
+            }
         } else {
             "ewe Player".into()
         }
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let mut subs = vec![
+        let subs = vec![
             video::session::subscription().map(|(id, e)| Message::Video(V::Event(id, e))),
             crate::services::mpris::subscription().map(Message::Mpris),
             self.toasts.subscription().map(Message::Toast),
             window::resize_events().map(|(_, s)| Message::Resized(s)),
+            self.music.subscription(),
         ];
-        if self.music.scanning() {
-            subs.push(self.music.subscription());
-        }
         Subscription::batch(subs)
     }
 
@@ -1097,6 +1129,9 @@ impl App for Player {
             Shortcut::new("Ctrl+1", Message::Mode(Mode::Video)),
             Shortcut::new("Ctrl+2", Message::Mode(Mode::Music)),
             Shortcut::new("Ctrl+Q", Message::Quit).global(),
+            // the music view's search (a no-op elsewhere)
+            Shortcut::new("Ctrl+F", Message::Music(music::Msg::FocusSearch)),
+            Shortcut::new("/", Message::Music(music::Msg::FocusSearch)),
             k("Space", Key::Toggle),
             k("K", Key::Toggle),
             k("Left", Key::Back5),

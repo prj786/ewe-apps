@@ -30,7 +30,9 @@ declare -A S=(
   [subs-menu]="3|$v --scene=subs-menu"
   [subs-encoding]="4|$v --scene=subs-encoding"
   [audio-menu]="3|$two --scene=audio-menu"
-  [playlist]="3|$v --scene=playlist"
+  # 0.8.1 draws the panel only after ~5 s (its first shots at 3 s had none)
+  [playlist]="7|$v --scene=playlist"
+  [playlist-w500]="7|$v --scene=playlist --shot-width=500"
   [mini]="3.5|$v --scene=mini"
   [m3u]="3|'{H}/Videos/Evening.m3u' --scene=controls"
   [error]="4|'{H}/Videos/Broken.mp4'"
@@ -52,6 +54,7 @@ declare -A S=(
   [more]="3|$v --scene=more"
   [fill]="3|$v --scene=fill"
   [zoom]="3|$v --scene=zoom"
+  [drop]="2.5|--scene=drop"
   # links (0.8.1 reached these without a flag: a page and a yt-dlp, below)
   [getting]="2.5|'{L}'"
   [error-link]="3|'{L}'"
@@ -66,7 +69,7 @@ declare -A E=(
   [error-link-private]="EWE_PLAYER_YTDLP=$lk/yt-dlp-private"
   [error-link-mpv]="EWE_PLAYER_YTDLP=$lk/yt-dlp-split"
 )
-ORDER=(start controls subs subs-menu subs-encoding audio-menu playlist mini m3u error
+ORDER=(start controls subs subs-menu subs-encoding audio-menu playlist playlist-w500 mini m3u error
   music-albums music-album music-songs music-now music-playing music-w720 music-w520 music-w420
   bar-w560 bar-w470 bar-w370 bar-w300 getting error-link)
 [ $# -gt 0 ] && ORDER=("$@")

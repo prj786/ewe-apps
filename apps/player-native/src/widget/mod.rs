@@ -2,4 +2,5 @@
 
 pub mod area;
 pub mod glyph;
+pub mod shrink;
 pub mod track;

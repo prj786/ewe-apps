@@ -12,7 +12,9 @@
 //!   hole, the bar's sliders, the filled play glyph; [`services`]: MPRIS.
 
 pub mod app;
+pub mod import;
 pub mod music;
+pub mod pictures;
 pub mod playlist;
 pub mod runtime;
 pub mod services;

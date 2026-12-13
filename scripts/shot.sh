@@ -19,7 +19,9 @@
 # traces in <out>.log), and EWE_PLAYER_YTDLP / EWE_PLAYER_LIBAV (a yt-dlp that is not
 # installed, an answer for "is gst-libav there"). LOCPATH too: a locale built with
 # `localedef -i ru_RU -f UTF-8 <dir>/ru_RU.UTF-8` makes LANG=ru_RU.UTF-8 real for WebKit
-# (navigator.language) without generating it system-wide.
+# (navigator.language) without generating it system-wide. GST_PLUGIN_FEATURE_RANK (e.g. every
+# audio sink at NONE: GStreamer falls back to a fake sink, nothing is heard), EWE_PLAYER_AUDIO
+# (the libewe ewe Player's sound: `fake`), ICED_BACKEND and EWE_APPS_TRACE pass through too.
 set -euo pipefail
 bin=$1; theme=$2; out=$3; shift 3
 [ -x "$bin" ] || { echo "no binary $bin" >&2; exit 1; }
@@ -42,6 +44,8 @@ env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$rt" WLR_BACKENDS=headless WLR
   ${GST_PLUGIN_SYSTEM_PATH:+GST_PLUGIN_SYSTEM_PATH="$GST_PLUGIN_SYSTEM_PATH"} ${GST_REGISTRY:+GST_REGISTRY="$GST_REGISTRY"} \
   EWE_PLAYER_YTDLP="${EWE_PLAYER_YTDLP:-}" EWE_PLAYER_LIBAV="${EWE_PLAYER_LIBAV:-}" \
   ${LOCPATH:+LOCPATH="$LOCPATH"} \
+  ${GST_PLUGIN_FEATURE_RANK:+GST_PLUGIN_FEATURE_RANK="$GST_PLUGIN_FEATURE_RANK"} ${EWE_PLAYER_AUDIO:+EWE_PLAYER_AUDIO="$EWE_PLAYER_AUDIO"} \
+  ${ICED_BACKEND:+ICED_BACKEND="$ICED_BACKEND"} ${EWE_APPS_TRACE:+EWE_APPS_TRACE="$EWE_APPS_TRACE"} \
   dbus-run-session -- cage -- bash -c '
     "$0" "$@" > "$OUT.log" 2>&1 &
     app=$!

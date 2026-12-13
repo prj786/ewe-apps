@@ -1,21 +1,16 @@
 //! ewe Player — the window. Everything shared with the other ewe apps (theme, media
-//! server, thumbnails, recent files, mime + apps, single instance) is ewe-app-core; what
-//! is the player's own lives here: the music library scan, subtitles, M3U playlists,
-//! MPRIS, the idle inhibit, ffprobe/ffmpeg helpers, web links through yt-dlp.
+//! server, thumbnails, recent files, mime + apps, single instance) is ewe-app-core; the
+//! player's own back end (the music library scan, subtitles, M3U playlists, MPRIS, the
+//! idle inhibit, ffprobe/ffmpeg helpers, web links through yt-dlp) is `ewe-player-core`,
+//! shared with the libewe port (`apps/player-native`, docs/PLAYER-LIBEWE.md) and
+//! re-exported here under its old module names. This crate keeps the Tauri commands.
 
 pub mod commands;
-pub mod folder;
-pub mod inhibit;
-pub mod library;
-pub mod links;
 pub mod mpris;
-pub mod playlist;
-pub mod probe;
-pub mod recents;
-pub mod shots;
-pub mod subs;
-pub mod support;
-pub mod userdirs;
+
+pub use ewe_player_core::{
+    folder, inhibit, library, links, playlist, probe, recents, shots, subs, support, userdirs,
+};
 
 use ewe_app_core::AppSpec;
 use tauri::Manager;
@@ -36,7 +31,7 @@ fn startup() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             app.manage(library::SharedLibrary::default());
             app.manage(commands::Roots(library::roots()));
             app.manage(inhibit::Inhibitor::default());
-            app.manage(mpris::Mpris::start(app.app_handle().clone()));
+            app.manage(mpris::start(app.app_handle().clone()));
             Ok(())
         })
         .build()

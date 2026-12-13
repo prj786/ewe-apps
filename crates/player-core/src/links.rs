@@ -72,6 +72,41 @@ impl ResolvedLink {
     }
 }
 
+/// `@ewe/shared` `links.ts`, for the native app: "youtube.com" for a link (the www.
+/// dropped); the text itself when it is not a URL.
+pub fn link_host(url: &str) -> String {
+    host_of(url).unwrap_or_else(|| url.to_string())
+}
+
+/// A link that already is media (by its path's extension, or a streaming scheme): it
+/// plays as it is, no yt-dlp. `…/watch?v=…` and other pages are not.
+pub fn is_direct_media_url(url: &str) -> bool {
+    direct_route(url).is_some()
+}
+
+/// Links in dropped or pasted text: one per line (`text/uri-list` comments skipped).
+pub fn links_in_text(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && crate::media::is_remote_url(l))
+        .map(str::to_string)
+        .collect()
+}
+
+/// How long a resolved stream URL is trusted before asking yt-dlp again (YouTube's last
+/// ~6 h).
+pub const LINK_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// The answer for a link that plays as it is (no need to ask yt-dlp).
+pub fn direct_link(url: &str, route: &str) -> ResolvedLink {
+    ResolvedLink::direct(url, route)
+}
+
+/// The answer when asking failed outright.
+pub fn failed_link(url: &str, message: &str) -> ResolvedLink {
+    ResolvedLink::problem("failed", url, "error", Some(message.to_string()))
+}
+
 const MEDIA_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "ogv",
     "3gp", "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "mka",

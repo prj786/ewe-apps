@@ -382,7 +382,7 @@ mod tests {
     fn fixture(name: &str) -> Vec<u8> {
         std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../crates/core/tests/fixtures/text")
+                .join("../core/tests/fixtures/text")
                 .join(name),
         )
         .unwrap()

@@ -1702,6 +1702,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "ewe-conf"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "indexmap 2.14.2",
+ "libc",
+ "regex",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml 1.2.1+spec-1.1.0",
+ "toml_parser",
+]
+
+[[package]]
+name = "ewe-desktop"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "ewe-conf",
+ "fluent-bundle",
+ "fluent-syntax",
+ "futures-lite",
+ "inotify 0.11.5",
+ "percent-encoding",
+ "roxmltree 0.20.0",
+ "serde",
+ "serde_json",
+ "toml 1.2.1+spec-1.1.0",
+ "unic-langid",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "ewe-desktop"
 version = "0.1.0-alpha.1"
 source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
@@ -1732,7 +1766,7 @@ dependencies = [
  "gstreamer-app",
  "gstreamer-video",
  "image",
- "libewe",
+ "libewe 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87)",
  "libloading 0.8.9",
  "resvg",
  "serde",
@@ -1769,6 +1803,23 @@ version = "0.8.1-beta"
 dependencies = [
  "chrono",
  "ewe-app-core",
+ "ewe-player-core",
+ "hex",
+ "md-5",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tempfile",
+]
+
+[[package]]
+name = "ewe-player-core"
+version = "0.8.1-beta"
+dependencies = [
+ "chrono",
+ "ewe-app-core",
  "hex",
  "lofty",
  "md-5",
@@ -1776,10 +1827,50 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ewe-player-next"
+version = "0.8.1-beta"
+dependencies = [
+ "ewe-app-core",
+ "ewe-player-core",
+ "glib",
+ "gstreamer",
+ "gstreamer-app",
+ "gstreamer-video",
+ "libewe 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
+ "raw-window-handle",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "ewe-theme"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "indexmap 2.14.2",
+]
+
+[[package]]
+name = "ewe-tokens"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "ewe-theme",
+ "notify 8.2.2",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3798,10 +3889,35 @@ dependencies = [
 [[package]]
 name = "libewe"
 version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "ewe-desktop 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
+ "ewe-tokens 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
+ "iced",
+ "iced_test",
+ "image",
+ "jiff 1.1.0",
+ "md-5",
+ "png 0.18.1",
+ "raw-window-handle",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "smithay-client-toolkit 0.20.0",
+ "tokio",
+ "unicode-segmentation",
+ "wayland-backend",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "libewe"
+version = "0.1.0-alpha.1"
 source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
 dependencies = [
- "ewe-desktop",
- "ewe-tokens",
+ "ewe-desktop 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87)",
+ "ewe-tokens 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87)",
  "iced",
  "iced_test",
  "image",
@@ -6469,8 +6585,7 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
  "as-raw-xcb-connection",
  "bytemuck",

@@ -18,7 +18,7 @@ use ewe_viewer_core::kinds::DocKind;
 use ewe_viewer_core::memory::{self, Memory, Position};
 
 use crate::settings::Settings;
-use crate::view::{self, image, other, pdf, text};
+use crate::view::{self, book, image, other, pdf, text};
 
 /// The window's first size (the old `SPEC`: 1000 × 700).
 pub const WINDOW: Size = Size::new(1000.0, 700.0);
@@ -70,6 +70,7 @@ pub enum View {
     Image(Box<image::ImageView>),
     Text(Box<text::TextView>),
     Other(Box<other::OtherView>),
+    Book(Box<book::BookView>),
 }
 
 /// A view's own messages.
@@ -79,6 +80,7 @@ pub enum TabMsg {
     Image(image::Msg),
     Text(text::Msg),
     Other(other::Msg),
+    Book(book::Msg),
 }
 
 /// One open document.
@@ -387,6 +389,7 @@ impl Viewer {
             (View::Image(v), TabMsg::Image(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Image),
             (View::Text(v), TabMsg::Text(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Text),
             (View::Other(v), TabMsg::Other(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Other),
+            (View::Book(v), TabMsg::Book(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Book),
             _ => Task::none(),
         };
         let task = task.map(move |m| Message::Tab(id, Box::new(m)));
@@ -476,6 +479,7 @@ impl Viewer {
             View::Image(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Image)),
             View::Text(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Text)),
             View::Other(_) => None,
+            View::Book(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Book)),
         };
         let task = task
             .unwrap_or_else(Task::none)
@@ -496,6 +500,10 @@ fn make_view(kind: DocKind, path: &Path, flags: &[String], ctx: &Ctx) -> (View, 
         DocKind::Image => {
             let (v, t) = image::ImageView::new(path.to_path_buf(), flags.to_vec(), ctx);
             (View::Image(Box::new(v)), t.map(TabMsg::Image))
+        }
+        DocKind::Epub => {
+            let (v, t) = book::BookView::new(path.to_path_buf(), flags.to_vec(), ctx);
+            (View::Book(Box::new(v)), t.map(TabMsg::Book))
         }
         DocKind::Text | DocKind::Markdown => {
             let (v, t) = text::TextView::new(path.to_path_buf(), flags.to_vec(), ctx);
@@ -708,6 +716,22 @@ impl App for Viewer {
         }
     }
 
+    fn theme_changed(&mut self, _core: &Core) -> Task<Message> {
+        // a book on "Follow the desktop" takes the new page colours
+        let books: Vec<TabId> = self
+            .tabs
+            .iter()
+            .filter(|t| matches!(t.view, View::Book(_)))
+            .map(|t| t.id)
+            .collect();
+        Task::batch(
+            books
+                .into_iter()
+                .map(|id| self.update_tab(id, TabMsg::Book(book::Msg::ThemeChanged)))
+                .collect::<Vec<_>>(),
+        )
+    }
+
     fn activate(&mut self, _core: &Core, args: Args) -> Task<Message> {
         // a second launch: its files become tabs, with their flags
         self.open(args.paths(), args.flags)
@@ -730,6 +754,7 @@ impl App for Viewer {
             let sub = match &t.view {
                 View::Image(v) => v.subscription(active).map(TabMsg::Image),
                 View::Pdf(v) => v.subscription(active).map(TabMsg::Pdf),
+                View::Book(v) => v.subscription(active).map(TabMsg::Book),
                 _ => Subscription::none(),
             };
             subs.push(sub.with(id).map(|(id, m)| Message::Tab(id, Box::new(m))));

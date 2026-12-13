@@ -321,7 +321,7 @@ fn picture_and_text_flags() {
         View::Text(v) => assert!(v.markdown && v.source),
         _ => panic!("markdown"),
     }
-    // the phase-2 kinds open the stand-in page
-    let _ = app.open(vec!["/tmp/book.epub".into()], Vec::new());
+    // what the Viewer does not show itself opens the "cannot show this" page
+    let _ = app.open(vec!["/tmp/letter.odt".into()], Vec::new());
     assert!(matches!(app.current().unwrap().view, View::Other(_)));
 }

@@ -434,6 +434,9 @@ impl Session {
                     render.height.max(1),
                 );
                 o.expose();
+                // the sink's area moved inside the host: that applies with the host's
+                // commit (a sub-surface's position is its parent's state)
+                h.commit();
             }
         }
     }

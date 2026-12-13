@@ -169,6 +169,15 @@ impl Host {
         self.at
     }
 
+    /// Commit the host with nothing new: what waylandsink placed INSIDE it (its area
+    /// sub-surface's position, set by a render rectangle) is the host's pending state
+    /// and applies only with the host's commit. Without it a picture letterboxed in a
+    /// stage below the header sat at the stage's old place (y 0: 40 px too high).
+    pub fn commit(&mut self) {
+        self.surface.commit();
+        let _ = self.conn.flush();
+    }
+
     /// The raw `wl_surface` waylandsink draws into.
     pub fn surface_ptr(&self) -> usize {
         self.surface.id().as_ptr() as usize

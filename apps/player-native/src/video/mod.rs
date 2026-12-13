@@ -447,32 +447,42 @@ impl Player {
 
     /// Start the pipeline for the current item at `start` seconds.
     fn start_session(&mut self, source: &str, start: f64) -> Task<Message> {
-        let Some((display, surface)) = self.handles else {
-            // the window's handles are not in yet: `Message::Handles` starts it
-            self.video.sid = 0;
-            return Task::none();
+        let host = match self.handles {
+            Some((display, surface)) => {
+                let at = Rect {
+                    x: 0,
+                    y: 0,
+                    width: self.window_size.width.round() as i32,
+                    height: self.window_size.height.round() as i32,
+                };
+                let target = session::Target {
+                    display,
+                    surface,
+                    at,
+                };
+                // SAFETY: the handles are winit's for the open window (Message::Handles)
+                match unsafe { session::host_for(&target) } {
+                    Ok(h) => Some(h),
+                    Err(e) => {
+                        eprintln!("ewe-player: no video surface: {e}");
+                        self.video.no_picture = Some(NO_HOST.into());
+                        None
+                    }
+                }
+            }
+            // the window is not a Wayland surface (X11): the sound, and the words why
+            None if self.no_surface => {
+                self.video.no_picture = Some(NOT_WAYLAND.into());
+                None
+            }
+            None => {
+                // the window's handles are not in yet: `Message::Handles` starts it
+                self.video.sid = 0;
+                return Task::none();
+            }
         };
         let id = session::next_id();
         self.video.sid = id;
-        let at = Rect {
-            x: 0,
-            y: 0,
-            width: self.window_size.width.round() as i32,
-            height: self.window_size.height.round() as i32,
-        };
-        let target = session::Target {
-            display,
-            surface,
-            at,
-        };
-        // SAFETY: the handles are winit's for the open window (Message::Handles)
-        let host = match unsafe { session::host_for(&target) } {
-            Ok(h) => Some(h),
-            Err(e) => {
-                eprintln!("ewe-player: no video surface: {e}");
-                None
-            }
-        };
         let opts = Options {
             volume: self.state.video.volume,
             muted: self.state.video.muted,
@@ -1184,9 +1194,11 @@ impl Player {
                 Task::none()
             }
             Msg::PictureTick(id) => {
+                // a session without a host has said why already (NO_HOST / NOT_WAYLAND)
                 if id != self.video.sid
                     || !self.video.playing
                     || self.video.video_streams.is_empty()
+                    || self.video.session.as_ref().is_some_and(|s| !s.has_host())
                 {
                     return Task::none();
                 }
@@ -1706,6 +1718,14 @@ pub fn geometry(
 pub fn audio_label(t: &StreamInfo, i: usize) -> String {
     track_label(t.language.as_deref(), t.title.as_deref(), i, "Audio")
 }
+
+/// The notice when the window gives the video no surface of its own (it plays to a fake
+/// sink: the sound only).
+pub const NO_HOST: &str =
+    "No picture: ewe Player could not make a surface for the video. Playing the sound only.";
+/// …and when the window is not on Wayland at all (waylandsink needs a Wayland surface).
+pub const NOT_WAYLAND: &str =
+    "No picture: ewe Player shows videos in a Wayland session only. Playing the sound only.";
 
 /// `EWE_PLAYER_DEBUG=1`: every session event in the log.
 pub fn debug() -> bool {

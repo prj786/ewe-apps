@@ -203,6 +203,9 @@ pub struct Session {
     crop: Option<gst::Element>,
     overlay: Option<gst_video::VideoOverlay>,
     host: Mutex<Option<Host>>,
+    /// a picture can show: the session has a host under the window (else the video
+    /// goes to a fakesink and only the sound plays)
+    has_host: bool,
     watching: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
 }
@@ -410,6 +413,7 @@ impl Session {
             video_sink,
             crop,
             overlay,
+            has_host: host.is_some(),
             host: Mutex::new(host),
             watching,
             stop,
@@ -450,6 +454,11 @@ impl Session {
     /// Replace the selection (playbin3 `select-streams`: every kind at once).
     pub fn select(&self, ids: Vec<String>) {
         let _ = self.cmds.send(Cmd::Select(ids));
+    }
+
+    /// Whether the picture has somewhere to show (a host sub-surface under the window).
+    pub fn has_host(&self) -> bool {
+        self.has_host
     }
 
     /// Whether someone can see the bar: the position comes 4× a second then.

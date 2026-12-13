@@ -76,11 +76,12 @@ impl Player {
         let failure = self.failure();
         let hidden = !v.visible && v.playing;
 
-        // the hole: transparent while a video's host is under it, black before
+        // the hole: transparent while a video's host is under it, black before (and for a
+        // session without a host: only its sound plays, the desktop must not show through)
         let hole = container(area(|r| m(Msg::Stage(r))))
             .width(Length::Fill)
             .height(Length::Fill);
-        let hole = if v.session.is_some() {
+        let hole = if v.session.as_ref().is_some_and(|s| s.has_host()) {
             hole
         } else {
             hole.class(style::black())

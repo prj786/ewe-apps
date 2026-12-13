@@ -95,6 +95,8 @@ pub enum Key {
 pub enum Message {
     Started(Box<PlayerState>, Places),
     Handles(usize, usize),
+    /// the window is not a Wayland surface: no host for a picture
+    NoSurface,
     Launch(Launch),
     Opened(Box<Opened>),
     Mode(Mode),
@@ -144,6 +146,8 @@ pub struct Player {
     pub scene: Option<String>,
     shot: Option<(Option<f32>, Option<f32>)>,
     pub handles: Option<(usize, usize)>,
+    /// the window has no Wayland surface (X11): videos play their sound only, and say so
+    pub no_surface: bool,
     pub window: Option<window::Id>,
     pub window_size: Size,
     pub fullscreen: bool,
@@ -180,6 +184,7 @@ impl Player {
             scene: None,
             shot: None,
             handles: None,
+            no_surface: false,
             window: None,
             window_size: size,
             fullscreen: false,
@@ -874,6 +879,18 @@ impl App for Player {
                 }
                 Task::none()
             }
+            Message::NoSurface => {
+                self.no_surface = true;
+                // a video asked for before the window was up plays its sound, and says why
+                if self.page() == Page::Video
+                    && self.video.session.is_none()
+                    && self.video.sid == 0
+                    && self.item().is_some()
+                {
+                    return self.load_current();
+                }
+                Task::none()
+            }
             Message::Launch(l) => self.handle_launch(l),
             Message::Opened(o) => self.opened(*o),
             Message::Mode(mode) => {
@@ -1227,7 +1244,7 @@ impl App for Player {
             if d != 0 && s != 0 {
                 Message::Handles(d, s)
             } else {
-                Message::Nothing
+                Message::NoSurface
             }
         })
     }

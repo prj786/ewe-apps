@@ -398,3 +398,17 @@ fn songs_go_to_the_music_view_and_enqueue_appends() {
     assert_eq!(p.video.queue.len(), 2);
     assert_eq!(p.video.index, 0, "--enqueue does not interrupt");
 }
+
+#[test]
+fn a_window_without_a_wayland_surface_plays_the_sound_and_says_why() {
+    // 0.8.1-port review: the window's handles were not Wayland's → nothing played, no word
+    let mut p = playing(&["/v/Sunrise Timelapse.mp4"]);
+    assert_eq!(p.video.sid, 0, "no handles yet: nothing starts");
+    let core = test::core::<Player>();
+    let _ = ewe::app::App::update(&mut p, &core, Message::NoSurface);
+    assert!(p.no_surface);
+    assert_ne!(p.video.sid, 0, "a session starts, with no host");
+    assert_eq!(p.video.no_picture.as_deref(), Some(video::NOT_WAYLAND));
+    let mut ui = test::dark().app(&p, &core);
+    assert!(ui.has_text(video::NOT_WAYLAND));
+}

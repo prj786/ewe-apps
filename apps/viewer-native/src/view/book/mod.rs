@@ -730,6 +730,7 @@ impl BookView {
         let h = self.viewport.map_or(self.stage(ctx).height, |v| v.height);
         let max = (laid.height + 2.0 * frame::MARGIN - h).max(0.0);
         self.offset = (self.offset + dy).clamp(0.0, max);
+        self.anchored = false;
         Task::batch([
             ewe::iced::widget::operation::scroll_to(
                 scroll_id(),
@@ -739,7 +740,19 @@ impl BookView {
                 },
             ),
             self.request(ctx),
+            // a scroll made here is not always echoed by `on_scroll`: settle it too
+            self.settle_later(),
         ])
+    }
+
+    /// Write the place down once the scrolling stops.
+    fn settle_later(&mut self) -> Task<Msg> {
+        self.settle_seq += 1;
+        let seq = self.settle_seq;
+        Task::future(async move {
+            tokio::time::sleep(SETTLE_AFTER).await;
+            Msg::Settle(seq)
+        })
     }
 
     /// The link under the pointer (stage coordinates), if any.
@@ -1066,15 +1079,7 @@ impl BookView {
             Msg::Scrolled(v) => {
                 self.offset = v.absolute_offset().y;
                 self.viewport = Some(Size::new(v.bounds().width, v.bounds().height));
-                self.settle_seq += 1;
-                let seq = self.settle_seq;
-                Task::batch([
-                    self.request(ctx),
-                    Task::future(async move {
-                        tokio::time::sleep(SETTLE_AFTER).await;
-                        Msg::Settle(seq)
-                    }),
-                ])
+                Task::batch([self.request(ctx), self.settle_later()])
             }
             Msg::Settle(seq) if seq == self.settle_seq => self.remember(),
             Msg::Settle(_) => Task::none(),
@@ -1281,10 +1286,13 @@ impl BookView {
                 .height(Length::Fill)
                 .into()
         };
+        // the stage keeps its place in the tree whether the contents show or
+        // not: a scrolled book's scrollable keeps its offset through a toggle
         let body: Element<'_, Msg> = if self.toc && self.ready() {
             row![self.sidebar(&ctx), vertical_divider(), stage].into()
         } else {
-            stage
+            // `space()` shrinks to nothing and, unlike a fixed 0, is not dropped
+            row![space(), space(), stage].into()
         };
         let mut page = column![bar, container(body).height(Length::Fill)];
         if self.ready()

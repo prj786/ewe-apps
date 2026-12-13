@@ -17,6 +17,10 @@ pub struct Settings {
     pub md_mode: String,
     pub text_wrap: bool,
     pub text_font: u32,
+    pub book_flow: String,
+    pub book_theme: String,
+    pub book_font: u32,
+    pub book_toc: bool,
 }
 
 impl Default for Settings {
@@ -30,6 +34,10 @@ impl Default for Settings {
             md_mode: "preview".into(),
             text_wrap: true,
             text_font: 13,
+            book_flow: "paged".into(),
+            book_theme: "auto".into(),
+            book_font: 100,
+            book_toc: false,
         }
     }
 }

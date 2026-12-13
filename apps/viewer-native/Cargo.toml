@@ -22,6 +22,7 @@ ewe-app-core = { workspace = true, default-features = false }
 ewe-viewer-core = { workspace = true }
 ewe-poppler = { workspace = true }
 ewe-look = { workspace = true }
+ewe-book = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # GIO on a GLib thread: what a file is, which apps open it, launching them
@@ -32,5 +33,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
+# books: EPUBs written by the tests, the gate asked about URLs, an FB2 in windows-1251
+zip = { version = "9", default-features = false }
+url = "2"
+encoding_rs = "0.8"
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
 tempfile = "3"

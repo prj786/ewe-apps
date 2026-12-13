@@ -6,6 +6,7 @@ members = [
   "crates/poppler",
   "crates/look",
   "crates/viewer-core",
+  "crates/book",
   "apps/files",
   "apps/player/src-tauri",
   "apps/viewer/src-tauri",
@@ -25,6 +26,7 @@ ewe-files-core = { path = "crates/files-core" }
 ewe-poppler = { path = "crates/poppler" }
 ewe-look = { path = "crates/look" }
 ewe-viewer-core = { path = "crates/viewer-core" }
+ewe-book = { path = "crates/book" }
 # `tauri build` refuses an npm @tauri-apps/api whose major.minor differs from the
 # tauri crate: the apps' package.json pins @tauri-apps/api to the minor Cargo.lock
 # resolves here (2.12 at the time of writing). Bump both together.

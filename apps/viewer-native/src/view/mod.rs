@@ -3,6 +3,7 @@
 //! dialog, the tab menu, toasts. Every size is a token or one of `app.css`'s
 //! stated pixel constants.
 
+pub mod book;
 pub mod format;
 pub mod image;
 pub mod other;
@@ -66,6 +67,7 @@ pub fn window<'a>(app: &'a Viewer, core: &'a Core) -> Element<'a, Message> {
                 View::Image(v) => v.view(ctx).map(TabMsg::Image),
                 View::Text(v) => v.view(ctx).map(TabMsg::Text),
                 View::Other(v) => v.view(ctx).map(TabMsg::Other),
+                View::Book(v) => v.view(ctx).map(TabMsg::Book),
             };
             v.map(move |m| Message::Tab(id, Box::new(m)))
         }

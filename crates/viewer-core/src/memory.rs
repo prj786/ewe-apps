@@ -49,7 +49,10 @@ pub struct Memory {
 
 impl Memory {
     pub fn new() -> Memory {
-        Memory { version: 1, files: BTreeMap::new() }
+        Memory {
+            version: 1,
+            files: BTreeMap::new(),
+        }
     }
 
     /// What `positions.json` holds; a missing or unreadable file is an empty memory.
@@ -97,12 +100,16 @@ impl Memory {
 
 /// `$XDG_DATA_HOME/ewe-viewer/positions.json`.
 pub fn file() -> PathBuf {
-    ewe_app_core::xdg::data_home().join("ewe-viewer").join("positions.json")
+    ewe_app_core::xdg::data_home()
+        .join("ewe-viewer")
+        .join("positions.json")
 }
 
 /// Read the memory (on a worker).
 pub fn load() -> Memory {
-    std::fs::read(file()).map(|b| Memory::from_json(&b)).unwrap_or_default()
+    std::fs::read(file())
+        .map(|b| Memory::from_json(&b))
+        .unwrap_or_default()
 }
 
 /// Write it whole, atomically, 0600 (on a worker).
@@ -131,18 +138,39 @@ mod tests {
         let old = br#"{"version":1,"files":{"/a.pdf":{"page":3,"zoom":"page-fit","mode":"two","rotation":90,"at":5}}}"#;
         let mut m = Memory::from_json(old);
         assert_eq!(m.position(Path::new("/a.pdf")).unwrap().page, Some(3));
-        m.remember(Path::new("/a.pdf"), Position { page: Some(7), ..Default::default() }, 10);
+        m.remember(
+            Path::new("/a.pdf"),
+            Position {
+                page: Some(7),
+                ..Default::default()
+            },
+            10,
+        );
         let p = m.position(Path::new("/a.pdf")).unwrap();
-        assert_eq!((p.page, p.zoom.as_deref(), p.at), (Some(7), Some("page-fit"), 10));
+        assert_eq!(
+            (p.page, p.zoom.as_deref(), p.at),
+            (Some(7), Some("page-fit"), 10)
+        );
         for i in 0..MAX_REMEMBERED + 3 {
-            m.remember(Path::new(&format!("/f{i}")), Position::default(), 100 + i as i64);
+            m.remember(
+                Path::new(&format!("/f{i}")),
+                Position::default(),
+                100 + i as i64,
+            );
         }
         assert_eq!(m.files.len(), MAX_REMEMBERED);
-        assert!(m.position(Path::new("/a.pdf")).is_none(), "the oldest went first");
+        assert!(
+            m.position(Path::new("/a.pdf")).is_none(),
+            "the oldest went first"
+        );
         let back = Memory::from_json(&m.to_json());
         assert_eq!(back, m);
         assert_eq!(Memory::from_json(b"[]"), Memory::new());
-        assert!(String::from_utf8(m.to_json()).unwrap().starts_with("{\"version\":1"));
+        assert!(
+            String::from_utf8(m.to_json())
+                .unwrap()
+                .starts_with("{\"version\":1")
+        );
     }
 
     #[test]

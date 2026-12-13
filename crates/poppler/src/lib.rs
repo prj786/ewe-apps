@@ -377,7 +377,9 @@ impl Drop for Document {
 
 impl std::fmt::Debug for Document {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Document").field("pages", &self.pages).finish()
+        f.debug_struct("Document")
+            .field("pages", &self.pages)
+            .finish()
     }
 }
 
@@ -399,7 +401,9 @@ fn file_uri(path: &Path) -> Result<CString, String> {
     let abs = if path.is_absolute() {
         path.to_path_buf()
     } else {
-        std::env::current_dir().map_err(|e| e.to_string())?.join(path)
+        std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(path)
     };
     let mut uri = String::from("file://");
     for &b in abs.as_os_str().as_bytes() {
@@ -443,7 +447,9 @@ impl Document {
                     let r = unsafe {
                         (
                             (*err).code,
-                            CStr::from_ptr((*err).message).to_string_lossy().into_owned(),
+                            CStr::from_ptr((*err).message)
+                                .to_string_lossy()
+                                .into_owned(),
                         )
                     };
                     unsafe { (lib.error_free)(err) };
@@ -547,7 +553,7 @@ impl Document {
             for y in 0..sh as usize {
                 let line = std::slice::from_raw_parts(data.add(y * stride), sw as usize * 4);
                 // ARGB32 in native (little) endian is B, G, R, A; the page is opaque
-                for px in line.chunks_exact(4) {
+                for px in line.as_chunks::<4>().0 {
                     rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
                 }
             }
@@ -562,7 +568,12 @@ impl Document {
 
     /// Page `index` `width` device pixels wide, or fitting `long` on its long
     /// side when `width` is `None` (thumbnails, the quick look).
-    pub fn render_fit(&self, index: usize, width: Option<u32>, long: u32) -> Result<Pixels, String> {
+    pub fn render_fit(
+        &self,
+        index: usize,
+        width: Option<u32>,
+        long: u32,
+    ) -> Result<Pixels, String> {
         let (pw, ph) = self.page_size(index).ok_or("no such page")?;
         if pw <= 0.0 || ph <= 0.0 {
             return Err("empty page".into());
@@ -659,9 +670,8 @@ impl Document {
                 ACTION_GOTO_DEST => self.dest((*(action as *const ActionGoto)).dest, None),
                 ACTION_URI => {
                     let uri = (*(action as *const ActionUri)).uri;
-                    (!uri.is_null()).then(|| {
-                        Target::Uri(CStr::from_ptr(uri).to_string_lossy().into_owned())
-                    })
+                    (!uri.is_null())
+                        .then(|| Target::Uri(CStr::from_ptr(uri).to_string_lossy().into_owned()))
                 }
                 _ => None,
             }
@@ -772,7 +782,8 @@ impl Document {
                 .filter(|v| !v.is_empty())
         };
         // SAFETY: a live document.
-        let date = |i: usize| Some(unsafe { (l.doc_date[i])(self.ptr.as_ptr()) }).filter(|d| *d > 0);
+        let date =
+            |i: usize| Some(unsafe { (l.doc_date[i])(self.ptr.as_ptr()) }).filter(|d| *d > 0);
         Meta {
             title: s(0),
             author: s(1),

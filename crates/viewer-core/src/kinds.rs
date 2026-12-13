@@ -39,7 +39,7 @@ const TABLE: &[(DocKind, &str)] = &[
 pub fn extension(path: &Path) -> String {
     path.file_name()
         .and_then(|n| n.to_str())
-        .and_then(|n| n.rsplit_once('.').map(|(stem, e)| (stem, e)))
+        .and_then(|n| n.rsplit_once('.'))
         .filter(|(stem, _)| !stem.is_empty())
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default()
@@ -63,7 +63,7 @@ impl DocKind {
             DocKind::Text => "file-code",
             DocKind::Sheet | DocKind::Csv => "file-spreadsheet",
             DocKind::Image => "image",
-            DocKind::Other => "file-question",
+            DocKind::Other => "file-question-mark",
         }
     }
 
@@ -97,7 +97,12 @@ impl DocKind {
 pub fn open_filters() -> Vec<(&'static str, Vec<&'static str>)> {
     use DocKind::*;
     let all: Vec<&str> = TABLE.iter().flat_map(|(_, e)| e.split(' ')).collect();
-    let of = |kinds: &[DocKind]| kinds.iter().flat_map(|k| k.extensions()).collect::<Vec<_>>();
+    let of = |kinds: &[DocKind]| {
+        kinds
+            .iter()
+            .flat_map(|k| k.extensions())
+            .collect::<Vec<_>>()
+    };
     vec![
         ("Everything ewe Viewer opens", all),
         ("PDF", vec!["pdf"]),

@@ -69,8 +69,8 @@ pub async fn folder_images(path: String) -> Result<Vec<String>, String> {
 pub async fn image_info(path: String) -> Result<ImageInfo, String> {
     let file = absolute(&path)?;
     tauri::async_runtime::spawn_blocking(move || files::image_info(&file))
-    .await
-    .map_err(|e| e.to_string())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Move a file to the Trash through GIO (so Files' Trash place and Undo see it).
@@ -124,11 +124,9 @@ pub async fn save_bytes(request: tauri::ipc::Request<'_>) -> Result<(), String> 
         tauri::ipc::InvokeBody::Raw(b) => b.clone(),
         tauri::ipc::InvokeBody::Json(_) => return Err("expected bytes".into()),
     };
-    tauri::async_runtime::spawn_blocking(move || {
-        files::save_bytes(&file, &bytes)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || files::save_bytes(&file, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ── comics ──────────────────────────────────────────────────────────────────────

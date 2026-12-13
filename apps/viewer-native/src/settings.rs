@@ -1,0 +1,39 @@
+//! The small UI settings 0.8.1 kept in WebKit's localStorage
+//! (`ewe-viewer-settings`): night mode, the PDF sidebar, the picture info panel,
+//! the slideshow speed, the checkered background, Markdown's mode, wrapping and
+//! the text size. Kept in app state (`$XDG_STATE_HOME/<app id>/settings.json`);
+//! the phase-2 kinds add theirs here.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub pdf_side: String,
+    pub pdf_night: bool,
+    pub image_info: bool,
+    pub slide_seconds: u32,
+    pub image_checker: bool,
+    pub md_mode: String,
+    pub text_wrap: bool,
+    pub text_font: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            pdf_side: "none".into(),
+            pdf_night: false,
+            image_info: false,
+            slide_seconds: 4,
+            image_checker: false,
+            md_mode: "preview".into(),
+            text_wrap: true,
+            text_font: 13,
+        }
+    }
+}
+
+impl Settings {
+    pub const NAME: &'static str = "settings";
+}

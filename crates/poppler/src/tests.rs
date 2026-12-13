@@ -5,7 +5,8 @@ use super::*;
 /// outline entry "Second" goes to page 2. Written by hand so the tests need
 /// nothing but poppler.
 pub fn sample_pdf() -> Vec<u8> {
-    let c1 = "BT /F1 24 Tf 72 700 Td (Hello shepherd) Tj ET\nBT /F1 12 Tf 72 605 Td (to two) Tj ET\n";
+    let c1 =
+        "BT /F1 24 Tf 72 700 Td (Hello shepherd) Tj ET\nBT /F1 12 Tf 72 605 Td (to two) Tj ET\n";
     let c2 = "BT /F1 24 Tf 72 700 Td (Second page) Tj ET\n";
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R >>".to_string(),
@@ -27,7 +28,9 @@ pub fn sample_pdf() -> Vec<u8> {
         out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
     }
     let xref = out.len();
-    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
     for o in offsets {
         out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
@@ -132,6 +135,9 @@ fn not_a_pdf_and_a_missing_file_are_errors() {
     let dir = tempfile::tempdir().unwrap();
     let junk = dir.path().join("junk.pdf");
     std::fs::write(&junk, b"no pdf here").unwrap();
-    assert!(matches!(Document::open(&junk, None), Err(OpenError::Failed(_))));
+    assert!(matches!(
+        Document::open(&junk, None),
+        Err(OpenError::Failed(_))
+    ));
     assert!(Document::open(&dir.path().join("gone.pdf"), None).is_err());
 }

@@ -114,6 +114,59 @@ Spreadsheets SheetJS, Code highlight.js/marked/DOMPurify — the port lists its 
 poppler, Blitz, calamine, …).
 
 
+## Architecture (phase 1, 2026-12-13)
+
+```
+crates/poppler       ewe-poppler: poppler-glib + cairo through dlopen (ewe Files' path, its own copy
+                     until Files switches), a `Document` per thread (not Send): open with a password,
+                     page sizes, render at a scale and a turn, text + one rectangle per character,
+                     links (pages, URIs; areas flipped to top-left points), the outline, metadata;
+                     `find`, `run_rects` (one band per line), `char_at`
+crates/viewer-core   ewe-viewer-core: the Tauri Viewer's back end without Tauri — kinds (DocKind,
+                     icons, labels, the open dialog's filters), flags (`--key=value`, `--fill=`),
+                     memory (positions.json: the same file, merged, 500 kept), files (stat, folder
+                     pictures, image info, Trash, web links, wallpaper, wl-copy, recents), comics
+                     (moved); apps/viewer/src-tauri's commands are thin wrappers over it
+crates/look          ewe-look: Files' highlight, code view (+ a text size), Markdown, picture
+                     decoding — lifted as they were (Files keeps its copies until it switches)
+apps/viewer-native   ewe-viewer-next (package, binary, App::ID); libewe 0fa4886
+  src/app.rs         Viewer: tabs (one View each), open (portal picker, drops, a second launch),
+                     the memory (debounced 800 ms, flushed on close/quit) and settings (app state),
+                     keys (raw key events: the Latin letter on the key, as `comboKey`), Out = what a
+                     view asks of the app (open, retitle, a path, close, toast, remember, settings,
+                     recent, open with)
+  src/view/mod.rs    the window: header (name ≥ 900 px, tab chips, +, ⋯), body, drag_area, tab
+                     menu (menu_at), About, toasts; `Press`
+  src/view/start.rs  the start screen; view/other.rs: the "cannot show this" page and the stand-in
+                     for the phase-2 kinds; view/toolbar.rs: `.view-toolbar`; view/format.rs
+  src/view/image.rs  pictures: a canvas stage (draw_image with rotation, pan, wheel zoom at the
+                     pointer, click = fit/100 %), decode at the stage's device size then full size
+                     when a zoom needs it, flips on pixels, info panel + EXIF, slideshow, Trash
+  src/view/text.rs   text/code/Markdown: the core's `text` (any encoding), ewe-look's code view
+                     (no wrap, gutter) or wrapped rich text (≤ 4000 lines), Markdown preview,
+                     encoding menu (menu_at under its button), size steps
+  src/view/pdf/      engine.rs: one engine per tab — a text worker (facts, text, links, find, copy)
+                     and two draw workers, newest-first, forgetting what left the view; mod.rs: the
+                     virtual strip (rows in view ± a screen between spacers in a scrollable), cache
+                     bounded by bytes (96 MB pages, 24 MB thumbnails), zoom/fits (pdf.js' 40/10 px
+                     paddings), modes, find, selection + copy, links, sidebar, night (pixels
+                     inverted + hue-turned on the worker), presentation, Save a copy, properties
+```
+
+## Phase 2: the split
+
+Each slice works in its own module, behind its kind in `app::make_view` (today `view::other`'s
+stand-in), with `Out` for anything the app does; shared files are touched additively only
+(`make_view`'s arm, `View`/`TabMsg` variants, a `Settings` field). Each slice brings its scenes'
+shots beside `ref/` (scripts/viewer-shots.sh with `NEW=1`) and its tests.
+
+| slice | owns | does | notes |
+|---|---|---|---|
+| **books** | `view/book/` | EPUB/FB2 through Blitz (`=0.3.0-beta.7`, the mail spike's `engine.rs` network gate): chapters from the zip, laid out into pages (paged) or one column (scrolled), contents (`--toc`), font size, auto/light/sepia/dark (`--theme=`, `--flow=`), the place remembered (`cfi` in positions.json: a chapter + fraction is fine, 0.8.1's CFI strings are read as "chapter start"), links between chapters, pictures from the archive; MOBI/AZW3: convert (ebook-convert when present) or "Open with" | settings `bookFlow/bookTheme/bookFont/bookToc` |
+| **office** | `view/office/` | DOCX → HTML in Rust (docx-rs or a small reader: paragraphs, runs, headings, tables, pictures) → Blitz pages with zoom; sheets through `calamine` (xlsx/xlsm/xls/ods: one tab per sheet, `--sheet=N`, column letters, a frozen header row, first 5000 rows) into libewe's `table`; CSV/TSV with `csv` + the core's text decoding | settings `sheetHeader`, `docxZoom` |
+| **PDF extras** | `view/pdf/{forms,password,print}.rs` | forms (poppler's form fields: fill, `--fill=`, Save a copy with the fields — `poppler_document_save`), the password dialog (ewe-poppler already says NeedsPassword/WrongPassword), print = the PDF itself through the print portal (`org.freedesktop.portal.Print`, no rasterising), the Print… item | the engine re-opens with the password |
+| **comics** | `view/comic.rs` | `ewe_viewer_core::comics` (list + page bytes) decoded on a worker at the screen's size, ±6 cached, one page or a spread (`--spread`, cover alone, right-to-left), fit page/width, `--page=` | settings `comicSpread/CoverAlone/Rtl/Fit` |
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/viewer-libewe` (`feat/viewer-libewe` from main `5971cb2`).

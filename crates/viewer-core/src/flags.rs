@@ -51,7 +51,14 @@ mod tests {
 
     #[test]
     fn values_numbers_and_fills() {
-        let flags = f(&["--page=3", "--night", "--zoom=x", "--fill=name=Ada", "--fill==bad", "--fill=agree=Yes"]);
+        let flags = f(&[
+            "--page=3",
+            "--night",
+            "--zoom=x",
+            "--fill=name=Ada",
+            "--fill==bad",
+            "--fill=agree=Yes",
+        ]);
         assert_eq!(value(&flags, "page"), Some("3"));
         assert_eq!(value(&flags, "night"), Some(""));
         assert_eq!(value(&flags, "find"), None);
@@ -61,7 +68,10 @@ mod tests {
         assert!(has(&flags, "night") && !has(&flags, "present"));
         assert_eq!(
             fills(&flags),
-            vec![("name".into(), "Ada".into()), ("agree".into(), "Yes".into())]
+            vec![
+                ("name".into(), "Ada".into()),
+                ("agree".into(), "Yes".into())
+            ]
         );
     }
 }

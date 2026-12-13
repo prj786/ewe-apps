@@ -92,10 +92,8 @@ impl Player {
             hole.class(style::black())
         };
         let mut hole = mouse_area(hole)
-            .on_move(|_| m(Msg::Poke))
             .on_press(m(Msg::Toggle))
             .on_double_click(Message::Fullscreen(!self.fullscreen))
-            .on_exit(m(Msg::Leave))
             .on_scroll(|d| {
                 let y = match d {
                     mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => y,
@@ -210,7 +208,7 @@ impl Player {
 
         // the title, and the bar
         let show_controls = v.visible || !v.playing || self.scene.is_some();
-        if show_controls && !self.mini && failure.is_none() {
+        if show_controls && !self.mini {
             layers.push(self.top_bar());
         }
         if show_controls {
@@ -222,9 +220,11 @@ impl Player {
                     .into(),
             );
         }
-        stack(layers)
-            .width(Length::Fill)
-            .height(Length::Fill)
+        // the pointer anywhere over the video (the bar too) brings the controls back;
+        // leaving the view hides them while playing (0.8.1's `.vp` mouse handlers)
+        mouse_area(stack(layers).width(Length::Fill).height(Length::Fill))
+            .on_move(|_| m(Msg::Poke))
+            .on_exit(m(Msg::Leave))
             .into()
     }
 

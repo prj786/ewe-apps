@@ -54,6 +54,16 @@ apps/files                          ewe Files on libewe (package + binary `ewe-f
 crates/files-core                   ewe-files-core: ewe Files' back end, no UI toolkit (fs, ops, trash,
                                     archive, search, places, props, watch, apps, misc, devices, phones,
                                     dbus; events through an `Emit` callback)
+crates/player-core                  ewe-player-core: ewe Player's back end, no UI toolkit (library, subs,
+                                    playlist, folder, probe, shots, recents, userdirs, support, links,
+                                    inhibit, MPRIS with a callback) + the page's rules ported from
+                                    @ewe/shared (media, languages, failure, encodings); the Tauri Player
+                                    re-exports it
+apps/player-native                  ewe Player on libewe, the port in progress (package + binary
+                                    `ewe-player-next` until the switch): docs/PLAYER-LIBEWE.md (the
+                                    plan, the contract inventory, the architecture, the phase-2 split);
+                                    scripts/player-{fixture,shots,side,measure}.sh + player-scenes.md,
+                                    scripts/test-player-mpris.sh (MPRIS on a private bus)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)

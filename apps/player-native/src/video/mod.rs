@@ -157,6 +157,8 @@ pub struct Video {
     pub visible: bool,
     pub over_controls: bool,
     hide_seq: u64,
+    hide_pending: bool,
+    last_poke: Option<Instant>,
     pub scrubbing: bool,
     pub osd: Option<String>,
     osd_seq: u64,
@@ -468,7 +470,12 @@ impl Player {
         };
         let id = session::next_id();
         self.video.sid = id;
-        let at = self.stage_rect();
+        let at = Rect {
+            x: 0,
+            y: 0,
+            width: self.window_size.width.round() as i32,
+            height: self.window_size.height.round() as i32,
+        };
         let target = session::Target {
             display,
             surface,
@@ -487,6 +494,7 @@ impl Player {
             muted: self.state.video.muted,
             start,
             autoplay: self.video.autoplay,
+            render: self.render_in_window(),
         };
         let source = source.to_string();
         ewe::desktop::blocking(move || Session::start(id, &source, host, opts).map(Arc::new))
@@ -520,11 +528,34 @@ impl Player {
         )
     }
 
+    /// The picture's rectangle in the window (the host's coordinates).
+    fn render_in_window(&self) -> Rect {
+        let g = self.geometry();
+        let stage = self.stage_rect();
+        Rect {
+            x: stage.x + g.render.x,
+            y: stage.y + g.render.y,
+            ..g.render
+        }
+    }
+
+    /// The host covers the whole window and the picture goes into the stage's box
+    /// inside it: Hyprland rounds every surface of a window with the window's radius,
+    /// so a host the size of the stage got round corners under the header and beside
+    /// the playlist (the desktop showed through them, nested Hyprland 2026-12-13); the
+    /// window's opaque parts hide the rest of it.
     fn place_session(&self) {
         if let Some(s) = &self.video.session {
             let g = self.geometry();
+            let stage = self.stage_rect();
+            let window = Rect {
+                x: 0,
+                y: 0,
+                width: (self.window_size.width.round() as i32).max(stage.x + stage.width),
+                height: (self.window_size.height.round() as i32).max(stage.y + stage.height),
+            };
             s.set_crop(g.crop[0], g.crop[1], g.crop[2], g.crop[3]);
-            s.place(self.stage_rect(), g.render);
+            s.place(window, self.render_in_window());
         }
     }
 
@@ -559,12 +590,19 @@ impl Player {
     }
 
     /// Show the controls; they hide again after [`HIDE_AFTER`] while playing.
+    /// Every pointer move pokes; one timer is out at a time (it looks at the last poke
+    /// when it fires and waits the rest), so moving the mouse does not queue timers.
     fn poke(&mut self) -> Task<Message> {
         let was = self.video.visible;
         self.video.visible = true;
+        self.video.last_poke = Some(Instant::now());
         if !was {
             self.sync_watching();
         }
+        if self.video.hide_pending {
+            return Task::none();
+        }
+        self.video.hide_pending = true;
         self.video.hide_seq += 1;
         after(HIDE_AFTER, Msg::HideTick(self.video.hide_seq))
     }
@@ -1153,6 +1191,20 @@ impl Player {
                 if on { Task::none() } else { self.poke() }
             }
             Msg::HideTick(seq) => {
+                if seq != self.video.hide_seq {
+                    return Task::none();
+                }
+                self.video.hide_pending = false;
+                // poked since this timer started: wait the rest
+                let since = self
+                    .video
+                    .last_poke
+                    .map(|t| t.elapsed())
+                    .unwrap_or(HIDE_AFTER);
+                if since < HIDE_AFTER {
+                    self.video.hide_pending = true;
+                    return after(HIDE_AFTER - since, Msg::HideTick(seq));
+                }
                 let v = &self.video;
                 if seq == v.hide_seq
                     && self.scene.is_none()
@@ -1607,6 +1659,9 @@ impl Player {
                 self.state.video.panel = true;
                 Task::none()
             }
+            "fill" => Task::done(m(Msg::Fit(Fit::Cover))),
+            "zoom" => Task::done(m(Msg::Fit(Fit::Zoom))),
+            "rotate" => Task::done(m(Msg::Rotate)),
             "paused" => {
                 self.video.autoplay = false;
                 Task::done(m(Msg::Pause))

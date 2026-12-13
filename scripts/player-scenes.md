@@ -31,7 +31,10 @@ scratchpad (`player-port/ref/`, 44 shots).
 | `bar-w560` | the narrow video bar: time, speed, picture and audio buttons in ⋯ | `… --scene=controls --shot-width=560` |
 | `bar-w470` / `bar-w370` / `bar-w300` | the volume as its button only / ±10 s gone / previous and next gone | `… --shot-width=470` / `370` / `300` |
 
+The port's own scenes (0.8.1 has no flag for them): `url` (the Open URL dialog), `app-menu`
+(the header's ⋯), `more` (the bar's ⋯), `fill` / `zoom` / `rotate` (the picture), `paused`.
+
 Not reachable by a flag in 0.8.1 (look at them by hand in a nested Hyprland, or through the
 port's extra scenes): the Open URL dialog (Ctrl+L), the app menu (⋯), the More menu, the
-drop hint, "Getting the video…", the resume notice, toasts. The port adds scenes for them as
-they are built (`url`, `app-menu`, `more`, `resume`, `getting`).
+drop hint, "Getting the video…", the resume notice, toasts. Phase 2 adds `getting`,
+`error-link`, `drop`.

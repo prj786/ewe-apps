@@ -129,6 +129,253 @@ opens ewe Files' Open with card, `ewe-files-app --open-with=<path>`), "Open in e
 frame" → its toast's Open (the default app for the PNG), `yt-dlp -J` (links), `ffprobe`
 (errors), `ffmpeg` (frames), `hyprctl` (the mini window floats: `hl.dsp.window.float`).
 
+## Architecture (phase 1, 2026-12-13)
+
+### The crates
+
+```
+crates/player-core   ewe-player-core: the Tauri Player's src-tauri back end moved as it was
+                     (library, subs, playlist, folder, probe, shots, recents, userdirs, support,
+                     links, inhibit), MPRIS without Tauri (mpris.rs: a callback for the bus's
+                     calls, its own tokio runtime rt.rs), and the page's pure rules ported from
+                     @ewe/shared: media.rs (player.ts: items, speeds, clock, next/previous,
+                     natural order, sidecar names, saved positions), languages.rs (languages.ts;
+                     an English-name table replaces Intl.DisplayNames), failure.rs (codecWords,
+                     decodeFailureMessage, the "No picture" line), encodings.rs (text.ts'
+                     TEXT_ENCODINGS), phone.rs (Send to phone, a copy of Files' services/phone.rs).
+                     The Tauri Player re-exports the moved modules (apps/player/src-tauri/src/lib.rs)
+                     and keeps its commands; its mpris.rs is an adapter.
+apps/player-native   ewe-player-next (package + binary), App::ID "ewe-player-next" until the switch.
+                     libewe from git at main 0fa4886; the workspace's [patch.crates-io]
+                     iced_tiny_skia stays at Files' 9fc1fe4 (one patch per workspace: bumping it
+                     changes Files' renderer — the lead's call at the merge), softbuffer is
+                     patched to libewe 0fa4886's ARGB8888 copy (harmless for opaque windows).
+```
+
+### The module map (`apps/player-native/src`)
+
+```
+main.rs          tiny-skia unless ICED_BACKEND is set; runtime::run::<Player>()
+runtime.rs       libewe's app runtime, app-side, with a TRANSPARENT main window and a clear
+                 background (libewe has no Settings::transparent: ask 1/2). --version JSON, one
+                 instance (org.ewe.<id>, org.ewe.App1.Activate — libewe's own protocol), the live
+                 theme, the shortcut map, a focus scope, window.json remembered. Missing because
+                 libewe keeps them crate-private: drops from other apps (transfer::attach), the
+                 "a key that closed a menu reaches no shortcut" flag (the player's keys check
+                 its menus and dialog instead)
+app.rs           Player (ewe::app::App): header (name, Video | Music, Open files, ⋯), the app
+                 menu (Open files/folder/URL/playlist, Send to phone, Rescan, About), the URL
+                 dialog, opening targets (expand(): folders, M3U, links — on a worker; all audio →
+                 the music view), --enqueue, MPRIS commands, fullscreen (window mode), the mini
+                 window (480×300, hyprctl float like 0.8.1), prefs saved 400 ms after a change,
+                 toasts, shortcuts, --scene= / --shot= / --shot-width= / --shot-height=
+state.rs         PlayerState = 0.8.1's ewe.player.state JSON, in $XDG_STATE_HOME/<id>/state.json
+video/mod.rs     the video player's state and rules (VideoPlayer.tsx): load_current (a fresh
+                 start per item, resume mark, sidecars read on a worker, recent files), the
+                 session's events, auto-hide (2.5 s), OSD, the language rules (autoSubs /
+                 autoAudio → playbin3 select-streams), the error page (ffprobe + failure words),
+                 the "no picture" check (the sink rendered nothing 1.5 s into playing),
+                 screenshots (ffmpeg, as 0.8.1), links (direct media plays; a page asks
+                 yt-dlp once — caching, retries and the stall watchdog are phase 2), geometry()
+                 (Fit / Fill / Zoom 1.5× / quarter turns → the sink's rectangle + videocrop)
+video/session.rs playbin3 → waylandsink (the app's wl_display via GstContext, the host as its
+                 window handle), audio to the default sink or a fakesink (EWE_PLAYER_AUDIO=fake),
+                 scaletempo, videocrop (crop meta: dmabufs stay dmabufs), the text appsink, a
+                 control thread (state changes, seeks collapsed, rate, volume, select-streams),
+                 a bus thread (position 4×/s while the bar shows, 1×/s otherwise, never while
+                 paused); events tagged with the session id through one subscription
+video/host.rs    the wl_subsurface below the window (desync, empty input region, a black pixel
+                 stretched with wp_viewporter) — the WHOLE window, the picture placed in the
+                 stage's box inside it (Hyprland rounds every surface of a window)
+video/view.rs    the stage (widget/area.rs: a hole that reports its box), cue, spinner / big
+                 play / "Getting the video…", OSD, resume + no-picture pills, the error page, the
+                 top shade, the bar (seek + transport + time + volume + speed + subtitles + audio
+                 + picture + playlist + ⋯ + fullscreen; tiers 560/470/370/300; the mini layout)
+video/menus.rs   Speed, Subtitles (+ Preferred language, Load subtitles…, Subtitle encoding,
+                 Size, Position), Encoding, Audio track (+ Preferred language), Fit/zoom/rotate,
+                 ⋯ More — word for word
+video/cues.rs    WebVTT → cues, Pango/VTT/ASS markup → text (+ italics), the cue at a position,
+                 the next edge (the app wakes there, no clock)
+widget/          area.rs (the hole), track.rs (seek bar with buffered ranges + hover time;
+                 the volume slider, warning past 100 %), glyph.rs (filled play / pause)
+style.rs         the looks no card has, from tokens (color-mix → scale_alpha)
+services/mpris.rs  the MPRIS server's commands as a subscription
+music.rs, playlist.rs, start.rs   phase 2's slices (placeholders: the seams the app calls)
+tests/ui.rs      the window under ewe::test (12 tests); unit tests in state, cues, geometry
+```
+
+### The Message tree
+
+```rust
+Message::Started(state, places)   // init's worker read the prefs file → the launch applies
+Message::Handles(display, surface) // window_opened asked winit: the session can start
+Message::Launch | Opened(Opened)  // argv / a second launch → expand() on a worker → the queue
+Message::Mode | OpenFiles | OpenFolder | OpenPlaylist | Picked | FolderPicked
+Message::UrlDialog | UrlText | UrlOpen | AppMenu | Rescan | About | Fullscreen | Mini
+Message::Video(video::Msg)        // everything of the video view (session events included)
+Message::Key(Key)                 // the video keys (ignored while a menu or the dialog is open)
+Message::Mpris(MprisCommand) | Support | Toast | ToastDanger | OpenPath | SaveTick
+Message::Phones | SendTo | Sent | Resized | Quit | Nothing
+```
+
+### How to…
+
+- **Never block the UI thread**: files, ffprobe, ffmpeg, yt-dlp, the prefs file →
+  `ewe::desktop::blocking(..)`; GStreamer → the session's control thread; the bus → the core's
+  runtime. A late answer carries what it was for (session id, item path, a timer's seq).
+- **A timer** is one `Task` at its end (`video::after`), never a clock subscription.
+- **A scene** (`scripts/player-scenes.md`): app-level in `Player::app_scene`, video ones in
+  `Player::video_scene` (run when the first frame is in) / `scene_subs`.
+- **A look**: a token class in style.rs; `cargo-ewe ewe lint apps/player-native/src` clean.
+- **Measure**: `scripts/player-measure.sh <binary> <file>` (below).
+
+## The video in a real compositor (nested Hyprland, 2026-12-13)
+
+The run-ewe harness (`HS_HEADLESS=1 HS_PRIVATE_BUS=1`, `HS_EXTRA_LUA` = ewe's look from
+`dotfiles/hypr/hyprland.lua`: rounding 10, rounding_power 2, border 2, gaps 4/8, shadow), the
+app spawned with a sandboxed HOME on its own bus (`env -u DBUS_SESSION_BUS_ADDRESS HOME=…
+dbus-run-session -- ewe-player-next …`, no sound), Hyprland 0.57.2 on the Intel GPU
+(linux-dmabuf: VA frames to the compositor, `vah264dec`, first frame 400 ms warm):
+
+| case | result |
+| --- | --- |
+| ewe's default look (tiled, rounding 10, border 2) | **works**: the picture under the transparent window, libewe's bar, title and cue over it |
+| rounded corners | Hyprland rounds **every surface** of the window with the window's radius: a host the size of the stage had round corners under the header (the desktop showed through them) → the host now covers the whole window (fixed, `place_session`). waylandsink's own picture surface is rounded too where it is letterboxed (its corners inside the window get a 10 px radius) — cosmetic, Hyprland's doing; a `rounding = 0` rule would square the whole window, so left as it is (for the owner) |
+| App blur (`blur` on, `active/inactive_opacity 0.85`, ewe-conf's `BLUR_ON_LUA`) | **works**: Hyprland draws the blur behind the whole window, not over the sub-surface; the picture at 85 % like every window. **No `no_blur` rule needed** |
+| fullscreen — Hyprland's (Super+F) and the app's (F: header hidden) | **works** (no rounding in fullscreen) |
+| floating, resized in steps (`hl.dsp.window.resize`) | **works**: the host and the picture follow; no lag seen in the shots (the host is desync; an atomic resize needs libewe's "committed" hook — ask 4) |
+| output scale 1.5 | **works**: the UI drawn at 1.5×, the picture scaled by the compositor |
+| Fill / Zoom 1.5× | **works** with VA: videocrop's crop meta, waylandsink crops with wp_viewport (no copy) |
+
+Shots: the port's scratchpad `player-port/nest1/n1…n10`. Recipe: `driver.sh up` as above,
+`driver.sh spawn "<wrapper> ewe-player-next <file> --scene=controls"`, `driver.sh shot`,
+`driver.sh hc eval 'hl.config({ decoration = { blur = { enabled = true … } } })'`,
+`hc dispatch 'hl.dsp.window.fullscreen({ mode = 0 })'`, `hc eval 'hl.monitor({ output =
+"SHOT", …, scale = 1.5 })'`, `WAYLAND_DISPLAY=<nest> wtype f` for the app's keys.
+
+## libewe asks (from this port)
+
+1. **A transparent window**: `Settings::transparent` / `WindowSpec::transparent(true)` →
+   `window::Settings.transparent` and the window's background left to the app (the runtime's
+   `.style()` paints `surface-base` under every window today). `runtime.rs` is a copy of
+   `app/mod.rs` only for this; with it the Player runs on `ewe::app::run` and gets drops
+   (`transfer::attach`) and the spent-key rule back.
+2. **The softbuffer ARGB patch as a libewe dependency** (not a `[patch]` every app repeats),
+   Argb only for a window that asks to be transparent.
+3. **`ewe::video` — a video area**: what `widget/area.rs` + `video/host.rs` do — a widget that
+   reserves a box and keeps a host sub-surface (below the window, desync, no input) at it,
+   handing `{ display, surface }` to GStreamer; the host as big as the window (Hyprland rounds
+   every surface); behind a `video` feature.
+4. A **"committed" hook** per window (after iced's commit) so the host can go sync around a
+   resize — and the window's opaque region (the window minus the stage).
+5. **Shortcut letters by the key, not the layout**: libewe matches `Key::Character`, so on a
+   Georgian layout F, M, J, L … do nothing (0.8.1's `comboKey` used the key's Latin letter).
+6. `Text` classes take a `Role(Rgba)` but no per-theme closure; a `Text::custom(Fn(&Theme))`
+   would let a faded token follow a theme switch without a rebuilt view (views are rebuilt
+   anyway; minor).
+
+## Known differences from 0.8.1 (phase 1)
+
+- The header's segmented control and the menus are libewe's (the newer design-system cards:
+  a narrower Video | Music, key caps for "Ctrl+O", a check for the chosen item) — as in ewe
+  Files' port.
+- The controls and the title appear and hide at once (0.8.1 faded and slid them, 200 ms).
+- "Open with another app" opens ewe Files' Open with card (0.8.1 launched the type's default
+  app, usually ewe Player itself). "About ewe Player" says "GStreamer, on libewe".
+- Drop to play (files and links dropped on the window) waits for libewe ask 1 (drops reach a
+  window only through libewe's runtime).
+- Subtitles: one cue box per line on `black 60%` like `::cue`; WebKit's VTT positioning
+  (`line:` settings) is not read — bottom / raised / top come from the prefs.
+- The mini window: Hyprland floats it (as 0.8.1); `set_level(AlwaysOnTop)` is not asked (it
+  means nothing on Wayland).
+- In the mini layout the cue sits a little higher than 0.8.1's (the lift is the bar's height
+  plus `space-md` in both layouts; WebKit's was lower there).
+
+## Open questions (for the lead / the owner)
+
+1. **One `iced_tiny_skia` per workspace.** The root patch stays at Files' `9fc1fe4`, so the
+   port's libewe `0fa4886` draws with the older renderer (it builds and runs; `0fa4886`'s
+   renderer adds "an unchanged frame is not presented"). Bump the root patch (and ewe Files
+   to `0fa4886`) at the merge, or keep it — the Viewer port will meet the same line.
+2. **Prefs at the switch**: import 0.8.1's localStorage `ewe.player.state` (WebKit's sqlite
+   under `~/.local/share/ewe-player/`) once into `state.json`, or start fresh (positions and
+   volume lost once).
+3. **"Open with another app"** now opens ewe Files' Open with card (0.8.1 launched the default
+   app, usually ewe Player again): keep?
+4. **Hyprland rounds the letterboxed picture's corners** (every surface of a window gets the
+   window's radius): accept, or ask Hyprland/ewe for a per-surface rule.
+5. The MPRIS name and the desktop entry are `ewe-player-next` until the switch (both apps
+   can run at once); the music index and the art cache stay `ewe-player` (Shaun reads them).
+
+## Measured (phase 1, 2026-12-13)
+
+`scripts/player-measure.sh <binary> <file> [secs] [warm-up]`: headless cage on the Intel GPU
+(wlroots gles2, linux-dmabuf), a private runtime dir and bus, every audio sink ranked out,
+HOME = the fixture; 4 s of warm-up (the bar has hidden), then 6 s: the process tree's CPU,
+the UI (main) thread's, PSS at the end, cage's CPU, and the port's frames from its video
+sink (`EWE_PLAYER_BENCH=1`). Release builds, back to back with the installed 0.8.1
+(`/usr/bin/ewe-player`, ewe-player + WebKitWebProcess + WebKitNetworkProcess), the box at
+load 5–10 (other agents building). Clips from `scripts/player-fixture.sh` (`bench/`, VA-encoded
+testsrc2 + a tone).
+
+| clip | build | CPU (one core) | UI thread | PSS | frames / dropped (6 s) |
+| --- | --- | --- | --- | --- | --- |
+| H.264 1080p60 | **port** | **4.0 / 4.7 %** | **0.5 / 0.3 %** | **77 MB** | 320, 360 / 0 |
+| H.264 1080p60 | port, the bar up (clock 4×/s) | 4.8 % | 1.0 % | 77 MB | 361 / 0 |
+| H.264 1080p60 | 0.8.1 (Tauri) | 16.2 / 13.9 % | 5.6 % | 307 / 318 MB | not readable |
+| HEVC 2160p30 | **port** | **2.2 / 2.3 %** | **0.2 %** | **80 MB** | 183 / 0 |
+| HEVC 2160p30 | port, the bar up | 3.0 % | 0.8 % | 80 MB | 180 / 0 |
+| HEVC 2160p30 | 0.8.1 (Tauri) | 9.8 / 9.0 % | 2.8 % | 313 / 318 MB | not readable |
+
+Decoders: `vah264dec` / `vah265dec` (VA), `avdec_aac`; the frames go to the compositor as
+dmabufs (no copy). Start-up (`scripts/perf.sh`, pixman cage, PERF_MARK=first-frame, 5 runs):
+`window` 126 ms, **first frame 446 ms** median (the first run, a cold GStreamer registry in a
+fresh HOME: 1163 ms); 0.8.1 has no such mark (WebKit's page plays it).
+
+Other checks: `scripts/test-player-mpris.sh` — MPRIS on a private bus: PlaybackStatus,
+Metadata (`xesam:url` = `file:///v/A%20film.mkv`), length, Volume 1.2, the position
+extrapolated, through playerctl; PlayPause / Seek / SetPosition / Raise come back as
+commands (pass). One instance + `--enqueue` in cage on one bus: a second launch with
+`--enqueue` adds "Ocean Waves.webm" ("Added Ocean Waves.webm", the first keeps playing),
+`playerctl next` goes to it ("2 of 2"), a plain third launch replaces the queue.
+
+Shots (`scripts/player-shots.sh`, `scripts/player-side.sh`): 21 scenes × 2 themes of the port
+(`player-port/new/`), 30 side-by-side pairs with 0.8.1 (`player-port/side/`). Match (give or
+take a pixel): controls, paused, subs (the Windows-1251 sidecar read right), subs-encoding,
+m3u ("1 of 2"), error (title, words, button, the bar), mini, the bar tiers 560 / 470 / 370 /
+300. The menus' scenes (subs-menu, audio-menu) show no menu in 0.8.1's shots (its menu closed
+before the shot); the port's show them. start / playlist / music-* are phase 2 (placeholders).
+
+## Phase 2: the split
+
+Base: `feat/player-libewe` (the phase-1 commits). Each slice branches off it
+(`player/<slice>`, its own worktree `.wt/player-<slice>`), touches only the files named, and
+commits locally; the shared API (`Player`'s pub fns, `video::Msg`, `Message`, `style.rs`,
+`state.rs`) changes only additively, anything else goes to the lead's merge.
+
+| slice | files | what (0.8.1's spec) | scenes |
+| --- | --- | --- | --- |
+| **music** | `music.rs` → `music/` (mod, library, views, now, bar, queue, playlists), `state.rs` (MusicPrefs only), new tests `tests/music.rs` | `MusicView.tsx` + `music.css` + `audio.ts`: the library from `ewe_player_core::library` (index first, scan on a worker, `music-changed` → a subscription), Albums / Artists / Songs / Playlists / Queue, an album's page, Now playing, search, the bar (shuffle, repeat, volume), GStreamer playbin3 with no video sink, gapless (`about-to-finish`), ReplayGain (`rgvolume`), MPRIS for music (repeat/shuffle), the song's art through `cover_art_file`, the queue menu with Send to phone, playlists open/save (`.m3u` under `<music>/Playlists`), Rescan; the nav rail < 720, segmented < 520, the bar's transport alone < 420 | `music-albums`, `music-album`, `music-songs`, `music-now`, `music-playing`, `music-w720/520/420` |
+| **links** | `video/links.rs` (new; `Player::use_link` moves there), `video/view.rs` (the "Getting the video…" block only), tests `tests/links.rs` | `VideoPlayer.tsx` links + errors: the hour-long cache (`LINK_TTL`), one fresh ask when a stream fails (googlevideo expiry), the stall watchdog (`STALL_MS` 20 s → "The connection broke"), playlist pages → queue entries, a link's title / thumbnail / length into the queue and MPRIS, `media_support` (gst-libav / yt-dlp / mpv) in every failure, "Open in mpv" / "Open in ewe Browser"; split video + audio URLs through two `urisourcebin`s is a later improvement | `getting` (new), `error-link` (new, `EWE_PLAYER_YTDLP=/nonexistent`) |
+| **panel** | `playlist.rs` → `playlist/` (panel, rows, drag), `start.rs`, tests `tests/panel.rs` | `Playlist.tsx` (queue: libewe `reorderable` drag + Delete, "In this folder", Add folder / Add files, the page over the video < 530 px), `StartScreen.tsx` (Recent videos: freedesktop thumbnails + resume marks, Recent songs), the drop hint (with libewe ask 1), the header's ellipsis tiers | `playlist`, `start`, `drop` (new) |
+
+Every slice: its scenes in both themes beside the references (`scripts/player-shots.sh`),
+`cargo fmt`, `clippy -D warnings`, `cargo test --workspace`, `cargo-ewe ewe lint
+apps/player-native/src`, and its rows of "Known differences" written down.
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/player-libewe` (`feat/player-libewe` from main `5971cb2`).
+- 2026-12-13: **phase 0** — the contract inventory (above); reference shots of 0.8.1 (the Tauri
+  build of this tree, `tauri build --no-bundle`): 22 scenes × 2 themes = 44 shots in the port's
+  scratchpad `player-port/ref/` (`scripts/player-shots.sh`, `scripts/player-scenes.md`, the
+  fixture home from `scripts/player-fixture.sh`); the back end moved to `ewe-player-core`, the
+  Tauri Player builds on it.
+- 2026-12-13: **phase 1** — `apps/player-native` (`ewe-player-next`): the window, Video | Music,
+  the video player on a sub-surface (controls, seek with buffered ranges + hover time, ±10 s,
+  frame step, speed, volume 0–150 %, subtitles from sidecars in any encoding and from the
+  file, audio tracks by language, Fit / Fill / Zoom / rotate, fullscreen, mini, screenshot,
+  resume, the failure page), opening files / folders / M3U / links, one instance +
+  `--enqueue`, MPRIS, the idle inhibit, `--version`, the scenes; proven in a nested Hyprland
+  with ewe's look (above). The music view, the playlist panel, the start screen's recents and
+  the links' caching are phase 2.

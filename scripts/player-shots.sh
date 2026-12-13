@@ -43,6 +43,12 @@ declare -A S=(
   [bar-w470]="3|$v --scene=controls --shot-width=470"
   [bar-w370]="3|$v --scene=controls --shot-width=370"
   [bar-w300]="3|$v --scene=controls --shot-width=300"
+  # the port's own (0.8.1 reached these only by hand)
+  [url]="2.5|--scene=url"
+  [app-menu]="2.5|--scene=app-menu"
+  [more]="3|$v --scene=more"
+  [fill]="3|$v --scene=fill"
+  [zoom]="3|$v --scene=zoom"
 )
 ORDER=(start controls subs subs-menu subs-encoding audio-menu playlist mini m3u error
   music-albums music-album music-songs music-now music-playing music-w720 music-w520 music-w420

@@ -433,6 +433,7 @@ impl Player {
         match scene {
             "url" => Task::done(Message::UrlDialog(true)),
             "app-menu" => Task::done(Message::AppMenu(true)),
+            "mini" => Task::done(Message::Mini(true)),
             s if s.starts_with("music") => {
                 self.state.mode = Mode::Music;
                 Task::none()

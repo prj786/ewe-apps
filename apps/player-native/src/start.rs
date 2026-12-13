@@ -32,7 +32,10 @@ pub fn view(_p: &Player) -> Element<'_, Message> {
     ]
     .spacing(s.space_s);
     let hero = column![
-        empty_state("play", "ewe Player").description("Open a video or a song, or drop one here."),
+        empty_state("play", "ewe Player")
+            .description("Open a video or a song, or drop one here.")
+            // `.st-hero .empty { padding: 0 }`
+            .padding_y(0.0, 0.0),
         actions
     ]
     .spacing(s.space_md)

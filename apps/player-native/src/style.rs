@@ -10,6 +10,8 @@ use ewe::iced::{Background, Border, Color, Gradient, Radians, Shadow};
 use ewe::theme::{Button, Container, Theme, bg, color, outline, rounded, shadow};
 
 /// `color-mix(in srgb, c p%, transparent)`.
+// (the lint reads this return type as a Color literal)
+// ewe-lint: allow
 pub fn mix(c: ewe::tokens::Rgba, p: f32) -> Color {
     color(c).scale_alpha(p)
 }

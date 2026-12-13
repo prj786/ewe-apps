@@ -180,6 +180,8 @@ pub struct Options {
     /// Where to start (a resume mark), seconds.
     pub start: f64,
     pub autoplay: bool,
+    /// Where the picture goes inside the host (the stage's box).
+    pub render: Rect,
 }
 
 pub struct Session {
@@ -317,9 +319,9 @@ impl Session {
                     .clone();
                 // SAFETY: the host surface lives as long as the session (it is in it)
                 unsafe { overlay.set_window_handle(h.surface_ptr()) };
-                let at = h.at();
+                let r = opts.render;
                 overlay
-                    .set_render_rectangle(0, 0, at.width.max(1), at.height.max(1))
+                    .set_render_rectangle(r.x, r.y, r.width.max(1), r.height.max(1))
                     .map_err(|e| e.to_string())?;
                 (vs, Some(overlay))
             }
@@ -494,6 +496,13 @@ impl Drop for Session {
 
 /// The window's raw `wl_display` (for waylandsink's context), set once by the app.
 pub static DISPLAY: AtomicU64 = AtomicU64::new(0);
+
+/// `EWE_PLAYER_BENCH=1`: the video sink's frame counts in the log once a tick
+/// (scripts/player-measure.sh reads them; nothing reaches the UI).
+fn bench() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("EWE_PLAYER_BENCH").is_some())
+}
 
 /// (rendered, dropped) of a video sink (GstBaseSink stats).
 pub fn sink_stats(sink: &gst::Element) -> (u64, u64) {
@@ -678,7 +687,7 @@ fn spawn_bus(
             let mut ready = false;
             let mut playing = false;
             let mut said = Instant::now();
-            let mut rendered = u64::MAX;
+            let mut rendered = 0u64;
             let mut seeking = false;
             while !stop.load(Ordering::Relaxed) {
                 let msg = bus.timed_pop(gst::ClockTime::from_mseconds(100));
@@ -694,10 +703,18 @@ fn spawn_bus(
                     if let Some(pos) = p.query_position::<gst::ClockTime>() {
                         say(id, Event::Position(pos.seconds_f64(), buffered(&p)));
                     }
-                    let (r, _) = sink_stats(&sink);
-                    if r != rendered {
-                        rendered = r;
+                    // the first frame shown (the "no picture" check); nothing after
+                    let (r, dropped) = sink_stats(&sink);
+                    if rendered == 0 && r > 0 {
                         say(id, Event::Rendered(r));
+                    }
+                    rendered = r;
+                    if bench() {
+                        let pos = p
+                            .query_position::<gst::ClockTime>()
+                            .map(|t| t.seconds_f64())
+                            .unwrap_or(0.0);
+                        eprintln!("bench pos={pos:.2} rendered={r} dropped={dropped}");
                     }
                 }
                 let Some(msg) = msg else { continue };

@@ -539,4 +539,121 @@ mod tests {
         assert_eq!(meta.track_number(), Some(2));
         assert!(metadata_of(&TrackMeta::default()).title().is_none());
     }
+
+    /// The server on a session bus, end to end: what the app pushes is what the bus
+    /// reads (PlaybackStatus, Metadata with `xesam:url` as a `file://` URI, Volume,
+    /// CanGoNext), and the bus' method calls come back as commands. Run on a PRIVATE bus
+    /// only — `scripts/test-player-mpris.sh` (dbus-run-session) sets the variable this
+    /// checks; it never touches the person's session.
+    #[test]
+    #[ignore = "needs a private session bus: scripts/test-player-mpris.sh"]
+    fn mpris_on_a_private_bus() {
+        assert!(
+            std::env::var_os("EWE_TEST_PRIVATE_BUS").is_some(),
+            "run through scripts/test-player-mpris.sh (a private bus), never on the person's session"
+        );
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let (tx, rx) = mpsc::channel::<MprisCommand>();
+        let tx = std::sync::Mutex::new(tx);
+        let m = Mpris::start(
+            "ewe-player-test",
+            "ewe Player",
+            "ewe-player-test",
+            Arc::new(move |c| {
+                let _ = tx.lock().unwrap().send(c);
+            }),
+        );
+        for _ in 0..100 {
+            if m.is_up() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(m.is_up(), "the name is on the bus");
+        m.update(MprisUpdate {
+            status: Some("playing".into()),
+            volume: Some(1.2),
+            can_next: Some(true),
+            position: Some(12.0),
+            metadata: Some(TrackMeta {
+                id: "0:/v/A film.mkv".into(),
+                title: "A film".into(),
+                length: Some(75.0),
+                url: Some("/v/A film.mkv".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        let name = "org.mpris.MediaPlayer2.ewe-player-test";
+        let path = "/org/mpris/MediaPlayer2";
+        let player = "org.mpris.MediaPlayer2.Player";
+        // what the bus says, the way Shaun and the shell's scripts read it (playerctl, on
+        // the same private bus)
+        let ctl = |args: &[&str]| -> Option<String> {
+            let out = std::process::Command::new("playerctl")
+                .args(["-p", "ewe-player-test"])
+                .args(args)
+                .output()
+                .ok()?;
+            Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        };
+        match ctl(&["status"]) {
+            Some(status) => {
+                assert_eq!(status, "Playing");
+                assert_eq!(ctl(&["metadata", "xesam:title"]).unwrap(), "A film");
+                assert_eq!(
+                    ctl(&["metadata", "xesam:url"]).unwrap(),
+                    "file:///v/A%20film.mkv"
+                );
+                assert_eq!(ctl(&["metadata", "mpris:length"]).unwrap(), "75000000");
+                assert_eq!(ctl(&["volume"]).unwrap(), "1.200000");
+                let pos: f64 = ctl(&["position"]).unwrap().parse().unwrap();
+                assert!((12.0..=13.6).contains(&pos), "extrapolated: {pos}");
+            }
+            None => eprintln!("no playerctl: the properties are not read back"),
+        }
+        // the bus's method calls come back as commands
+        crate::rt::block_on(async {
+            let conn = zbus::Connection::session().await.expect("the private bus");
+            conn.call_method(Some(name), path, Some(player), "PlayPause", &())
+                .await
+                .unwrap();
+            conn.call_method(Some(name), path, Some(player), "Seek", &(-10_000_000i64,))
+                .await
+                .unwrap();
+            let track =
+                zbus::ObjectPath::try_from("/org/ewe/player/track/0__v_A_film_mkv").unwrap();
+            conn.call_method(
+                Some(name),
+                path,
+                Some(player),
+                "SetPosition",
+                &(track, 30_000_000i64),
+            )
+            .await
+            .unwrap();
+            conn.call_method(
+                Some(name),
+                path,
+                Some("org.mpris.MediaPlayer2"),
+                "Raise",
+                &(),
+            )
+            .await
+            .unwrap();
+        });
+        let got: Vec<(String, Option<serde_json::Value>)> = (0..4)
+            .map(|_| rx.recv_timeout(Duration::from_secs(2)).expect("a command"))
+            .map(|c| (c.action.to_string(), c.value))
+            .collect();
+        assert_eq!(got[0], ("play-pause".into(), None));
+        assert_eq!(got[1], ("seek".into(), Some(serde_json::json!(-10.0))));
+        assert_eq!(
+            got[2],
+            ("set-position".into(), Some(serde_json::json!(30.0)))
+        );
+        assert_eq!(got[3], ("raise".into(), None));
+    }
 }

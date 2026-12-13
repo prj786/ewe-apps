@@ -17,7 +17,8 @@ scratchpad (`player-port/ref/`, 44 shots).
 | `subs-menu` | the Subtitles menu (Off, the tracks, Preferred language, Load…, encoding, size, position) | `… --scene=subs-menu` |
 | `subs-encoding` | the `.srt` on and the Subtitle encoding menu | `… --scene=subs-encoding` |
 | `audio-menu` | the Audio track menu of a file with two (English, Русский · Commentary) | `Videos/Two Languages.mkv --scene=audio-menu` |
-| `playlist` | the playlist panel beside the video (queue + "In this folder") | `… --scene=playlist` |
+| `playlist` | the playlist panel beside the video (queue + "In this folder"); 0.8.1 draws it only after ~5 s (wait 7) | `… --scene=playlist` |
+| `playlist-w500` | under 530 the panel is a page over the video | `… --scene=playlist --shot-width=500` |
 | `mini` | the mini player (cage cannot shrink the window: the mini layout in a big one) | `… --scene=mini` |
 | `m3u` | an `.m3u` opened: the queue of two, "1 of 2" | `Videos/Evening.m3u --scene=controls` |
 | `error` | a file that is not a video: "Cannot play Broken.mp4" | `Videos/Broken.mp4` |
@@ -32,7 +33,13 @@ scratchpad (`player-port/ref/`, 44 shots).
 | `bar-w470` / `bar-w370` / `bar-w300` | the volume as its button only / ±10 s gone / previous and next gone | `… --shot-width=470` / `370` / `300` |
 
 The port's own scenes (0.8.1 has no flag for them): `url` (the Open URL dialog), `app-menu`
-(the header's ⋯), `more` (the bar's ⋯), `fill` / `zoom` / `rotate` (the picture), `paused`.
+(the header's ⋯), `more` (the bar's ⋯), `fill` / `zoom` / `rotate` (the picture), `paused`,
+`drop` ("Drop to play" over the start screen).
+
+The start screen with resume marks needs positions keyed by absolute path, so it is shot in a
+home at a FIXED path (not `player-shots.sh`'s per-shot copies): a copy of the fixture with
+0.8.1's localStorage seeded (`ItemTable`, `ewe.player.state` in UTF-16LE) — 0.8.1 reads it, the
+port imports it at its first start; both show "Continue at 0:30" and the bar.
 
 Not reachable by a flag in 0.8.1 (look at them by hand in a nested Hyprland, or through the
 port's extra scenes): the Open URL dialog (Ctrl+L), the app menu (⋯), the More menu, the

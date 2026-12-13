@@ -182,6 +182,12 @@ impl State {
             return;
         };
         let read = read_offer(&self.conn, &offer, mime);
+        if crate::video::debug() {
+            let got = read
+                .as_ref()
+                .map(|b| String::from_utf8_lossy(b).into_owned());
+            eprintln!("ewe-player: a drop as {mime}: {got:?}");
+        }
         if self.version >= 3 {
             offer.finish();
         }
@@ -249,6 +255,9 @@ fn run(display: usize, tx: mpsc::UnboundedSender<Event>) -> Result<(), String> {
         .map_err(|e| format!("no data device manager: {e}"))?;
     let version = manager.version();
     let _device = manager.get_data_device(&seat, &qh, ());
+    if crate::video::debug() {
+        eprintln!("ewe-player: listening for drops (wl_data_device_manager v{version})");
+    }
     let mut state = State {
         conn: conn.clone(),
         tx,
@@ -339,7 +348,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 let Some(offer) = id else {
                     return;
                 };
-                let mime = state.offers.get(&offer.id()).and_then(|o| pick(&o.mimes));
+                let offered = state.offers.get(&offer.id()).map(|o| o.mimes.clone());
+                let mime = offered.as_deref().and_then(pick);
+                if crate::video::debug() {
+                    eprintln!("ewe-player: a drag entered, offering {offered:?}: taking {mime:?}");
+                }
                 offer.accept(serial, mime.map(str::to_string));
                 if state.version >= 3 {
                     if mime.is_some() {
@@ -354,6 +367,9 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 state.over = Some((offer, mime));
             }
             wl_data_device::Event::Leave => {
+                if crate::video::debug() {
+                    eprintln!("ewe-player: the drag left");
+                }
                 if let Some((offer, mime)) = state.over.take() {
                     state.forget(&offer);
                     if mime.is_some() {

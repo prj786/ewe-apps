@@ -100,7 +100,7 @@ the session bus while a video plays (hypridle honours it: `ignore_dbus_inhibit =
 
 | what | where | port |
 | --- | --- | --- |
-| prefs + resume positions | WebKit localStorage `ewe.player.state` (`~/.local/share/ewe-player/localstorage/…`: `{mode, video:{volume, muted, fit, subSize, subPosition, panel, remainingTime, audioLanguage, subtitleLanguage}, music:{volume, repeat, shuffle, queue, index, view}, positions:{path:{position, duration, at}}}`) | the same JSON in `$XDG_STATE_HOME/<app id>/state.json` (libewe's app state; `ewe-player-next` until the switch); importing the old localStorage once at the switch is an open question |
+| prefs + resume positions | WebKit localStorage `ewe.player.state` (`~/.local/share/ewe-player/localstorage/…`: `{mode, video:{volume, muted, fit, subSize, subPosition, panel, remainingTime, audioLanguage, subtitleLanguage}, music:{volume, repeat, shuffle, queue, index, view}, positions:{path:{position, duration, at}}}`) | the same JSON in `$XDG_STATE_HOME/<app id>/state.json` (libewe's app state; `ewe-player-next` until the switch); 0.8.1's store is imported ONCE at the first start with no state file (`src/import.rs`, below) |
 | the music index | `$XDG_CACHE_HOME/ewe-player/music-index.json` (`{version: 1, tracks, playlists}`) — **Shaun reads it** | the same file, the same shape (not per app id) |
 | album art for MPRIS | `$XDG_CACHE_HOME/ewe-player/art/<md5>.<ext>` | the same |
 | recent media | `$XDG_DATA_HOME/recently-used.xbel`, application "ewe Player", exec `'ewe-player %u'`; the start screen lists our own entries (40, newest first, existing files) | the same entries |
@@ -200,8 +200,22 @@ widget/          area.rs (the hole), track.rs (seek bar with buffered ranges + h
                  the volume slider, warning past 100 %), glyph.rs (filled play / pause)
 style.rs         the looks no card has, from tokens (color-mix → scale_alpha)
 services/mpris.rs  the MPRIS server's commands as a subscription
-music.rs, playlist.rs, start.rs   phase 2's slices (placeholders: the seams the app calls)
+music.rs         phase 2's music slice
+playlist/        the panel slice: mod.rs (Msg, the queue's rules: play / remove / reorder / In this
+                 folder / Add files… appends; `beside()` = the column, or the page under 530),
+                 view.rs (the `.pl-*` look, the drop hint), row.rs (`.pl-row`: hover / focus fill,
+                 the × shown only then, Enter / Delete / double click), drop.rs (drops from other
+                 apps: an app-side wl_data_device on the app's connection — libewe ask 7)
+start.rs         the start screen: hero, Recent videos (thumbnail, resume bar, "Continue at" /
+                 timeAgo), Recent songs (8); recents read on a worker each time it shows
+pictures.rs      thumbnails (freedesktop cache, else ffmpegthumbnailer) and link pictures (curl) on
+                 one worker, cut to cover and rounded in their own pixels (tiny-skia rounds no image)
+import.rs        0.8.1's `ewe.player.state` from WebKit's localStorage, once, read-only (rusqlite)
+widget/shrink.rs the header's name gives way first (`flex: 0 1 auto`: an ellipsis, then the mark)
 tests/ui.rs      the window under ewe::test (12 tests); unit tests in state, cues, geometry
+tests/panel.rs   the panel slice (12): the panel, play/remove/reorder, Enter/Delete, the page under
+                 530, recents + resume marks, the drop hint, the import from a 0.8.1 fixture
+                 (`tests/fixtures/ewe-player-0.8.1.localstorage`, written by a real 0.8.1 run)
 ```
 
 ### The Message tree
@@ -216,6 +230,11 @@ Message::Video(video::Msg)        // everything of the video view (session event
 Message::Key(Key)                 // the video keys (ignored while a menu or the dialog is open)
 Message::Mpris(MprisCommand) | Support | Toast | ToastDanger | OpenPath | SaveTick
 Message::Phones | SendTo | Sent | Resized | Quit | Nothing
+Message::Panel(playlist::Msg)     // Play | Remove | Reorder | AddSibling | AddFolder | AddFiles |
+                                  // FilesPicked | Added | Close
+Message::Start(start::Msg)        // Recents (read on a worker) | Open(path)
+Message::Drop(playlist::drop::Event) // Hover(bool) | Dropped { paths, urls }
+Message::Picture(key, Option<Handle>) // a thumbnail / link picture made on the worker
 ```
 
 ### How to…
@@ -273,6 +292,26 @@ Shots: the port's scratchpad `player-port/nest1/n1…n10`. Recipe: `driver.sh up
 6. `Text` classes take a `Role(Rgba)` but no per-theme closure; a `Text::custom(Fn(&Theme))`
    would let a faded token follow a theme switch without a rebuilt view (views are rebuilt
    anyway; minor).
+7. **Drops from other apps never reach a libewe window on Hyprland** (the panel slice,
+   2026-12-14; ewe Files too). Hyprland 0.57.2 offers a drag to ONE `wl_data_device` per
+   client — evidently the first one, which is iced's text clipboard's (smithay-clipboard,
+   connected when the window opens); libewe's transfer worker (and the Player's app-side copy,
+   `playlist/drop.rs`) create theirs after it and never see an enter. Proof, nested Hyprland
+   with a virtual-pointer drag source (`text/uri-list`; the port's scratchpad
+   `player-port/panel/dnd-source`): kitty takes the drop; `ewe-files-app` 0.8.1 and
+   `ewe-player-next` get nothing (no `enter`, the source sees no target). The same drag in
+   headless cage (wlroots offers a drag to every device of the client) reaches the player: "Drop
+   to play", the uri-list read, the file plays. What is needed: one data device per client —
+   libewe serving iced's text clipboard from the transfer worker (window_clipboard /
+   smithay-clipboard patched out on Wayland, as iced_tiny_skia is patched), or the worker's
+   device created before the window's clipboard connects; or Hyprland offering a drag to every
+   device of the client (wlroots' behaviour; an upstream fix or ewe's patched Hyprland). With
+   ask 1 the Player drops its copy and takes `transfer::drops()`.
+8. **Images are not rounded by tiny-skia** (`Image::border_radius` is ignored): the start
+   screen's thumbnails are cut and rounded in their own pixels on the worker
+   (`pictures::cover`, as libewe's `ImageSource::cover` does). A libewe `ImageSource` for
+   "these bytes, cut to cover W×H, rounded R" (not only files) would serve thumbnails made
+   elsewhere (the freedesktop cache written by ffmpegthumbnailer, a link's picture).
 
 ## Known differences from 0.8.1 (phase 1)
 
@@ -282,8 +321,9 @@ Shots: the port's scratchpad `player-port/nest1/n1…n10`. Recipe: `driver.sh up
 - The controls and the title appear and hide at once (0.8.1 faded and slid them, 200 ms).
 - "Open with another app" opens ewe Files' Open with card (0.8.1 launched the type's default
   app, usually ewe Player itself). "About ewe Player" says "GStreamer, on libewe".
-- Drop to play (files and links dropped on the window) waits for libewe ask 1 (drops reach a
-  window only through libewe's runtime).
+- Drop to play (files and links dropped on the window): app-side since the panel slice
+  (`playlist/drop.rs`) — it works on wlroots compositors; on Hyprland no libewe window gets a
+  drag yet (libewe ask 7).
 - Subtitles: one cue box per line on `black 60%` like `::cue`; WebKit's VTT positioning
   (`line:` settings) is not read — bottom / raised / top come from the prefs.
 - The mini window: Hyprland floats it (as 0.8.1); `set_level(AlwaysOnTop)` is not asked (it
@@ -291,15 +331,45 @@ Shots: the port's scratchpad `player-port/nest1/n1…n10`. Recipe: `driver.sh up
 - In the mini layout the cue sits a little higher than 0.8.1's (the lift is the bar's height
   plus `space-md` in both layouts; WebKit's was lower there).
 
+## Known differences from 0.8.1 (phase 2, the panel slice)
+
+- **"Add files…" in the playlist adds** the picked files at the end of the queue ("Added 2
+  items"); 0.8.1's called Open files, which replaced the queue — the words say add. One line to
+  revert (`playlist::Msg::Added` → `play_videos(…, false, …)`).
+- Reordering is libewe's `reorderable`: the row lifts and the others make room (0.8.1: the row
+  at 40 % and an accent line where it lands); Alt+Up / Alt+Down move the focused row too.
+- The × of a row is no Tab stop (0.8.1's showed on `:focus-within`); Delete on the focused row
+  removes it, Enter plays it. A press on a row focuses it without a ring, as 0.8.1's `li`.
+- The head's × is drawn in `accent-text`, as 0.8.1's (the head's `.icon` rule reached the
+  button's icon); every icon of a row is `icon-md` (0.8.1 asked for 12 / 14 px but the kit's
+  `.icon` rule drew them at `icon-md`) — both kept on purpose.
+- The resume bar under a thumbnail has square ends (2 px radius); 0.8.1's was clipped by the
+  thumbnail's rounded corners (iced clips to rectangles).
+- The drop hint's edge is solid (iced has no dashed border); drops from other apps work on
+  wlroots compositors but not on Hyprland yet (libewe ask 7).
+- Thumbnails are made by the app (freedesktop cache, else ffmpegthumbnailer), not a media
+  server; a link's picture in the queue is fetched with curl (0.8.1: the page's `<img>`).
+- With the panel open the picture sits 40 px (the header's height) too high in its letterbox:
+  the stage (0, 40, 983 × 680) and the render rectangle (y 103) the app hands waylandsink are
+  right, the picture lands at y 64 (phase 1's placement — the same offset hides under the
+  opaque header when the picture fills the stage's height). For the lead (video/session.rs,
+  host.rs).
+
 ## Open questions (for the lead / the owner)
 
 1. **One `iced_tiny_skia` per workspace.** The root patch stays at Files' `9fc1fe4`, so the
    port's libewe `0fa4886` draws with the older renderer (it builds and runs; `0fa4886`'s
    renderer adds "an unchanged frame is not presented"). Bump the root patch (and ewe Files
    to `0fa4886`) at the merge, or keep it — the Viewer port will meet the same line.
-2. **Prefs at the switch**: import 0.8.1's localStorage `ewe.player.state` (WebKit's sqlite
-   under `~/.local/share/ewe-player/`) once into `state.json`, or start fresh (positions and
-   volume lost once).
+2. ~~Prefs at the switch~~ — decided (lead, 2026-12-13): imported once (`src/import.rs`): at the
+   first start with no state file of its own the port reads 0.8.1's `ewe.player.state` from
+   `$XDG_DATA_HOME/ewe-player/localstorage/tauri_localhost_0.localstorage` (WebKitGTK 4.1:
+   `ItemTable`, the value UTF-16LE; newer WebKits' `storage/…/LocalStorage/localstorage.sqlite3`
+   is looked at too), opened read-only (`SQLITE_OPEN_READ_ONLY`: never written, no journal),
+   writes it as `state.json` and `imported.json` (found or not). A locked store is tried again
+   next start. The port's own state file wins (no import over it). Needs `sqlite` (libsqlite3,
+   rusqlite without `bundled`) — every Arch install has it; add it to the package's depends at
+   the switch.
 3. **"Open with another app"** now opens ewe Files' Open with card (0.8.1 launched the default
    app, usually ewe Player again): keep?
 4. **Hyprland rounds the letterboxed picture's corners** (every surface of a window gets the
@@ -379,3 +449,10 @@ apps/player-native/src`, and its rows of "Known differences" written down.
   `--enqueue`, MPRIS, the idle inhibit, `--version`, the scenes; proven in a nested Hyprland
   with ewe's look (above). The music view, the playlist panel, the start screen's recents and
   the links' caching are phase 2.
+- 2026-12-14: **phase 2, the panel slice** (`player/panel`): the playlist panel (queue with drag
+  to reorder, play, remove, Add files… / Add the whole folder, In this folder, the page under
+  530), the start screen's recents with thumbnails and resume marks, the header's ellipsis, drops
+  from other apps (works on wlroots; Hyprland: libewe ask 7), 0.8.1's prefs imported once. Shots
+  beside 0.8.1 (both themes): `playlist`, `playlist-w500`, the start screen with a resume mark
+  imported from a seeded 0.8.1 localStorage — at parity give or take a pixel (the port's
+  scratchpad `player-port/panel/`); differences above.

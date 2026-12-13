@@ -5,6 +5,7 @@
 
 pub mod format;
 pub mod image;
+pub mod office;
 pub mod other;
 pub mod pdf;
 pub mod start;
@@ -66,6 +67,8 @@ pub fn window<'a>(app: &'a Viewer, core: &'a Core) -> Element<'a, Message> {
                 View::Image(v) => v.view(ctx).map(TabMsg::Image),
                 View::Text(v) => v.view(ctx).map(TabMsg::Text),
                 View::Other(v) => v.view(ctx).map(TabMsg::Other),
+                View::Docx(v) => v.view(ctx).map(TabMsg::Docx),
+                View::Sheet(v) => v.view(ctx).map(TabMsg::Sheet),
             };
             v.map(move |m| Message::Tab(id, Box::new(m)))
         }
@@ -248,6 +251,8 @@ fn about(core: &Core) -> ewe::widget::Dialog<'_, Message> {
             kv("Toolkit", "libewe, on iced (MIT)"),
             kv("Pictures", "image-rs (MIT), resvg (Apache-2.0), libheif"),
             kv("Text", "encoding_rs, chardetng (Apache-2.0 / MIT)"),
+            kv("Word", "Blitz, Stylo (MIT / Apache-2.0, MPL-2.0)"),
+            kv("Spreadsheets", "ewe-office: xlsx, ods, xls, csv (GPL-3.0)"),
         ]))
         .on_close(Message::About(false))
 }

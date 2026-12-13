@@ -17,6 +17,8 @@ pub struct Settings {
     pub md_mode: String,
     pub text_wrap: bool,
     pub text_font: u32,
+    pub sheet_header: bool,
+    pub docx_zoom: u32,
 }
 
 impl Default for Settings {
@@ -30,6 +32,8 @@ impl Default for Settings {
             md_mode: "preview".into(),
             text_wrap: true,
             text_font: 13,
+            sheet_header: true,
+            docx_zoom: 100,
         }
     }
 }

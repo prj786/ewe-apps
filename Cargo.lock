@@ -1835,6 +1835,7 @@ dependencies = [
 name = "ewe-player-next"
 version = "0.8.1-beta"
 dependencies = [
+ "chrono",
  "ewe-app-core",
  "ewe-player-core",
  "glib",

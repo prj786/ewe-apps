@@ -12,6 +12,7 @@
 //! - the rules: items and the queue ([`media`]), languages ([`languages`]), the words
 //!   for what did not play ([`failure`])
 
+pub mod encodings;
 pub mod failure;
 pub mod folder;
 pub mod inhibit;

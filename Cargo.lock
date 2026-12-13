@@ -1811,6 +1811,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "zbus 6.3.0",
 ]
 
 [[package]]

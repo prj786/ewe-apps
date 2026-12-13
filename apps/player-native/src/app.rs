@@ -255,12 +255,8 @@ impl Player {
             return;
         }
         self.inhibited = on;
-        let i = self.inhibitor.clone();
-        ewe_player_core::rt::spawn(async move {
-            if let Err(e) = i.set(on).await {
-                eprintln!("ewe-player: could not keep the screen awake: {e}");
-            }
-        });
+        // one connection, the requests in order (an off right after an on stays off)
+        self.inhibitor.request(on);
     }
 
     pub fn refresh_phones(&self) -> Task<Message> {
@@ -1238,6 +1234,9 @@ impl App for Player {
 
     fn window_closed(&mut self, _core: &Core, _w: Window) -> Task<Message> {
         self.close_video();
+        // hypridle keeps a cookie until UnInhibit, whoever dies: the release lands before
+        // the process ends (a short wait: a bus that does not answer cannot hold the exit)
+        self.inhibitor.release_blocking(Duration::from_millis(500)); // ewe-lint: allow
         let state = self.state.clone();
         let _ = state.save(ID);
         Task::none()

@@ -8,7 +8,7 @@
 //! - MPRIS ([`mpris`]) and the idle inhibit ([`inhibit`]) on the crate's runtime ([`rt`])
 //! - links through yt-dlp ([`links`]), what the machine has ([`support`]), ffprobe
 //!   ([`probe`]), frames to PNG ([`shots`]), recent media ([`recents`]), user dirs
-//!   ([`userdirs`]), Send to phone ([`phone`])
+//!   ([`userdirs`]), Send to phone ([`phone`]), the programs it starts ([`proc`])
 //! - the rules: items and the queue ([`media`]), languages ([`languages`]), the words
 //!   for what did not play ([`failure`])
 
@@ -24,6 +24,7 @@ pub mod mpris;
 pub mod phone;
 pub mod playlist;
 pub mod probe;
+pub mod proc;
 pub mod recents;
 pub mod rt;
 pub mod shots;

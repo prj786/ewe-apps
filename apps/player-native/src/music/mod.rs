@@ -1243,7 +1243,10 @@ impl Player {
                     self.music.index = j;
                     self.music.token = t;
                 }
-                eprintln!("ewe-player: music: {message}");
+                // GStreamer's words name the file: only when asked (EWE_PLAYER_DEBUG=1)
+                if crate::video::debug() {
+                    eprintln!("ewe-player: music: {message}");
+                }
                 self.music.playing = false;
                 self.music.ended = true;
                 self.music_publish(MprisUpdate {

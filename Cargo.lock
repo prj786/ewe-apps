@@ -1803,6 +1803,7 @@ dependencies = [
  "chrono",
  "ewe-app-core",
  "hex",
+ "libc",
  "lofty",
  "md-5",
  "mpris-server",

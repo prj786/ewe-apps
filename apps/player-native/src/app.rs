@@ -148,6 +148,8 @@ pub struct Player {
     pub handles: Option<(usize, usize)>,
     /// the window has no Wayland surface (X11): videos play their sound only, and say so
     pub no_surface: bool,
+    /// the key press during which a bar menu closed (`runtime::presses`)
+    pub menu_closed_on: Option<u64>,
     pub window: Option<window::Id>,
     pub window_size: Size,
     pub fullscreen: bool,
@@ -185,6 +187,7 @@ impl Player {
             shot: None,
             handles: None,
             no_surface: false,
+            menu_closed_on: None,
             window: None,
             window_size: size,
             fullscreen: false,
@@ -395,6 +398,10 @@ impl Player {
             Key::Home => Message::Video(V::SeekHome),
             Key::End => Message::Video(V::SeekEnd),
             Key::Escape => {
+                // the press that closed a bar menu (libewe's spent key, app-side)
+                if self.menu_closed_on == Some(crate::runtime::presses()) {
+                    return Task::none();
+                }
                 if self.fullscreen {
                     Message::Fullscreen(false)
                 } else if self.mini {

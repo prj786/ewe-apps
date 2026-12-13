@@ -13,10 +13,9 @@
 //! Separate video + audio files only (no manifest) would need a remux and are reported as
 //! `unplayable` (the page offers mpv); DRM is reported as `drm`.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -176,7 +175,7 @@ pub fn content_type_route(content_type: &str) -> Option<&'static str> {
 
 /// What the link answers (`curl`, ≤ 6 s, redirects followed); None when it does not answer.
 fn content_type_of(url: &str) -> Option<String> {
-    let out = run_with_timeout(
+    let out = crate::proc::run_with_timeout(
         Command::new("curl").args([
             "-sS",
             "-L",
@@ -198,56 +197,6 @@ fn content_type_of(url: &str) -> Option<String> {
     .ok()?;
     let ct = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.success && !ct.is_empty()).then_some(ct)
-}
-
-struct Output {
-    success: bool,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-}
-
-/// Run a command, reading its output on threads (yt-dlp's JSON can be megabytes); kill it
-/// after `limit`.
-fn run_with_timeout(cmd: &mut Command, limit: Duration) -> Result<Output, String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let mut out = child.stdout.take();
-    let mut err = child.stderr.take();
-    let read_out = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(o) = out.as_mut() {
-            let _ = o.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let read_err = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(e) = err.as_mut() {
-            let _ = e.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("timeout".into());
-            }
-        }
-    };
-    Ok(Output {
-        success: status.success(),
-        stdout: read_out.join().unwrap_or_default(),
-        stderr: read_err.join().unwrap_or_default(),
-    })
 }
 
 /// yt-dlp's last `ERROR:` line → a problem and a sentence for people (its CLI advice cut).
@@ -573,8 +522,11 @@ pub fn pick(info: &Value, link: &str) -> ResolvedLink {
 
 /// yt-dlp `-J` on a page: Ok(json) or Err((problem, sentence)).
 fn ask_ytdlp(bin: &Path, url: &str) -> Result<Value, (&'static str, String)> {
-    let out = run_with_timeout(
+    let out = crate::proc::run_with_timeout(
         Command::new(bin).args([
+            // the owner's yt-dlp config (cookies from a browser, an output template…) is
+            // not ours to pick up
+            "--ignore-config",
             "-J",
             "--no-playlist",
             "--flat-playlist",
@@ -636,20 +588,6 @@ pub fn resolve(url: &str) -> ResolvedLink {
 }
 
 /// Run a program detached from the player (its exit is reaped on a thread, never waited for).
-fn spawn_detached(program: &Path, args: &[&str]) -> Result<(), String> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("{}: {e}", program.display()))?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
-}
-
 /// The browser for "Open in ewe Browser": `ewe-web` (ewe's browser since decision 88),
 /// else `ewe-browser` (the Electron one), else `xdg-open` (the default browser).
 pub fn browser_command(find: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
@@ -665,7 +603,7 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         return Err("not a web address".into());
     }
     let program = browser_command(crate::support::find_on_path);
-    spawn_detached(&program, &[url])
+    crate::proc::spawn_detached(&program, &[url])
 }
 
 /// A link or a file in mpv (which finds the video on a page with the same yt-dlp).
@@ -682,7 +620,7 @@ pub fn open_in_mpv(target: &str) -> Result<(), String> {
     }
     args.push("--");
     args.push(target);
-    spawn_detached(&mpv, &args)
+    crate::proc::spawn_detached(&mpv, &args)
 }
 
 #[cfg(test)]

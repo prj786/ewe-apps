@@ -412,3 +412,24 @@ fn a_window_without_a_wayland_surface_plays_the_sound_and_says_why() {
     let mut ui = test::dark().app(&p, &core);
     assert!(ui.has_text(video::NOT_WAYLAND));
 }
+
+#[test]
+fn the_esc_that_closes_a_bar_menu_does_not_also_leave_fullscreen() {
+    // review: libewe's spent key is crate-private; the runtime counts presses instead
+    let mut p = playing(&["/v/a.mp4"]);
+    p.fullscreen = true;
+    let core = test::core::<Player>();
+    p.video.menu = Some(Menu::Speed);
+    // Esc closes the menu (the widget's on_close), then the same press reaches the map
+    video(&mut p, Msg::CloseMenu);
+    let t = ewe::app::App::update(&mut p, &core, Message::Key(Key::Escape));
+    assert_eq!(
+        t.units(),
+        0,
+        "the press was the menu's: nothing more happens"
+    );
+    // the next Esc is the window's: it leaves fullscreen
+    ewe_player_native::runtime::heard_press();
+    let t = ewe::app::App::update(&mut p, &core, Message::Key(Key::Escape));
+    assert!(t.units() > 0, "the next press asks to leave fullscreen");
+}

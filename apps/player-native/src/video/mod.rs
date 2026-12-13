@@ -1133,6 +1133,8 @@ impl Player {
             }
             Msg::CloseMenu => {
                 self.video.menu = None;
+                // an Esc that closed the menu is spent: it must not also leave fullscreen
+                self.menu_closed_on = Some(crate::runtime::presses());
                 self.poke()
             }
             Msg::Poke => self.poke(),
@@ -1422,7 +1424,13 @@ impl Player {
                 Task::batch([t, self.next(false)])
             }
             Event::Error { message, code } => {
-                eprintln!("ewe-player: {message}");
+                // GStreamer's words carry the whole URI (a link's tokens): the journal gets
+                // them only when asked (EWE_PLAYER_DEBUG=1)
+                if debug() {
+                    eprintln!("ewe-player: {message}");
+                } else {
+                    eprintln!("ewe-player: a video did not play (code {code})");
+                }
                 let code = self.link_error_code(code, &message);
                 self.explain(None, Some(code))
             }
@@ -1523,7 +1531,9 @@ impl Player {
     /// Something did not play: ffprobe says what is inside (off the UI thread), then the
     /// page says why in words.
     fn explain(&mut self, message: Option<String>, code: Option<u8>) -> Task<Message> {
-        if let Some(m) = message {
+        if let Some(m) = message
+            && debug()
+        {
             eprintln!("ewe-player: {m}");
         }
         // one error explains it (the source and its typefind both say so)
@@ -1566,14 +1576,11 @@ impl Player {
                 // is usually ewe Player itself)
                 let path = it.path.clone();
                 ewe::desktop::blocking(move || {
-                    std::process::Command::new("ewe-files-app")
-                        .arg(format!("--open-with={path}"))
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .map(|_| ())
-                        .map_err(|e| e.to_string())
+                    // reaped on a thread: no zombie per click
+                    ewe_player_core::proc::spawn_detached(
+                        std::path::Path::new("ewe-files-app"),
+                        &[&format!("--open-with={path}")],
+                    )
                 })
                 .map(|r| match r {
                     Ok(()) => Message::Nothing,

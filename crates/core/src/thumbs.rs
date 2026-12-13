@@ -205,8 +205,8 @@ fn video_frame(path: &Path, px: u32) -> Option<image::DynamicImage> {
         std::process::id(),
         hex::encode(Md5::digest(path.as_os_str().as_encoded_bytes()))
     ));
-    let status = std::process::Command::new(tool)
-        .arg("-i")
+    let mut cmd = std::process::Command::new(tool);
+    cmd.arg("-i")
         .arg(path)
         .arg("-o")
         .arg(&tmp)
@@ -215,12 +215,10 @@ fn video_frame(path: &Path, px: u32) -> Option<image::DynamicImage> {
         .arg("-c")
         .arg("png")
         .arg("-q")
-        .arg("8")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .ok()?;
-    let out = if status.success() {
+        .arg("8");
+    // stopped after `picture::TOOL_TIMEOUT` like every decoder (a broken file must not
+    // hang a thumbnail worker)
+    let out = if crate::picture::run(cmd) {
         image::open(&tmp).ok()
     } else {
         None

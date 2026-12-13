@@ -12,7 +12,9 @@
 //! around the view, the main window's size remembered (`window.json` in the app's state
 //! folder). What this copy cannot do (libewe keeps it crate-private): drops from other
 //! apps (`transfer::attach`), and a key that closed a menu reaching no shortcut
-//! (`shortcuts::take_spent`) — the player's Esc shortcut checks its menus itself.
+//! (`shortcuts::take_spent`) — the player's Esc shortcut checks its menus itself, and a
+//! bar menu closed by Esc notes the press ([`presses`]) so the same Esc does not also leave
+//! fullscreen or the mini window.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -50,6 +52,22 @@ struct Runtime<A: App> {
 }
 
 static ACTIVATIONS: OnceLock<Mutex<Option<mpsc::UnboundedReceiver<Args>>>> = OnceLock::new();
+
+/// Every key press the window heard, counted as it is heard (after the widgets had it,
+/// before the app's update): libewe's `shortcuts::take_spent` is crate-private, so an
+/// app-side overlay that closed on a press notes [`presses`] and the shortcut that
+/// follows from the same press sees it was spent.
+static PRESSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many key presses the window has heard so far.
+pub fn presses() -> u64 {
+    PRESSES.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// A key press was heard (the runtime; tests, standing in for a press).
+pub fn heard_press() {
+    PRESSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
 
 /// Run the app (see the module docs).
 pub fn run<A: App>() -> iced::Result {
@@ -241,11 +259,14 @@ fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
 
 fn key_presses<M>(event: Event, status: iced::event::Status, _: window::Id) -> Option<Message<M>> {
     match event {
-        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => Some(Message::Key(
-            key,
-            modifiers,
-            status == iced::event::Status::Captured,
-        )),
+        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+            heard_press();
+            Some(Message::Key(
+                key,
+                modifiers,
+                status == iced::event::Status::Captured,
+            ))
+        }
         _ => None,
     }
 }

@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// How long ffmpeg may take for one frame.
+const GRAB_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub fn screenshots_dir() -> PathBuf {
     crate::userdirs::user_dir("PICTURES", "Pictures").join("Screenshots")
 }
@@ -33,17 +36,17 @@ pub fn grab(video: &Path, seconds: f64) -> Result<PathBuf, String> {
     let dir = screenshots_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let out = target_name(&dir, video, seconds);
-    let status = Command::new("ffmpeg")
-        .args(["-v", "error", "-y", "-ss", &format!("{seconds:.3}"), "-i"])
-        .arg(video)
-        .args(["-frames:v", "1", "-update", "1"])
-        .arg(&out)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| format!("ffmpeg: {e}"))?;
-    if status.success() && out.is_file() {
+    // a file that makes ffmpeg hang must not hold the worker: 30 s, then it is ended
+    let done = crate::proc::run_with_timeout(
+        Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-ss", &format!("{seconds:.3}"), "-i"])
+            .arg(video)
+            .args(["-frames:v", "1", "-update", "1"])
+            .arg(&out),
+        GRAB_LIMIT,
+    )
+    .map_err(|e| format!("ffmpeg: {e}"))?;
+    if done.success && out.is_file() {
         Ok(out)
     } else {
         let _ = std::fs::remove_file(&out);

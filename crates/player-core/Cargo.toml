@@ -26,6 +26,8 @@ percent-encoding = "2"
 md-5 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# kill(2) of a process group: yt-dlp and the deno it starts end together (proc.rs)
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

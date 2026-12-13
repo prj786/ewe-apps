@@ -381,7 +381,8 @@ impl PdfView {
         for pages in groups {
             let boxes: Vec<Size> = pages.iter().map(|p| self.page_box(*p, scale)).collect();
             let h = boxes.iter().map(|b| b.height).fold(0.0, f32::max);
-            let w = boxes.iter().map(|b| b.width).sum::<f32>() + gap * (boxes.len() as f32 - 1.0);
+            // a spread's pages touch (pdf.js `.spread`)
+            let w = boxes.iter().map(|b| b.width).sum::<f32>();
             rows.push(StripRow { pages, y, h, w });
             y += h + margin;
         }
@@ -1587,7 +1588,7 @@ impl PdfView {
             if r.y > y {
                 col = col.push(space().width(1).height(r.y - y));
             }
-            let mut line = row![].spacing(s.space_md).align_y(Alignment::Center);
+            let mut line = row![].spacing(0).align_y(Alignment::Center);
             for &p in &r.pages {
                 line = line.push(self.page_view(p, scale, ctx));
             }

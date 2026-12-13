@@ -54,6 +54,12 @@ apps/files                          ewe Files on libewe (package + binary `ewe-f
 crates/files-core                   ewe-files-core: ewe Files' back end, no UI toolkit (fs, ops, trash,
                                     archive, search, places, props, watch, apps, misc, devices, phones,
                                     dbus; events through an `Emit` callback)
+apps/viewer-native                  ewe Viewer on libewe, being ported (package + binary + app id
+                                    `ewe-viewer-next` until the switch): docs/VIEWER-LIBEWE.md (the plan,
+                                    the contract inventory, architecture, scenes, measurements)
+crates/{poppler,viewer-core,look}   ewe-poppler (poppler-glib + cairo by dlopen, a document per thread),
+                                    ewe-viewer-core (the Viewer's back end without Tauri), ewe-look
+                                    (highlight, code view, Markdown, pictures — lifted from Files)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)

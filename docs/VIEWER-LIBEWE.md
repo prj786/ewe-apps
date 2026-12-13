@@ -167,6 +167,67 @@ shots beside `ref/` (scripts/viewer-shots.sh with `NEW=1`) and its tests.
 | **PDF extras** | `view/pdf/{forms,password,print}.rs` | forms (poppler's form fields: fill, `--fill=`, Save a copy with the fields — `poppler_document_save`), the password dialog (ewe-poppler already says NeedsPassword/WrongPassword), print = the PDF itself through the print portal (`org.freedesktop.portal.Print`, no rasterising), the Print… item | the engine re-opens with the password |
 | **comics** | `view/comic.rs` | `ewe_viewer_core::comics` (list + page bytes) decoded on a worker at the screen's size, ±6 cached, one page or a spread (`--spread`, cover alone, right-to-left), fit page/width, `--page=` | settings `comicSpread/CoverAlone/Rtl/Fit` |
 
+## Shots (the recipe)
+
+```sh
+python3 scripts/viewer-fixtures.py .fixtures --big          # the fixture home (git-ignored)
+S=<scratch>; for v in dark light; do mkdir -p $S/theme-$v/quickshell
+  ../ewe/bin/ewe-theme build --conf /nonexistent --scheme ewe-$v --json $S/theme-$v/quickshell/theme-tokens.json --css /dev/null; done
+scripts/viewer-shots.sh <0.8.1 ewe-viewer> $PWD/.fixtures/home $S $S/ref            # 48 scenes × 2 themes
+NEW=1 scripts/viewer-shots.sh target/release/ewe-viewer-next $PWD/.fixtures/home $S $S/new
+```
+
+The reference shots (phase 0) were made with the Tauri Viewer built from `5971cb2`
+(`tauri build --no-bundle`): 96 shots, `$S/ref/<scene>-<theme>.png` (+ `.mem`: RSS/PSS).
+
+## Measured (phase 1, 2026-12-13 — release, headless cage, fixture home, medians of 5, back to back with the installed 0.8.1; load ~8 on 8 cores)
+
+| | port (libewe, tiny-skia, poppler) | 0.8.1 (Tauri, WebKit, pdf.js) |
+|---|---|---|
+| launch → first page of `text300.pdf` (300 pages) | **235 ms** | 713 ms |
+| launch → first page of `scanned.pdf` (2480×3508 JPEG pages) | **269 ms** | 1015 ms |
+| launch → a 4000×3000 JPEG on screen | **214 ms** | 528 ms |
+| PSS, `text300.pdf` open | **63 MB** (one process) | 379 MB (app + WebKit's processes) |
+| PSS, `scanned.pdf` open | **52 MB** | 470 MB |
+| PSS, a PDF in the shots (12 pages) / a picture with the info panel | 57 / 32 MB | 268 / 353 MB |
+
+The port's `ready` mark is "the first page's pixels are in" (one frame before they are painted);
+0.8.1's `page:ready` is pdf.js' `pagerendered`. The port's window is up at 6 ms; the rest is
+the window's first frame, poppler's `dlopen`, the open and the draw (≈10 ms a text page).
+
+## Known differences from 0.8.1 (phase 1)
+
+- **Open with** goes to ewe's own chooser through the portal (`ewe::desktop::open_with`), not
+  the in-window card (0.8.1's kit `OpenWith`; ewe Files draws it natively) — libewe ask 2.
+- The "cannot show this" page lists the apps without their icons and the "Default" mark.
+- Markdown: pictures are not drawn (their alt text shows) and `#heading` links do nothing.
+- Menus put the check on the right (libewe's menu), the kit drew a dot or a check on the left.
+- No "Drop to open" hint while a file is dragged over the window (the drop itself works).
+- The start screen's tiles show the kind's glyph, not thumbnails (0.8.1 showed the core's
+  picture thumbnails and pdf.js' first page; in the cage the refs show glyphs too).
+- Text: a size step resets the code view's scroll; the code view's place is not remembered
+  (Markdown's and wrapped text's are); wrapped text is laid out line by line up to 4000 lines,
+  longer files scroll their lines.
+- PDF: single-page mode turns pages with the keys and the arrows, not the wheel; selection
+  snaps to the nearest character (no double-click word); no pinch zoom (iced has no gestures).
+- The small settings live in app state; 0.8.1's (WebKit localStorage) start at their defaults once.
+
+## libewe asks (phase 1)
+
+1. `drag_area`: a hover state for system drags (the "Drop to open" hint).
+2. An **Open with** card component (the design system's, as ewe Files draws it) for every app.
+3. `markdown`: pictures (relative paths resolved by the app) and heading anchors.
+4. A **page strip**: a virtual column with per-row heights that keeps its anchor through zoom
+   and resize, and a `scroll_to` that reports back through `on_scroll` (the spike's gotcha).
+5. `menu`: the check or dot on the left, as the kit drew it (Settings asks the same).
+6. Touchpad pinch / gesture events (zoom in pictures and PDFs).
+7. A text view with wrapping and a reported scroll offset (ewe-look's code view has neither).
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/viewer-libewe` (`feat/viewer-libewe` from main `5971cb2`).
+- 2026-12-13: **phase 0 + phase 1 built** on `feat/viewer-libewe`: the contract inventory,
+  the fixtures and 48 scenes (96 reference shots of 0.8.1), `ewe-poppler`, `ewe-viewer-core`,
+  `ewe-look`, libewe 0fa4886 for every app, and `ewe-viewer-next` (tabs, start, drops, single
+  instance, menus, pictures, text/code/Markdown, PDF on poppler); 3× faster to the first page,
+  a sixth to a ninth of the memory (above). Next: the phase-2 slices (above), then phase 3.

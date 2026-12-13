@@ -222,6 +222,10 @@ pub struct PdfView {
     pub printing: bool,
     saving: bool,
     wheel: Stepper,
+    /// Ctrl is held: the wheel over the stage zooms (one step per notch or per
+    /// stretch of a swipe) instead of scrolling.
+    pub ctrl: bool,
+    zoom_wheel: Stepper,
 }
 
 #[derive(Debug, Clone)]
@@ -272,6 +276,10 @@ pub enum Msg {
     Printed(Result<bool, String>),
     /// The wheel over the stage (single page: it turns pages).
     Wheel(ScrollDelta),
+    /// Ctrl went down or up (or the window let go of the keyboard).
+    Ctrl(bool),
+    /// Ctrl+wheel over the stage: zoom.
+    ZoomWheel(ScrollDelta),
     SendTo(Phone),
     AskPhones,
 }
@@ -329,6 +337,8 @@ impl PdfView {
             printing: false,
             saving: false,
             wheel: Stepper::pages(),
+            ctrl: false,
+            zoom_wheel: Stepper::zoom(),
         };
         (
             v,
@@ -1131,6 +1141,17 @@ impl PdfView {
                     d => self.update(Msg::Step(d), ctx, out),
                 }
             }
+            Msg::Ctrl(on) => {
+                self.ctrl = on;
+                Task::none()
+            }
+            Msg::ZoomWheel(delta) => {
+                // wheelStepper({ threshold: 50 }): up zooms in, down zooms out
+                match self.zoom_wheel.step(delta, std::time::Instant::now()) {
+                    0 => Task::none(),
+                    d => self.update(Msg::ZoomBy(-d), ctx, out),
+                }
+            }
             Msg::SendTo(phone) => {
                 out.push(Out::SendTo(phone, self.path.clone()));
                 Task::none()
@@ -1222,8 +1243,19 @@ impl PdfView {
         Some(self.update(msg, ctx, out))
     }
 
-    pub fn subscription(&self, _active: bool) -> Subscription<Msg> {
-        Subscription::none()
+    pub fn subscription(&self, active: bool) -> Subscription<Msg> {
+        if !active {
+            return Subscription::none();
+        }
+        // whether Ctrl is held (Ctrl+wheel zooms); a window that loses the
+        // keyboard never hears Ctrl go up, so that lets go of it too
+        ewe::iced::event::listen_with(|e, _, _| match e {
+            ewe::iced::Event::Keyboard(ewe::iced::keyboard::Event::ModifiersChanged(m)) => {
+                Some(Msg::Ctrl(m.control()))
+            }
+            ewe::iced::Event::Window(window::Event::Unfocused) => Some(Msg::Ctrl(false)),
+            _ => None,
+        })
     }
 
     pub fn view(&self, ctx: Ctx) -> Element<'_, Msg> {
@@ -1840,11 +1872,23 @@ impl PdfView {
             .on_scroll(Msg::Scrolled)
             .width(Length::Fill)
             .height(Length::Fill);
-        if self.mode == Mode::Single || self.presenting {
+        let strip: Element<'_, Msg> = if self.mode == Mode::Single || self.presenting {
             // one page: a wheel notch (or a swipe) the page cannot scroll turns it
             mouse_area(strip).on_scroll(Msg::Wheel).into()
         } else {
             strip.into()
+        };
+        if self.ctrl {
+            // Ctrl+wheel zooms: a layer over the strip takes the wheel first (the
+            // strip does not scroll under it)
+            stack![
+                strip,
+                mouse_area(space().width(Length::Fill).height(Length::Fill))
+                    .on_scroll(Msg::ZoomWheel)
+            ]
+            .into()
+        } else {
+            strip
         }
     }
 

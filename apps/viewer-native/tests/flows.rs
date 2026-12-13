@@ -197,6 +197,62 @@ fn pdf_keys_page_zoom_and_rotate() {
 }
 
 #[test]
+fn ctrl_and_the_wheel_zoom_the_pdf() {
+    use ewe::iced::mouse::{self, ScrollDelta};
+    let mut app = Viewer::new(SIZE);
+    let id = pdf_tab(&mut app, &["--zoom=1.5"], 10);
+    let send = |app: &mut Viewer, m: pdf::Msg| {
+        let _ = ewe::app::App::update(app, &core(), Message::Tab(id, Box::new(TabMsg::Pdf(m))));
+    };
+    // no Ctrl: the wheel is the strip's (it scrolls), nothing zooms
+    let wheel = |y: f32| {
+        ewe::iced::Event::Mouse(mouse::Event::WheelScrolled {
+            delta: ScrollDelta::Lines { x: 0.0, y },
+        })
+    };
+    let core = core();
+    {
+        let mut ui = test::dark().app(&app, &core);
+        ui.point_at(500.0, 400.0);
+        ui.simulate([wheel(1.0)]);
+        assert!(!ui.messages().iter().any(|m| matches!(
+            m,
+            Message::Tab(_, t) if matches!(**t, TabMsg::Pdf(pdf::Msg::ZoomWheel(_)))
+        )));
+    }
+    // Ctrl held: the layer over the strip takes the wheel
+    send(&mut app, pdf::Msg::Ctrl(true));
+    let msgs = {
+        let mut ui = test::dark().app(&app, &core);
+        ui.point_at(500.0, 400.0);
+        ui.simulate([wheel(1.0)]);
+        ui.messages()
+    };
+    let zooms: Vec<_> = msgs
+        .into_iter()
+        .filter(|m| {
+            matches!(m, Message::Tab(_, t) if matches!(**t, TabMsg::Pdf(pdf::Msg::ZoomWheel(_))))
+        })
+        .collect();
+    assert_eq!(zooms.len(), 1, "the wheel went to the zoom, not the strip");
+    for m in zooms {
+        let _ = ewe::app::App::update(&mut app, &core, m);
+    }
+    assert_eq!(pdf_of(&app).zoom, Zoom::Factor(1.75), "up zooms in a step");
+    send(
+        &mut app,
+        pdf::Msg::ZoomWheel(ScrollDelta::Lines { x: 0.0, y: -1.0 }),
+    );
+    send(
+        &mut app,
+        pdf::Msg::ZoomWheel(ScrollDelta::Lines { x: 0.0, y: -1.0 }),
+    );
+    assert_eq!(pdf_of(&app).zoom, Zoom::Factor(1.25), "down zooms out");
+    send(&mut app, pdf::Msg::Ctrl(false));
+    assert!(!pdf_of(&app).ctrl);
+}
+
+#[test]
 fn pdf_find_walks_its_hits_and_esc_closes_it() {
     let mut app = Viewer::new(SIZE);
     let id = pdf_tab(&mut app, &["--find=shepherd"], 12);

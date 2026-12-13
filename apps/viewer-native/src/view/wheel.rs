@@ -32,6 +32,18 @@ impl Stepper {
         }
     }
 
+    /// One step per notch or per 50 px of a swipe (`wheelStepper({ threshold: 50 })`:
+    /// the PDF's Ctrl+wheel zoom).
+    pub fn zoom() -> Stepper {
+        Stepper {
+            threshold: 50.0,
+            once: false,
+            travelled: 0.0,
+            last: None,
+            spent: false,
+        }
+    }
+
     /// `1` = down (the next page), `-1` = up, `0` = not yet.
     pub fn step(&mut self, delta: ScrollDelta, now: Instant) -> i32 {
         let (dy, notch) = match delta {
@@ -76,6 +88,22 @@ impl Stepper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zoom_swipe_steps_every_fifty_pixels() {
+        let mut s = Stepper::zoom();
+        let t = Instant::now();
+        assert_eq!(s.step(ScrollDelta::Lines { x: 0.0, y: 1.0 }, t), -1);
+        let mut steps = 0;
+        for i in 0..25 {
+            steps += s.step(
+                ScrollDelta::Pixels { x: 0.0, y: -8.0 },
+                t + Duration::from_millis(500 + i * 10),
+            );
+        }
+        // 200 px down: four steps, not one per event and not one per swipe
+        assert_eq!(steps, 4);
+    }
 
     #[test]
     fn a_notch_is_a_page_and_a_swipe_is_one() {

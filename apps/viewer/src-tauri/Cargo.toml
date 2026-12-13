@@ -17,18 +17,14 @@ tauri-build = { workspace = true }
 [dependencies]
 tauri = { workspace = true }
 ewe-app-core = { workspace = true }
+# the back end, shared with the libewe port (apps/viewer-native)
+ewe-viewer-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Open/Save through the portal, so ewe's file picker draws it (ewe RFC-011);
 # the default "gtk3" feature drew GTK's dialog inside this app instead
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
-# comics: CBZ pages straight from the archive (CBR/CB7 go through bsdtar / unar / 7z)
-zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "zstd", "lzma"] }
-# GIO for Trash and opening URLs (already linked by Tauri's GTK)
-gio = "0.18"
-glib = "0.18"
 percent-encoding = "2"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tempfile = "3"

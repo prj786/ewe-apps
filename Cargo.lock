@@ -1702,14 +1702,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ewe-conf"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "indexmap 2.14.2",
+ "libc",
+ "regex",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml 1.2.1+spec-1.1.0",
+ "toml_parser",
+]
+
+[[package]]
 name = "ewe-desktop"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
+ "ewe-conf",
  "fluent-bundle",
  "fluent-syntax",
  "futures-lite",
- "notify 8.2.2",
+ "inotify 0.11.5",
  "percent-encoding",
  "roxmltree 0.20.0",
  "serde",
@@ -1764,6 +1780,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ewe-look"
+version = "0.8.1-beta"
+dependencies = [
+ "ewe-app-core",
+ "image",
+ "libewe",
+ "resvg",
+ "tempfile",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "ewe-player"
 version = "0.8.1-beta"
 dependencies = [
@@ -1783,10 +1811,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ewe-poppler"
+version = "0.8.1-beta"
+dependencies = [
+ "libloading 0.8.9",
+ "tempfile",
+]
+
+[[package]]
+name = "ewe-theme"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+dependencies = [
+ "indexmap 2.14.2",
+]
+
+[[package]]
 name = "ewe-tokens"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
+ "ewe-theme",
  "notify 8.2.2",
  "serde",
  "serde_json",
@@ -1796,10 +1841,8 @@ dependencies = [
 name = "ewe-viewer"
 version = "0.8.1-beta"
 dependencies = [
- "chrono",
  "ewe-app-core",
- "gio",
- "glib",
+ "ewe-viewer-core",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -1807,7 +1850,39 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+]
+
+[[package]]
+name = "ewe-viewer-core"
+version = "0.8.1-beta"
+dependencies = [
+ "chrono",
+ "ewe-app-core",
+ "gio",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tempfile",
  "zip",
+]
+
+[[package]]
+name = "ewe-viewer-next"
+version = "0.8.1-beta"
+dependencies = [
+ "chrono",
+ "ewe-app-core",
+ "ewe-look",
+ "ewe-poppler",
+ "ewe-viewer-core",
+ "gio",
+ "glib",
+ "image",
+ "libewe",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3054,7 +3129,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3798,7 +3873,7 @@ dependencies = [
 [[package]]
 name = "libewe"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=9fc1fe4b4134c26012a74cee5e9713a85c7a9c87#9fc1fe4b4134c26012a74cee5e9713a85c7a9c87"
+source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
 dependencies = [
  "ewe-desktop",
  "ewe-tokens",

@@ -1,0 +1,16 @@
+[package]
+name = "ewe-poppler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "PDF documents through poppler-glib + cairo, opened with dlopen (ewe Viewer, ewe Files)"
+
+[dependencies]
+# poppler-glib and cairo are opened with dlopen the first time a PDF is read: no
+# link-time dependency, an app without them starts and says it cannot show PDFs
+libloading = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

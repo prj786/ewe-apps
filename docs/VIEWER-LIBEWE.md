@@ -223,6 +223,97 @@ the window's first frame, poppler's `dlopen`, the open and the draw (≈10 ms a 
 6. Touchpad pinch / gesture events (zoom in pictures and PDFs).
 7. A text view with wrapping and a reported scroll offset (ewe-look's code view has neither).
 
+## Phase 2: office (2026-12-14, branch `viewer/office`)
+
+```
+crates/html          ewe-html: the mail spike's Blitz engine (=0.3.0-beta.7, `floats`) grown into ONE worker
+                     thread for every document (a Blitz document is not Send; the font collection stays
+                     warm): `Engine::open(make)` builds the HTML on the worker and lays it out once at
+                     scale 1 → `Layout` (boxes of `tag.class`, links, `id` anchors, what the gate refused);
+                     `paint(key)` tiles (CSS rect + scale × 100) newest-first, a tile no longer `want`ed is
+                     answered None; `paint_now` (print); `render_once` (tests). The gate answers `data:`
+                     and nothing else. `add_faces(ewe::font::FILES)`: the system's Geist is a variable
+                     WOFF2 fontique cannot read — without it Blitz fell back to another sans
+crates/office        ewe-office: docx.rs (DOCX → HTML: a `<section class="docx">` per page at w:pgSz /
+                     w:pgMar, pages at section breaks, `w:br type=page` and pageBreakBefore — not at
+                     lastRenderedPageBreak, as docx-preview; paragraph props on `<p>`, run props on spans
+                     (so a 28 pt title keeps the page's 18 px strut, as WebKit laid it out), styles through
+                     basedOn + docDefaults + theme fonts, numbering counters, tables (grid, tcW, gridSpan,
+                     vMerge → rowspan, borders incl. insideH/V, shading, cell margins), pictures as data:
+                     URLs, hyperlinks + bookmarks, footnotes at the foot of the page that cites them,
+                     endnotes after the last page, headers/footers, fields as their results, deletions
+                     hidden); sheet.rs (xlsx/xlsm: workbook + rels + shared strings + styles, worksheets
+                     read in bounded memory by xml.rs; ods: content.xml with repeats, text:s; xls: BIFF8 /
+                     BIFF5 from the compound file via cfb — SST across CONTINUE, RK/MULRK, FORMULA+STRING,
+                     BOOLERR, FORMAT/XF; csv/tsv in any encoding through the core's text); numfmt.rs
+                     (SheetJS SSF: General exactly, sections, colours/conditions dropped, [$€-407], 0 # ?
+                     , % E+ fractions, dates/times/[h], 1900 leap bug, date1904); csv.rs (csv.ts + its
+                     vitest cases)
+view/office/         docx.rs (DocxView), sheet.rs (SheetView: workers read + measure), grid.rs (the grid
+                     widget), print.rs (DOCX print)
+```
+
+- **DOCX** — the page as docx-preview drew it: pages on `surface-sunken`, `space-md` around and
+  between (the gap scales with the zoom, the padding not: CSS `zoom` on `.dx-host`), paper with the
+  `slight` radius (Blitz paints it) and `shadow-sm`; zoom 50–200 % in docx-preview's steps
+  (Ctrl + / − / 0, `docxZoom` in settings); tiles of 512 CSS px painted at zoom × the screen's scale,
+  in view ± a screen, 96 MB cache, a zoom shows the old tiles stretched; the place (`scroll`) in
+  positions.json; links (`http(s)`/`mailto:` outside, `#bookmark` scrolls). **Print** (Ctrl+P,
+  the printer button): every page painted at 150 dpi (a page taller than its paper cut into
+  sheets), a small Flate PDF in `$XDG_RUNTIME_DIR`, then `org.freedesktop.portal.Print`
+  (PreparePrint → Print with the fd), the file unlinked after. Built and unit-tested (the PDF);
+  **not run against a real portal** (none in the headless cage).
+- **Spreadsheets / CSV** — the toolbar (name, "2.7 KB · 25 rows × 5 columns", "First row is the
+  header" / "Plain rows" = `sheetHeader`, "Cells: one line"/"wrapped"), the kit's Tabs for the
+  sheets (`--sheet=N`, Tab / Shift+Tab), "Reading the table", "Could not read this table",
+  "This sheet is empty", "Showing the first 5,000 rows.". The grid is an app-side widget: only the
+  cells in view are laid out (a paragraph per visible cell, kept near the view), frozen letters /
+  header / row numbers, column widths measured on the worker (only the cells that could be the
+  widest are measured: a glyph is never wider than an em), `max-width: 14 × space-md` with an
+  ellipsis (0.8.1 kept it: probe shot 2026-12-13), newlines folded in one-line mode, wrapped rows'
+  heights measured on a worker. A CSV keeps the first 5001 rows' text and counts the rest
+  (60 000 rows: 33 MB PSS).
+- **No crate was downloaded** (offline): calamine, csv and docx-rs are not in the local registry,
+  so the readers are ewe-office's own on crates already in the lock (zip, roxmltree, cfb,
+  encoding_rs, base64; flate2, zbus, futures-lite for print). The csv crate would also differ from
+  0.8.1 (it skips blank lines; a quote mid-field is text) — csv.ts is the spec and is ported as is.
+
+Shots (fast build, `NEW=1 scripts/viewer-shots.sh … docx sheet sheet-2 sheet-ods csv`, both themes,
+side by side with `ref/`): **docx, sheet, sheet-2, csv at parity** (the same column widths, row
+pitch 21 px, tab pills, header/row-number styles; the DOCX text lines up glyph for glyph once Geist
+is registered); **sheet-ods**: the reference caught 0.8.1 still loading SheetJS (only the bar),
+the port shows the table. PSS in the shots (fast build, indicative): DOCX 52 MB (0.8.1: 223 MB),
+a sheet 32 MB (226 MB), CSV 32 MB (212 MB).
+
+Known differences (office):
+
+- Figures in the grid are proportional: iced 0.14 text has no OpenType features
+  (`font-variant-numeric: tabular-nums`), so "7.75" is a hair narrower than 0.8.1's.
+- No selection or copy in the grid or in a Word document (0.8.1: `user-select: text`), no find in
+  a Word document (the Blitz document lives on the worker; selection is the spike's open item).
+- DOCX: a tab is a fixed 36 pt (docx-preview measured tab stops after layout); a floating picture
+  sits on its own line; EMF/WMF pictures, charts and SmartArt are blank (as in docx-preview);
+  conditional table formatting (first row, banding) is not applied.
+- DOCX print is a 150 dpi picture per sheet (0.8.1: WebKit printed text as text).
+- Number formats: conditions (`[>100]`) choose by sign only, fractions are the closest with the
+  code's denominator digits, English month/day names only (SSF's defaults); `.xlsb` is not read
+  (0.8.1 neither listed it).
+- The header row, scrolled, sits right under the letters (0.8.1's sticky `top` was 2 px short).
+
+libewe asks (office): 8. text **font features** (`tnum`) for tables and counters; 9. a **virtual
+grid** (frozen rows and columns, both-way scroll, per-column widths, ellipsis, measured row
+heights — `table` lays out every row, `virtual_list` is one column; `view/office/grid.rs` is the
+app-side one); 10. a **print** call in `ewe::desktop` (the portal's PreparePrint + Print with an
+fd; the PDF-extras slice needs the same).
+
+Merge notes: `crates/html` exists here because DOCX needed it before the books slice — books should
+build on it (the gate will need a resolver for zip-served chapters/pictures; `add_faces` too).
+Shared files touched additively: the root `Cargo.toml` (members, workspace deps), `Cargo.lock`,
+`apps/viewer-native/Cargo.toml`, `app.rs` (`View::{Docx,Sheet}`, `TabMsg::{Docx,Sheet}`,
+`make_view` arms, update/key arms, Resized → `Docx`), `view/mod.rs` (`mod office`, view arms,
+two About rows), `settings.rs` (`sheet_header`, `docx_zoom`). Print's portal code duplicates what
+the PDF-extras slice writes — keep one.
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/viewer-libewe` (`feat/viewer-libewe` from main `5971cb2`).
@@ -231,3 +322,6 @@ the window's first frame, poppler's `dlopen`, the open and the draw (≈10 ms a 
   `ewe-look`, libewe 0fa4886 for every app, and `ewe-viewer-next` (tabs, start, drops, single
   instance, menus, pictures, text/code/Markdown, PDF on poppler); 3× faster to the first page,
   a sixth to a ninth of the memory (above). Next: the phase-2 slices (above), then phase 3.
+- 2026-12-14: **phase 2, office** on `viewer/office`: ewe-html (Blitz worker), ewe-office (DOCX → HTML,
+  xlsx/ods/xls/csv, SSF formats), DocxView + print, SheetView + grid; 5 scenes shot, 4 at parity, the
+  fifth better than its reference ("Phase 2: office").

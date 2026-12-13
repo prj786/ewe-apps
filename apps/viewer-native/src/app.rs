@@ -18,7 +18,7 @@ use ewe_viewer_core::kinds::DocKind;
 use ewe_viewer_core::memory::{self, Memory, Position};
 
 use crate::settings::Settings;
-use crate::view::{self, book, image, other, pdf, text};
+use crate::view::{self, book, image, office, other, pdf, text};
 
 /// The window's first size (the old `SPEC`: 1000 × 700).
 pub const WINDOW: Size = Size::new(1000.0, 700.0);
@@ -71,6 +71,8 @@ pub enum View {
     Text(Box<text::TextView>),
     Other(Box<other::OtherView>),
     Book(Box<book::BookView>),
+    Docx(Box<office::docx::DocxView>),
+    Sheet(Box<office::sheet::SheetView>),
 }
 
 /// A view's own messages.
@@ -81,6 +83,8 @@ pub enum TabMsg {
     Text(text::Msg),
     Other(other::Msg),
     Book(book::Msg),
+    Docx(office::docx::Msg),
+    Sheet(office::sheet::Msg),
 }
 
 /// One open document.
@@ -390,6 +394,8 @@ impl Viewer {
             (View::Text(v), TabMsg::Text(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Text),
             (View::Other(v), TabMsg::Other(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Other),
             (View::Book(v), TabMsg::Book(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Book),
+            (View::Docx(v), TabMsg::Docx(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Docx),
+            (View::Sheet(v), TabMsg::Sheet(m)) => v.update(m, &ctx, &mut outs).map(TabMsg::Sheet),
             _ => Task::none(),
         };
         let task = task.map(move |m| Message::Tab(id, Box::new(m)));
@@ -480,6 +486,8 @@ impl Viewer {
             View::Text(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Text)),
             View::Other(_) => None,
             View::Book(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Book)),
+            View::Docx(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Docx)),
+            View::Sheet(v) => v.key(&press, &ctx, &mut outs).map(|t| t.map(TabMsg::Sheet)),
         };
         let task = task
             .unwrap_or_else(Task::none)
@@ -508,6 +516,14 @@ fn make_view(kind: DocKind, path: &Path, flags: &[String], ctx: &Ctx) -> (View, 
         DocKind::Text | DocKind::Markdown => {
             let (v, t) = text::TextView::new(path.to_path_buf(), flags.to_vec(), ctx);
             (View::Text(Box::new(v)), t.map(TabMsg::Text))
+        }
+        DocKind::Docx => {
+            let (v, t) = office::docx::DocxView::new(path.to_path_buf(), ctx);
+            (View::Docx(Box::new(v)), t.map(TabMsg::Docx))
+        }
+        DocKind::Sheet | DocKind::Csv => {
+            let (v, t) = office::sheet::SheetView::new(path.to_path_buf(), flags.to_vec(), ctx);
+            (View::Sheet(Box::new(v)), t.map(TabMsg::Sheet))
         }
         _ => {
             let (v, t) = other::OtherView::new(path.to_path_buf(), kind);
@@ -683,13 +699,16 @@ impl App for Viewer {
                 let tasks: Vec<_> = self
                     .tabs
                     .iter()
-                    .filter(|t| matches!(t.view, View::Pdf(_)))
-                    .map(|t| t.id)
+                    .filter_map(|t| match t.view {
+                        View::Pdf(_) => Some((t.id, TabMsg::Pdf(pdf::Msg::Resized))),
+                        View::Docx(_) => Some((t.id, TabMsg::Docx(office::docx::Msg::Resized))),
+                        _ => None,
+                    })
                     .collect();
                 Task::batch(
                     tasks
                         .into_iter()
-                        .map(|id| self.update_tab(id, TabMsg::Pdf(pdf::Msg::Resized)))
+                        .map(|(id, m)| self.update_tab(id, m))
                         .collect::<Vec<_>>(),
                 )
             }

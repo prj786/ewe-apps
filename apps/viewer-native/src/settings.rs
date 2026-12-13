@@ -21,6 +21,8 @@ pub struct Settings {
     pub book_theme: String,
     pub book_font: u32,
     pub book_toc: bool,
+    pub sheet_header: bool,
+    pub docx_zoom: u32,
 }
 
 impl Default for Settings {
@@ -38,6 +40,8 @@ impl Default for Settings {
             book_theme: "auto".into(),
             book_font: 100,
             book_toc: false,
+            sheet_header: true,
+            docx_zoom: 100,
         }
     }
 }

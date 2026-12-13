@@ -60,6 +60,9 @@ apps/viewer-native                  ewe Viewer on libewe, being ported (package 
 crates/{poppler,viewer-core,look}   ewe-poppler (poppler-glib + cairo by dlopen, a document per thread),
                                     ewe-viewer-core (the Viewer's back end without Tauri), ewe-look
                                     (highlight, code view, Markdown, pictures — lifted from Files)
+crates/{html,office}                ewe-html (Blitz on one worker thread: HTML laid out once, tiles painted
+                                    newest-first at any scale, a gate that answers `data:` only), ewe-office
+                                    (DOCX → HTML pages, xlsx/ods/xls/csv → text grids, SheetJS's number formats)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)

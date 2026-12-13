@@ -2028,6 +2028,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ewe-html"
+version = "0.8.1-beta"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-html",
+ "blitz-paint",
+ "blitz-traits",
+ "data-url",
+ "parley",
+ "tokio",
+]
+
+[[package]]
 name = "ewe-look"
 version = "0.8.1-beta"
 dependencies = [
@@ -2037,6 +2052,20 @@ dependencies = [
  "resvg",
  "tempfile",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "ewe-office"
+version = "0.8.1-beta"
+dependencies = [
+ "base64 0.22.1",
+ "cfb",
+ "chrono",
+ "encoding_rs",
+ "ewe-app-core",
+ "roxmltree 0.21.2",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -2118,13 +2147,18 @@ dependencies = [
 name = "ewe-viewer-next"
 version = "0.8.1-beta"
 dependencies = [
+ "cfb",
  "chrono",
  "encoding_rs",
  "ewe-app-core",
  "ewe-book",
+ "ewe-html",
  "ewe-look",
+ "ewe-office",
  "ewe-poppler",
  "ewe-viewer-core",
+ "flate2",
+ "futures-lite",
  "gio",
  "glib",
  "image",
@@ -2134,6 +2168,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "zbus 5.19.0",
  "zip",
 ]
 

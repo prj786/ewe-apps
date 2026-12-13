@@ -18,7 +18,7 @@ use super::{Msg, m};
 use crate::app::{Message, Player};
 use crate::pictures::Want;
 use crate::style;
-use crate::video::view::{px, weight};
+use crate::style::{px, weight};
 
 pub fn panel(p: &Player) -> Element<'_, Message> {
     let tk = ewe::theme::tokens();

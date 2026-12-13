@@ -92,7 +92,8 @@ struct State {
     hover: Option<f32>,
 }
 
-fn ratio_at(bounds: Rectangle, x: f32) -> f64 {
+/// Where `x` falls along `bounds`, 0 … 1 (the music bar's range too).
+pub(crate) fn ratio_at(bounds: Rectangle, x: f32) -> f64 {
     if bounds.width <= 0.0 {
         0.0
     } else {

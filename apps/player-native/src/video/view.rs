@@ -12,14 +12,14 @@ use ewe::iced::{Alignment, Font, Length, Padding, font, mouse};
 use ewe::icon::icon;
 use ewe::theme::{Theme, color};
 use ewe::widget::MenuAt;
-use ewe::widget::{Placement, button as ewe_button, menu_at, segmented, spinner, tip, tooltip};
+use ewe::widget::{Placement, button as ewe_button, menu_at, segmented, tip, tooltip};
 use ewe_player_core::failure::{FailureAction, FailureKind};
 use ewe_player_core::media::{MAX_VOLUME, format_clock, format_speed};
 
 use super::{Menu, Msg, SLIM_BELOW, TIGHT_BELOW, TINY_BELOW, cues};
 use crate::app::{Message, Player};
 use crate::state::{SubPosition, SubSize};
-use crate::style;
+use crate::style::{self, px, weight};
 use crate::widget::area::area;
 use crate::widget::glyph::{Shape, glyph};
 use crate::widget::track;
@@ -111,7 +111,8 @@ impl Player {
             if let Some(url) = &v.resolving {
                 layers.push(super::links::getting(url));
             } else if v.waiting || v.explaining || (v.session.is_some() && !v.ready && v.autoplay) {
-                layers.push(center(spinner().size(ewe::widget::IconSize::Xxl).into()));
+                // 0.8.1's `.vp-spinner`: the same ring as "Getting the video…"
+                layers.push(center(crate::widget::ring::ring()));
             } else if !v.playing && self.item().is_some() {
                 let d = s.control_2xl + s.space_md;
                 let big = button(
@@ -705,15 +706,4 @@ fn bar_button<'a>(
 
 fn center(e: Element<'_, Message>) -> Element<'_, Message> {
     container(e).center(Length::Fill).into()
-}
-
-pub fn px(v: f32) -> ewe::iced::widget::text::LineHeight {
-    ewe::iced::widget::text::LineHeight::Absolute(ewe::iced::Pixels(v))
-}
-
-pub fn weight(w: font::Weight) -> Font {
-    Font {
-        weight: w,
-        ..ewe::font::SANS
-    }
 }

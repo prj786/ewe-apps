@@ -24,7 +24,8 @@ use crate::app::{Message, Page, Player};
 use crate::pictures::Want;
 use crate::state::Mode;
 use crate::style;
-use crate::video::view::{px, weight};
+use crate::style::{px, weight};
+use crate::widget::grid::columns;
 
 /// "Recent songs" lists this many.
 const SONGS: usize = 8;
@@ -218,14 +219,6 @@ fn section<'a>(title: &'a str, content: Element<'a, Message>) -> Element<'a, Mes
     ]
     .spacing(s.space_s)
     .into()
-}
-
-/// `grid-template-columns: repeat(auto-fill, minmax(min(<min>, 100%), 1fr))`: how many
-/// columns `width` holds and how wide each is.
-pub fn columns(width: f32, min: f32, gap: f32) -> (usize, f32) {
-    let min = min.min(width).max(1.0);
-    let n = (((width + gap) / (min + gap)).floor() as usize).max(1);
-    (n, ((width - gap * (n as f32 - 1.0)) / n as f32).max(0.0))
 }
 
 fn grid<'a>(cells: Vec<Element<'a, Message>>, n: usize, gap: f32) -> Element<'a, Message> {
@@ -454,15 +447,5 @@ mod tests {
             .with_ymd_and_hms(2025, 7, 9, 10, 0, 0)
             .unwrap();
         assert_eq!(time_ago(old, now), "Jul 9, 2025");
-    }
-
-    #[test]
-    fn the_grid_fills_its_row_as_css_auto_fill_did() {
-        // 1280 wide less 2 × 32: six 189 px tiles (minimum 168, gap 16) — the reference
-        let (n, w) = columns(1216.0, 168.0, 16.0);
-        assert_eq!(n, 6);
-        assert!((w - 189.33).abs() < 0.01);
-        // narrower than one tile: one, as wide as the window
-        assert_eq!(columns(120.0, 168.0, 16.0), (1, 120.0));
     }
 }

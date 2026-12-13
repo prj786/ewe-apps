@@ -368,14 +368,6 @@ struct RangeState {
     over: bool,
 }
 
-fn ratio_at(b: Rectangle, x: f32) -> f64 {
-    if b.width <= 0.0 {
-        0.0
-    } else {
-        ((x - b.x) / b.width).clamp(0.0, 1.0) as f64
-    }
-}
-
 impl<'a> Widget<Message, Theme, ewe::iced::Renderer> for Range<'a> {
     fn tag(&self) -> widget::tree::Tag {
         widget::tree::Tag::of::<RangeState>()
@@ -413,7 +405,9 @@ impl<'a> Widget<Message, Theme, ewe::iced::Renderer> for Range<'a> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(at) = cursor.position_over(b) {
                     st.dragging = true;
-                    shell.publish((self.on_change)(ratio_at(b, at.x) * self.max));
+                    shell.publish((self.on_change)(
+                        crate::widget::track::ratio_at(b, at.x) * self.max,
+                    ));
                     shell.capture_event();
                 }
             }
@@ -424,7 +418,9 @@ impl<'a> Widget<Message, Theme, ewe::iced::Renderer> for Range<'a> {
                     shell.request_redraw();
                 }
                 if st.dragging {
-                    shell.publish((self.on_change)(ratio_at(b, position.x) * self.max));
+                    shell.publish((self.on_change)(
+                        crate::widget::track::ratio_at(b, position.x) * self.max,
+                    ));
                     shell.capture_event();
                 }
             }

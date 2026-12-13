@@ -21,6 +21,16 @@ pub fn fade(c: ewe::tokens::Rgba, p: f32) -> ewe::tokens::Rgba {
     ewe::tokens::Rgba { a: c.a * p, ..c } // ewe-lint: allow (a token, faded)
 }
 
+/// A line height in logical pixels (0.8.1's `line-height: var(--line-height-*)`).
+pub fn px(v: f32) -> ewe::iced::widget::text::LineHeight {
+    ewe::iced::widget::text::LineHeight::Absolute(ewe::iced::Pixels(v))
+}
+
+/// The sans face at `w`.
+pub fn weight(w: ewe::iced::font::Weight) -> ewe::iced::Font {
+    ewe::font::sans(w)
+}
+
 /// Text in a token colour.
 pub fn ink(c: ewe::tokens::Rgba) -> ewe::theme::Text {
     ewe::theme::Text::Role(c)

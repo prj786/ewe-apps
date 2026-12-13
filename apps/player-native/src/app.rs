@@ -491,8 +491,8 @@ impl Player {
             // in a narrow window the name ends in an ellipsis, then only the mark is left
             ewe::widget::ellipsis::ellipsis("ewe Player")
                 .size(s.font_md)
-                .line_height(video::view::px(s.line_md))
-                .font(video::view::weight(ewe::iced::font::Weight::Semibold)),
+                .line_height(style::px(s.line_md))
+                .font(style::weight(ewe::iced::font::Weight::Semibold)),
         ]
         .spacing(s.space_s)
         .align_y(Alignment::Center);

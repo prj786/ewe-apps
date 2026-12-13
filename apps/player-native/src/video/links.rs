@@ -27,23 +27,19 @@
 //! fills the cache.
 
 use std::collections::HashMap;
-
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ewe::Element;
-use ewe::iced::widget::canvas::{Path, Stroke, path::Arc};
 use ewe::iced::widget::{column, container, text};
-use ewe::iced::{Alignment, Length, Padding, Radians, Task, font};
-use ewe::motion::{self, WhenReduced};
+use ewe::iced::{Alignment, Length, Padding, Task, font};
 use ewe::theme::{Theme, color};
 use ewe_player_core::links::{self, ResolvedLink};
 use ewe_player_core::media::{self, MediaItem};
 
-use super::view::{px, weight};
 use super::{after, m};
 use crate::app::{Message, Player};
 use crate::style;
+use crate::style::{px, weight};
 
 /// How long an answer is trusted before yt-dlp is asked again (`LINK_TTL_MS`).
 pub use ewe_player_core::links::LINK_TTL;
@@ -355,7 +351,7 @@ pub fn getting(url: &str) -> Element<'static, Message> {
     let tk = ewe::theme::tokens();
     let s = &tk.size;
     let words = column![
-        ring(),
+        crate::widget::ring::ring(),
         // `.vp-getting strong`: the column's gap and a margin of its own above it
         container(
             text("Getting the video…")
@@ -383,77 +379,6 @@ pub fn getting(url: &str) -> Element<'static, Message> {
             }
         }))
         .into()
-}
-
-/// `.vp-getting-spin`: a `control-xl` ring, its track `neutral-0` at 25 %, a quarter of it
-/// in `accent` (the CSS `border-top`), one turn per four `dur-slow` (three times slower
-/// under Reduce motion, as libewe's spinner). 0.8.1's `.vp-spinner` (waiting, explaining)
-/// is the same ring.
-pub fn ring() -> Element<'static, Message> {
-    let tk = ewe::theme::tokens();
-    let period = motion::loop_period(tk.motion.slow() * 4, WhenReduced::Slower);
-    motion::looping(period, |frame, th: &Theme, phase| {
-        let t = th.tokens();
-        let width = t.shape.border_2;
-        let center = frame.center();
-        let radius = (frame.width().min(frame.height()) - width) / 2.0;
-        frame.stroke(
-            &Path::circle(center, radius),
-            Stroke::default()
-                .with_width(width)
-                .with_color(style::mix(t.color.neutral_0, 0.25)),
-        );
-        // at rest the top quarter, -135° … -45°
-        let start = -std::f32::consts::PI * 0.75 + phase * std::f32::consts::TAU;
-        let arc = Path::new(|b| {
-            b.arc(Arc {
-                center,
-                radius,
-                start_angle: Radians(start),
-                end_angle: Radians(start + std::f32::consts::FRAC_PI_2),
-            });
-        });
-        frame.stroke(
-            &arc,
-            Stroke::default()
-                .with_width(width)
-                .with_color(color(t.color.accent)),
-        );
-    })
-    .square(tk.size.control_xl)
-    .into()
-}
-
-/// The browser for "Open in ewe Browser": `ewe-web` (ewe's browser since decision 88),
-/// else `ewe-browser` (the Electron one), else `xdg-open`.
-pub fn browser_command(find: impl Fn(&str) -> Option<std::path::PathBuf>) -> std::path::PathBuf {
-    ["ewe-web", "ewe-browser"]
-        .iter()
-        .find_map(|name| find(name))
-        .unwrap_or_else(|| "xdg-open".into())
-}
-
-/// The page in the browser, detached (its exit is reaped on a thread).
-pub fn open_in_browser(url: &str) -> Result<(), String> {
-    if !links::is_web(url) {
-        return Err("not a web address".into());
-    }
-    let program = browser_command(ewe_player_core::support::find_on_path);
-    spawn_detached(&program, url)
-}
-
-fn spawn_detached(program: &std::path::Path, arg: &str) -> Result<(), String> {
-    let mut child = Command::new(program)
-        .arg(arg)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("{}: {e}", program.display()))?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
 }
 
 #[cfg(test)]

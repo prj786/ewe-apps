@@ -305,38 +305,8 @@ pub fn cover(img: &RgbaImage, want: &Want) -> RgbaImage {
         crop
     };
     let r = want.radius as f32 * out.width() as f32 / want.width.max(1) as f32;
-    round_corners(&mut out, r);
+    crate::pixels::round_corners(&mut out, r);
     out
-}
-
-/// Fade the pixels outside the four corner arcs of radius `r` (anti-aliased).
-pub fn round_corners(img: &mut RgbaImage, r: f32) {
-    let (w, h) = img.dimensions();
-    let r = r.min(w as f32 / 2.0).min(h as f32 / 2.0);
-    if r <= 0.0 {
-        return;
-    }
-    let n = r.ceil() as u32;
-    for y in 0..n.min(h) {
-        for x in 0..n.min(w) {
-            // distance of this pixel's centre from the arc's centre, in the top-left corner
-            let dx = r - (x as f32 + 0.5);
-            let dy = r - (y as f32 + 0.5);
-            let cover = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
-            if cover >= 1.0 {
-                continue;
-            }
-            for (px, py) in [
-                (x, y),
-                (w - 1 - x, y),
-                (x, h - 1 - y),
-                (w - 1 - x, h - 1 - y),
-            ] {
-                let p = img.get_pixel_mut(px, py);
-                p[3] = (p[3] as f32 * cover).round() as u8;
-            }
-        }
-    }
 }
 
 #[cfg(test)]

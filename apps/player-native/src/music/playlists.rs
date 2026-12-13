@@ -13,9 +13,7 @@ use ewe_player_core::playlist::PlaylistEntry;
 use super::Msg;
 use super::art::{self, Look};
 use super::library::tilde;
-use super::views::{
-    actions_row, content_width, empty_line, grid_columns, person_row, scroller, small,
-};
+use super::views::{actions_row, content_width, empty_line, person_row, scroller, small};
 use crate::app::{Message, Player};
 
 fn m(msg: Msg) -> Message {
@@ -60,7 +58,7 @@ pub fn playlists_page(p: &Player) -> Element<'_, Message> {
         );
     }
     let gap = s.space_xs;
-    let (cols, w) = grid_columns(content_width(p), s.panel_sm * 0.66, gap);
+    let (cols, w) = crate::widget::grid::columns(content_width(p), s.panel_sm * 0.66, gap);
     let h = s.control_2xl + 2.0 * s.space_s;
     let mut grid = ewe::iced::widget::column![].spacing(gap);
     for chunk in lib.playlists.chunks(cols) {

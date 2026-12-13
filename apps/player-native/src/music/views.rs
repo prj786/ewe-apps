@@ -32,15 +32,15 @@ fn m(msg: Msg) -> Message {
 /// The page's line height: every line of 0.8.1's page inherited the body's
 /// `line-height: var(--line-height-md)`, whatever its size.
 pub fn lh() -> ewe::iced::widget::text::LineHeight {
-    crate::video::view::px(ewe::theme::tokens().size.line_md)
+    crate::style::px(ewe::theme::tokens().size.line_md)
 }
 
 pub fn medium() -> ewe::iced::Font {
-    ewe::font::sans(Weight::Medium)
+    crate::style::weight(Weight::Medium)
 }
 
 pub fn semibold() -> ewe::iced::Font {
-    ewe::font::sans(Weight::Semibold)
+    crate::style::weight(Weight::Semibold)
 }
 
 /// The five main pages: tab, words, glyph.
@@ -166,7 +166,7 @@ fn nav_item<'a>(
             glyph_el,
             text(label)
                 .size(s.font_md)
-                .line_height(crate::video::view::px(s.line_md))
+                .line_height(crate::style::px(s.line_md))
                 .font(if active { medium() } else { ewe::font::SANS })
                 .width(Length::Fill)
                 .wrapping(text::Wrapping::None)
@@ -336,7 +336,7 @@ pub fn small<'a>(
         icon(glyph).px(tk.size.icon_md).into_text(),
         text(label)
             .size(metrics.font_size)
-            .line_height(crate::video::view::px(metrics.line_height))
+            .line_height(crate::style::px(metrics.line_height))
             .font(medium())
             .wrapping(text::Wrapping::None)
     ]
@@ -734,14 +734,6 @@ fn empty_library(p: &Player) -> Element<'_, Message> {
 // Grids: albums, artists
 // ---------------------------------------------------------------------------
 
-/// `repeat(auto-fill, minmax(min(<min>, 100%), 1fr))`: columns and their width.
-pub fn grid_columns(width: f32, min: f32, gap: f32) -> (usize, f32) {
-    let min = min.min(width);
-    let cols = (((width + gap) / (min + gap)).floor() as usize).max(1);
-    let w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
-    (cols, w)
-}
-
 /// A grid's rows of `n` cells `cell_h` tall, only the rows in view built.
 fn grid<'a>(
     p: &'a Player,
@@ -806,7 +798,7 @@ fn albums<'a>(p: &'a Player, which: &[usize]) -> Element<'a, Message> {
     let s = &tk.size;
     let lib = &p.music.lib;
     let gap = s.space_md;
-    let (cols, w) = grid_columns(content_width(p), s.control_2xl * 3.5, gap);
+    let (cols, w) = crate::widget::grid::columns(content_width(p), s.control_2xl * 3.5, gap);
     let cover = (w - 2.0 * s.space_s).max(1.0);
     // padding, the cover, its margin, the gap, a title line, the gap, a line
     let h = 2.0 * s.space_s + cover + 3.0 * s.space_xs + 2.0 * s.line_md;
@@ -883,7 +875,7 @@ fn artists(p: &Player) -> Element<'_, Message> {
     let s = &tk.size;
     let lib = &p.music.lib;
     let gap = s.space_xs;
-    let (cols, w) = grid_columns(content_width(p), s.panel_sm * 0.66, gap);
+    let (cols, w) = crate::widget::grid::columns(content_width(p), s.panel_sm * 0.66, gap);
     let h = s.control_2xl + 2.0 * s.space_s;
     let cell = |i: usize| -> Element<'_, Message> {
         let a = &lib.artists[i];

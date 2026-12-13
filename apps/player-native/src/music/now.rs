@@ -53,7 +53,7 @@ fn hero<'a>(
             .class(ink(tk.color.text_muted)),
         ellipsis(words.title)
             .size(s.font_3xl)
-            .line_height(crate::video::view::px(s.line_3xl))
+            .line_height(crate::style::px(s.line_3xl))
             .font(semibold())
             .width(Length::Fill)
             .class(ink(tk.color.text_primary)),

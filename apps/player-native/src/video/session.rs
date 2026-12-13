@@ -149,8 +149,13 @@ pub fn next_id() -> u64 {
 // The session
 // ---------------------------------------------------------------------------
 
+/// What must live until the pipeline is at NULL: the host sub-surface (waylandsink holds
+/// its raw `wl_surface` from `set_window_handle` and makes its own sub-surfaces of it on
+/// the first frame — a host destroyed first is a dead parent, a protocol error, the
+/// app's Wayland connection gone).
+type KeepAlive = Option<Box<dyn Send>>;
+
 /// What the control thread does to the pipeline, in order.
-#[derive(Debug, Clone, PartialEq)]
 enum Cmd {
     Play,
     Pause,
@@ -162,7 +167,8 @@ enum Cmd {
     Volume(f64),
     Mute(bool),
     Select(Vec<String>),
-    Stop,
+    /// The end: the pipeline to NULL, then what it used goes.
+    Stop(KeepAlive),
 }
 
 /// What the window hands a session: the raw Wayland handles and the stage's box.
@@ -527,7 +533,15 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        let _ = self.cmds.send(Cmd::Stop);
+        // the host goes with the last command, after the pipeline is at NULL (a control
+        // thread already gone has left it at NULL: the host is dropped with the error)
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .map(|h| Box::new(h) as Box<dyn Send>);
+        let _ = self.cmds.send(Cmd::Stop(host));
     }
 }
 
@@ -585,30 +599,42 @@ fn spawn_control(pipeline: &gst::Element, rx: std::sync::mpsc::Receiver<Cmd>) {
     let p = pipeline.clone();
     let _ = std::thread::Builder::new()
         .name("video-control".into())
-        .spawn(move || {
-            while let Ok(first) = rx.recv() {
-                // collapse a run of seeks into the last one
-                let mut cmd = first;
-                loop {
-                    match rx.try_recv() {
-                        Ok(next @ Cmd::Seek(..)) if matches!(cmd, Cmd::Seek(..)) => cmd = next,
-                        Ok(next) => {
-                            apply(&p, cmd);
-                            cmd = next;
-                        }
-                        Err(_) => break,
-                    }
-                }
-                if apply(&p, cmd) {
-                    break;
-                }
-            }
-            let _ = p.set_state(gst::State::Null);
-        });
+        .spawn(move || control(&p, rx));
 }
 
-/// Run one command; `true` when it was the last.
-fn apply(p: &gst::Element, cmd: Cmd) -> bool {
+/// The control thread's loop: every command in order, seeks collapsed; at the end the
+/// pipeline to NULL and only then the host (and whatever else `Stop` kept alive).
+fn control(p: &gst::Element, rx: std::sync::mpsc::Receiver<Cmd>) {
+    let mut keep: KeepAlive = None;
+    'run: while let Ok(first) = rx.recv() {
+        // collapse a run of seeks into the last one
+        let mut cmd = first;
+        loop {
+            match rx.try_recv() {
+                Ok(next @ Cmd::Seek(..)) if matches!(cmd, Cmd::Seek(..)) => cmd = next,
+                Ok(next) => {
+                    if let Cmd::Stop(k) = cmd {
+                        keep = k;
+                        break 'run;
+                    }
+                    apply(p, cmd);
+                    cmd = next;
+                }
+                Err(_) => break,
+            }
+        }
+        if let Cmd::Stop(k) = cmd {
+            keep = k;
+            break;
+        }
+        apply(p, cmd);
+    }
+    let _ = p.set_state(gst::State::Null);
+    drop(keep);
+}
+
+/// Run one command (`Stop` is the loop's).
+fn apply(p: &gst::Element, cmd: Cmd) {
     match cmd {
         Cmd::Play => {
             let _ = p.set_state(gst::State::Playing);
@@ -641,9 +667,8 @@ fn apply(p: &gst::Element, cmd: Cmd) -> bool {
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             p.send_event(gst::event::SelectStreams::new(&ids));
         }
-        Cmd::Stop => return true,
+        Cmd::Stop(_) => {}
     }
-    false
 }
 
 /// The buffered ranges in seconds (adaptive streams, queue2); none for a local file.
@@ -847,4 +872,44 @@ fn spawn_bus(
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Records the pipeline's state at the moment it is dropped.
+    struct Witness {
+        pipeline: gst::Element,
+        seen: Arc<Mutex<Option<gst::State>>>,
+    }
+
+    impl Drop for Witness {
+        fn drop(&mut self) {
+            *self.seen.lock().unwrap() = Some(self.pipeline.current_state());
+        }
+    }
+
+    #[test]
+    fn the_host_goes_only_after_the_pipeline_is_at_null() {
+        gst::init().unwrap();
+        let p = gst::parse_launch("videotestsrc is-live=true ! fakesink sync=true").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let seen = Arc::new(Mutex::new(None));
+        let witness = Witness {
+            pipeline: p.clone(),
+            seen: seen.clone(),
+        };
+        let control = {
+            let p = p.clone();
+            std::thread::spawn(move || control(&p, rx))
+        };
+        tx.send(Cmd::Play).unwrap();
+        // commands queued behind each other, the end last (Session::drop's order)
+        tx.send(Cmd::Seek(0.5, false)).unwrap();
+        tx.send(Cmd::Seek(0.2, false)).unwrap();
+        tx.send(Cmd::Stop(Some(Box::new(witness)))).unwrap();
+        control.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), Some(gst::State::Null));
+    }
 }

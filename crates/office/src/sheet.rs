@@ -6,14 +6,20 @@
 //! spreadsheet shows for it (numbers through their format, `TRUE`/`FALSE`,
 //! `#DIV/0!`), trailing empty cells and rows dropped.
 //!
-//! - **xlsx / xlsm** (Office Open XML): the workbook, its relationships, the
-//!   shared strings, the styles' number formats, each worksheet's rows read in
-//!   bounded memory ([`crate::xml`]).
+//! - **xlsx / xlsm** (Office Open XML) through **calamine**: the workbook, the
+//!   shared strings and the styles are calamine's, each worksheet streamed
+//!   cell by cell with its style (`next_cell_with_style_id`) and stopped after
+//!   the rows shown; the number formats are applied by [`numfmt`] (SheetJS's
+//!   SSF: calamine reads formats, it does not format).
 //! - **ods** (OpenDocument): `content.xml`'s tables; a cell shows its own
-//!   paragraphs, as SheetJS takes them (the text LibreOffice wrote).
+//!   paragraphs, as SheetJS takes them (the text LibreOffice wrote). Our own
+//!   reader: calamine 0.40 reads an ODS cell's value, not the text it shows
+//!   ("12.50 €", a date as written), and no number formats for ODS.
 //! - **xls** (BIFF8, Excel 97–2003, and BIFF5): the `Workbook` stream of the
 //!   compound file — strings (SST with its CONTINUE records), numbers, RKs,
 //!   formulas' cached results, booleans and errors, through their XF's format.
+//!   Our own reader: calamine 0.40 gives an .xls cell's value but not its
+//!   number format (styles are read for xlsx only), so "26%" would read 0.256.
 //! - **csv / tsv**: [`crate::csv`] on the text the core decoded (any encoding).
 //!
 //! Everything here runs on a worker and returns plain data.
@@ -92,20 +98,6 @@ impl Grid {
     }
 }
 
-/// "B12" → (row 11, column 1).
-fn cell_ref(r: &str) -> Option<(usize, usize)> {
-    let letters = r.bytes().take_while(u8::is_ascii_alphabetic).count();
-    if letters == 0 {
-        return None;
-    }
-    let mut col = 0usize;
-    for b in r[..letters].bytes() {
-        col = col * 26 + (b.to_ascii_uppercase() - b'A' + 1) as usize;
-    }
-    let row: usize = r[letters..].trim_start_matches('$').parse().ok()?;
-    Some((row.checked_sub(1)?, col - 1))
-}
-
 /// Read a workbook (xlsx, xlsm, ods, xls), by what the file is rather than its name.
 pub fn read(path: &Path) -> Result<Vec<Sheet>, String> {
     let mut head = [0u8; 8];
@@ -119,7 +111,8 @@ pub fn read(path: &Path) -> Result<Vec<Sheet>, String> {
         if zip.by_name("content.xml").is_ok() {
             return ods(&mut zip);
         }
-        return xlsx(&mut zip);
+        drop(zip);
+        return xlsx(path);
     }
     if head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
         return xls(path);
@@ -167,40 +160,13 @@ pub fn read_csv(path: &Path) -> Result<(Sheet, String), String> {
 }
 
 // ---------------------------------------------------------------------------
-// xlsx / xlsm
+// xlsx / xlsm (calamine)
 // ---------------------------------------------------------------------------
 
 type Zip = zip::ZipArchive<std::fs::File>;
 
 /// Parts are never read past this (a zip bomb stays a small one).
 const PART_LIMIT: u64 = 512 * 1024 * 1024;
-
-fn part(zip: &mut Zip, name: &str) -> Option<String> {
-    let name = name.trim_start_matches('/');
-    let mut f = zip.by_name(name).ok()?;
-    let mut s = String::new();
-    (&mut f).take(PART_LIMIT).read_to_string(&mut s).ok()?;
-    Some(s)
-}
-
-/// A relationships part: id → (type, target resolved against `base`).
-fn rels(zip: &mut Zip, rels_path: &str, base: &str) -> HashMap<String, (String, String)> {
-    let Some(text) = part(zip, rels_path) else {
-        return HashMap::new();
-    };
-    let Ok(doc) = roxmltree::Document::parse(&text) else {
-        return HashMap::new();
-    };
-    doc.descendants()
-        .filter(|n| n.tag_name().name() == "Relationship")
-        .filter_map(|n| {
-            let id = n.attribute("Id")?.to_string();
-            let ty = n.attribute("Type").unwrap_or("").to_string();
-            let target = n.attribute("Target")?;
-            Some((id, (ty, resolve(base, target))))
-        })
-        .collect()
-}
 
 /// A part's target relative to the folder of the part that names it.
 pub(crate) fn resolve(base: &str, target: &str) -> String {
@@ -220,278 +186,94 @@ pub(crate) fn resolve(base: &str, target: &str) -> String {
     parts.join("/")
 }
 
-fn folder_of(part: &str) -> String {
-    part.rsplit_once('/')
-        .map_or(String::new(), |(d, _)| d.to_string())
-}
-
-fn rels_of(part: &str) -> String {
-    match part.rsplit_once('/') {
-        Some((d, f)) => format!("{d}/_rels/{f}.rels"),
-        None => format!("_rels/{part}.rels"),
-    }
-}
-
-/// The text of an `<si>` / `<is>`: its `t`s, not the phonetic runs.
-fn rich_text(n: roxmltree::Node) -> String {
-    let mut s = String::new();
-    for d in n.descendants() {
-        if d.tag_name().name() == "t" && !d.ancestors().any(|a| a.tag_name().name() == "rPh") {
-            s.push_str(d.text().unwrap_or(""));
-        }
-    }
-    s
-}
-
-struct Styles {
-    /// xf index → format code.
-    formats: Vec<String>,
-}
-
-fn styles(zip: &mut Zip, path: Option<&str>) -> Styles {
-    let Some(text) = path.and_then(|p| part(zip, p)) else {
-        return Styles {
-            formats: Vec::new(),
-        };
+/// The format code of a calamine style: SheetJS's table for the built-in ids
+/// (calamine's own table words some of them differently, e.g. 14), the
+/// workbook's code for its own; "General" without one.
+fn format_code(style: Option<&calamine::Style>) -> String {
+    let Some(f) = style.and_then(|s| s.number_format.as_ref()) else {
+        return "General".into();
     };
-    let Ok(doc) = roxmltree::Document::parse(&text) else {
-        return Styles {
-            formats: Vec::new(),
-        };
-    };
-    let custom: HashMap<u32, String> = doc
-        .descendants()
-        .filter(|n| n.tag_name().name() == "numFmt")
-        .filter_map(|n| {
-            Some((
-                n.attribute("numFmtId")?.parse().ok()?,
-                n.attribute("formatCode")?.to_string(),
-            ))
-        })
-        .collect();
-    let formats = doc
-        .descendants()
-        .find(|n| n.tag_name().name() == "cellXfs")
-        .map(|xfs| {
-            xfs.children()
-                .filter(|n| n.tag_name().name() == "xf")
-                .map(|xf| {
-                    let id: u32 = xf
-                        .attribute("numFmtId")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0);
-                    custom
-                        .get(&id)
-                        .cloned()
-                        .or_else(|| numfmt::builtin(id).map(str::to_string))
-                        .unwrap_or_else(|| "General".into())
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Styles { formats }
-}
-
-fn xlsx(zip: &mut Zip) -> Result<Vec<Sheet>, String> {
-    let root = rels(zip, "_rels/.rels", "");
-    let workbook = root
-        .values()
-        .find(|(t, _)| t.ends_with("/officeDocument"))
-        .map(|(_, p)| p.clone())
-        .unwrap_or_else(|| "xl/workbook.xml".into());
-    let text = part(zip, &workbook).ok_or_else(not_a_workbook)?;
-    let doc = roxmltree::Document::parse(&text).map_err(|_| not_a_workbook())?;
-    let date1904 = doc
-        .descendants()
-        .find(|n| n.tag_name().name() == "workbookPr")
-        .and_then(|n| n.attribute("date1904"))
-        .is_some_and(|v| v == "1" || v == "true");
-    let wb_rels = rels(zip, &rels_of(&workbook), &folder_of(&workbook));
-    let sheets: Vec<(String, Option<String>)> = doc
-        .descendants()
-        .filter(|n| n.tag_name().name() == "sheet")
-        .map(|n| {
-            let name = n.attribute("name").unwrap_or("").to_string();
-            let id = n
-                .attributes()
-                .find(|a| a.name() == "id")
-                .map(|a| a.value().to_string());
-            let target = id
-                .and_then(|id| wb_rels.get(&id))
-                .filter(|(t, _)| t.ends_with("/worksheet"))
-                .map(|(_, p)| p.clone());
-            (name, target)
-        })
-        .collect();
-    let find = |kind: &str| {
-        wb_rels
-            .values()
-            .find(|(t, _)| t.ends_with(kind))
-            .map(|(_, p)| p.clone())
-    };
-    let styles = styles(zip, find("/styles").as_deref());
-    // the sheets first: they say how many shared strings are needed
-    let mut parsed = Vec::new();
-    let mut max_sst: Option<usize> = None;
-    for (name, target) in sheets {
-        let xml = match target {
-            Some(t) => match zip.by_name(&t) {
-                Ok(f) => crate::xml::read_filtered(f, "row", MAX_ROWS + 1, true, PART_LIMIT)
-                    .unwrap_or_default(),
-                Err(_) => String::new(),
-            },
-            None => String::new(),
-        };
-        let cells = sheet_cells(&xml);
-        for c in &cells {
-            if let Raw::Shared(i) = c.raw {
-                max_sst = Some(max_sst.map_or(i, |m| m.max(i)));
+    f.format_id
+        .and_then(numfmt::builtin)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if f.format_code.is_empty() {
+                "General".into()
+            } else {
+                f.format_code.clone()
             }
-        }
-        parsed.push((name, cells));
-    }
-    let sst: Vec<String> = match (max_sst, find("/sharedStrings")) {
-        (Some(max), Some(p)) => match zip.by_name(&p) {
-            Ok(f) => {
-                let xml = crate::xml::read_filtered(f, "si", max + 1, true, PART_LIMIT)
-                    .unwrap_or_default();
-                roxmltree::Document::parse(&xml)
-                    .map(|d| {
-                        d.root_element()
-                            .children()
-                            .filter(|n| n.tag_name().name() == "si")
-                            .map(rich_text)
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            }
-            Err(_) => Vec::new(),
-        },
-        _ => Vec::new(),
-    };
-    Ok(parsed
-        .into_iter()
-        .map(|(name, cells)| {
-            let mut g = Grid::default();
-            for c in cells {
-                let code = c
-                    .style
-                    .and_then(|s| styles.formats.get(s))
-                    .map_or("General", String::as_str);
-                let text = match c.raw {
-                    Raw::Shared(i) => sst
-                        .get(i)
-                        .map(|s| numfmt::format_text(code, s))
-                        .unwrap_or_default(),
-                    Raw::Text(s) => numfmt::format_text(code, &s),
-                    Raw::Number(v) => numfmt::format(code, v, date1904),
-                    Raw::Date(v) => numfmt::format(
-                        if numfmt::is_date_format(code) {
-                            code
-                        } else {
-                            "m/d/yy"
-                        },
-                        v,
-                        date1904,
-                    ),
-                    Raw::Bool(b) => if b { "TRUE" } else { "FALSE" }.into(),
-                    Raw::Error(e) => e,
-                };
-                g.set(c.row, c.col, text);
-            }
-            g.finish(name)
         })
-        .collect())
 }
 
-#[derive(Debug)]
-enum Raw {
-    Shared(usize),
-    Text(String),
-    Number(f64),
-    Date(f64),
-    Bool(bool),
-    Error(String),
-}
-
-#[derive(Debug)]
-struct Cell {
-    row: usize,
-    col: usize,
-    style: Option<usize>,
-    raw: Raw,
-}
-
-fn sheet_cells(xml: &str) -> Vec<Cell> {
-    let Ok(doc) = roxmltree::Document::parse(xml) else {
-        return Vec::new();
-    };
-    let Some(data) = doc
-        .descendants()
-        .find(|n| n.tag_name().name() == "sheetData")
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut next_row = 0usize;
-    for row in data.children().filter(|n| n.tag_name().name() == "row") {
-        let r = row
-            .attribute("r")
-            .and_then(|v| v.parse::<usize>().ok())
-            .and_then(|r| r.checked_sub(1))
-            .unwrap_or(next_row);
-        next_row = r + 1;
-        if r > MAX_ROWS {
-            break;
-        }
-        let mut next_col = 0usize;
-        for c in row.children().filter(|n| n.tag_name().name() == "c") {
-            let (cr, cc) = c.attribute("r").and_then(cell_ref).unwrap_or((r, next_col));
-            next_col = cc + 1;
-            if cc >= MAX_COLS {
-                continue;
-            }
-            let style = c.attribute("s").and_then(|s| s.parse().ok());
-            let v = c
-                .children()
-                .find(|n| n.tag_name().name() == "v")
-                .and_then(|n| n.text())
-                .unwrap_or("");
-            let raw = match c.attribute("t").unwrap_or("n") {
-                "s" => match v.trim().parse() {
-                    Ok(i) => Raw::Shared(i),
-                    Err(_) => continue,
-                },
-                "inlineStr" => match c.children().find(|n| n.tag_name().name() == "is") {
-                    Some(is) => Raw::Text(rich_text(is)),
-                    None => continue,
-                },
-                "str" => Raw::Text(v.to_string()),
-                "b" => Raw::Bool(v.trim() == "1" || v.trim() == "true"),
-                "e" => Raw::Error(v.to_string()),
-                "d" => match parse_iso(v.trim()) {
-                    Some(dt) => Raw::Date(numfmt::serial_of(dt, false)),
-                    None => Raw::Text(v.to_string()),
-                },
-                _ => {
-                    if v.trim().is_empty() {
-                        continue;
-                    }
-                    match v.trim().parse::<f64>() {
-                        Ok(x) => Raw::Number(x),
-                        Err(_) => Raw::Text(v.to_string()),
-                    }
+fn xlsx(path: &Path) -> Result<Vec<Sheet>, String> {
+    use calamine::{DataRef, Reader};
+    let mut book: calamine::Xlsx<_> =
+        calamine::open_workbook(path).map_err(|_| not_a_workbook())?;
+    let names = book.sheet_names();
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        let mut g = Grid::default();
+        // a chart sheet, or a sheet whose part is missing, is an empty sheet
+        if let Ok(mut cells) = book.worksheet_cells_reader(&name) {
+            let codes: Vec<String> = cells
+                .styles()
+                .iter()
+                .map(|s| format_code(Some(s)))
+                .collect();
+            let general = "General".to_string();
+            // a damaged cell ends the sheet where it is, as far as it was read
+            while let Ok(Some((cell, style))) = cells.next_cell_with_style_id() {
+                let (r, c) = cell.get_position();
+                let (r, c) = (r as usize, c as usize);
+                if r > MAX_ROWS {
+                    break;
                 }
-            };
-            out.push(Cell {
-                row: cr,
-                col: cc,
-                style,
-                raw,
-            });
+                if c >= MAX_COLS {
+                    continue;
+                }
+                let code = codes.get(style).unwrap_or(&general).as_str();
+                let text = match cell.get_value() {
+                    DataRef::Empty => continue,
+                    DataRef::SharedString(t) => numfmt::format_text(code, t),
+                    DataRef::String(t) => numfmt::format_text(code, t),
+                    DataRef::Float(v) => numfmt::format(code, *v, false),
+                    DataRef::Int(v) => numfmt::format(code, *v as f64, false),
+                    DataRef::DateTime(d) => {
+                        // the workbook's own date system: a 1904 serial reads as one
+                        let kind = if d.is_duration() {
+                            calamine::ExcelDateTimeType::TimeDelta
+                        } else {
+                            calamine::ExcelDateTimeType::DateTime
+                        };
+                        let date1904 = *d == calamine::ExcelDateTime::new(d.as_f64(), kind, true);
+                        // a number calamine saw a date format on: through that format
+                        numfmt::format(code, d.as_f64(), date1904)
+                    }
+                    DataRef::DateTimeIso(t) => match parse_iso(t.trim()) {
+                        Some(dt) => {
+                            numfmt::format(date_code(code), numfmt::serial_of(dt, false), false)
+                        }
+                        None => t.clone(),
+                    },
+                    DataRef::DurationIso(t) => t.clone(),
+                    DataRef::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+                    DataRef::Error(e) => e.to_string(),
+                };
+                g.set(r, c, text);
+            }
         }
+        out.push(g.finish(name));
     }
-    out
+    Ok(out)
+}
+
+/// A date's format: the cell's when it is a date format, else SheetJS's `m/d/yy`.
+fn date_code(code: &str) -> &str {
+    if numfmt::is_date_format(code) {
+        code
+    } else {
+        "m/d/yy"
+    }
 }
 
 fn parse_iso(s: &str) -> Option<chrono::NaiveDateTime> {
@@ -993,11 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn cell_refs() {
-        assert_eq!(cell_ref("A1"), Some((0, 0)));
-        assert_eq!(cell_ref("B12"), Some((11, 1)));
-        assert_eq!(cell_ref("AA3"), Some((2, 26)));
-        assert_eq!(cell_ref("12"), None);
+    fn part_targets() {
         assert_eq!(
             resolve("xl", "worksheets/sheet1.xml"),
             "xl/worksheets/sheet1.xml"

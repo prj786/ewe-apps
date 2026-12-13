@@ -11,8 +11,12 @@ description = "ewe Viewer's office documents without a UI toolkit: Word document
 ewe-app-core = { workspace = true, default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "zstd", "lzma"] }
 roxmltree = "0.21"
+# xlsx / xlsm: the workbook, shared strings, styles and the streamed cells (not .xls or
+# .ods: calamine 0.40 has no number formats for those — see src/sheet.rs). `dates` is
+# not needed: a date stays a serial and numfmt formats it
+calamine = "0.40"
 # the old binary workbooks (.xls) live in a compound file
-cfb = "0.14"
+cfb = "0.17"
 base64 = "0.22"
 encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

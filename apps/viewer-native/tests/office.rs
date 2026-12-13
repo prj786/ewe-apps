@@ -340,8 +340,10 @@ fn workbook(dir: &Path) -> PathBuf {
         ("rId3", "sharedStrings", "sharedStrings.xml"),
         ("rId4", "styles", "styles.xml"),
     ]);
+    // a run with an edge space says xml:space="preserve", as Excel writes it (calamine
+    // trims a run without it, as XML says; SheetJS kept the space)
     let sst = format!(
-        "<sst xmlns=\"{S}\"><si><t>Month</t></si><si><r><t>Wool </t></r><r><t>(kg)</t></r><rPh><t>x</t></rPh></si><si><t>Price</t></si></sst>"
+        "<sst xmlns=\"{S}\"><si><t>Month</t></si><si><r><t xml:space=\"preserve\">Wool </t></r><r><t>(kg)</t></r><rPh><t>x</t></rPh></si><si><t>Price</t></si></sst>"
     );
     let styles = format!(
         "<styleSheet xmlns=\"{S}\"><numFmts><numFmt numFmtId=\"164\" formatCode=\"0.00\"/><numFmt numFmtId=\"165\" formatCode=\"#,##0 &quot;kg&quot;\"/></numFmts>\

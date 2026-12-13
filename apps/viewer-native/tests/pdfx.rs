@@ -850,6 +850,34 @@ fn the_menus_offer_the_phone_in_reach() {
 }
 
 #[test]
+fn the_picture_sends_the_one_on_the_stage() {
+    // the picture's ⋯ has "Send to <phone>" (sendEntries([current()])): its item
+    // asks the app to send the picture shown, with the busy toast
+    let pin = test::dark();
+    let mut app = Viewer::new(SIZE);
+    let _ = app.open(vec!["/tmp/ewe.jpg".into()], Vec::new());
+    let id = app.current().unwrap().id;
+    assert!(matches!(app.current().unwrap().view, View::Image(_)));
+    let pixel = Phone {
+        id: "aa11".into(),
+        name: "Pixel".into(),
+    };
+    let _ = ewe::app::App::update(
+        &mut app,
+        &core(),
+        Message::Tab(
+            id,
+            Box::new(TabMsg::Image(ewe_viewer_next::view::image::Msg::SendTo(
+                pixel,
+            ))),
+        ),
+    );
+    let core = core();
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("Sending to Pixel…"));
+}
+
+#[test]
 fn no_phone_no_item() {
     let pin = test::dark();
     let mut app = Viewer::new(SIZE);

@@ -106,6 +106,9 @@ pub enum Msg {
     Wallpaper,
     WallpaperSet(Result<(), String>),
     OpenWith,
+    /// "Send to <phone>" (the picture on the stage), and the ask for who is in reach.
+    SendTo(crate::phone::Phone),
+    AskPhones,
     AskTrash(bool),
     Trash,
     Trashed(PathBuf, Result<(), String>),
@@ -478,6 +481,14 @@ impl ImageView {
                 out.push(Out::OpenWith(self.current.clone()));
                 Task::none()
             }
+            Msg::SendTo(phone) => {
+                out.push(Out::SendTo(phone, self.current.clone()));
+                Task::none()
+            }
+            Msg::AskPhones => {
+                out.push(Out::AskPhones);
+                Task::none()
+            }
             Msg::AskTrash(on) => {
                 self.confirm_trash = on;
                 Task::none()
@@ -689,10 +700,14 @@ impl ImageView {
                     .selected(self.info)
                     .on_press(Msg::Info),
             )
-            .push(menu_button(
-                icon_button("ellipsis", "More"),
-                self.more_menu(&ctx, compact),
-            ));
+            .push(
+                // the pointer coming to ⋯ asks who is in reach ("Send to <phone>")
+                mouse_area(menu_button(
+                    icon_button("ellipsis", "More"),
+                    self.more_menu(&ctx, compact),
+                ))
+                .on_enter(Msg::AskPhones),
+            );
         let bar = toolbar::bar(bar.width(Length::Fill));
 
         // the stage
@@ -822,54 +837,57 @@ impl ImageView {
                     .on_press(Msg::Speed(secs)),
             )
         });
-        m.item(
-            menu_item("Copy picture")
-                .icon("copy")
-                .shortcut(["Ctrl", "C"])
-                .on_press(Msg::Copy),
-        )
-        .item(
-            menu_item("Set as wallpaper")
-                .icon("wallpaper")
-                .on_press(Msg::Wallpaper),
-        )
-        .item(
-            menu_item("Open with…")
-                .icon("external-link")
-                .on_press(Msg::OpenWith),
-        )
-        .divider()
-        .item(
-            menu_item("Flip left–right")
-                .icon("flip-horizontal")
-                .shortcut(["H"])
-                .on_press(Msg::FlipH),
-        )
-        .item(
-            menu_item("Flip top–bottom")
-                .icon("flip-vertical")
-                .shortcut(["V"])
-                .on_press(Msg::FlipV),
-        )
-        .item(
-            menu_item(if ctx.settings.image_checker {
-                "Plain background"
-            } else {
-                "Checkered background"
-            })
-            .icon("layout-grid")
-            .on_press(Msg::Checker),
-        )
-        .divider()
-        .item(menu_item("Slideshow speed").icon("play").submenu(speed))
-        .divider()
-        .item(
-            menu_item("Move to Trash")
-                .icon("trash-2")
-                .shortcut(["Delete"])
-                .danger()
-                .on_press(Msg::AskTrash(true)),
-        )
+        let m = m
+            .item(
+                menu_item("Copy picture")
+                    .icon("copy")
+                    .shortcut(["Ctrl", "C"])
+                    .on_press(Msg::Copy),
+            )
+            .item(
+                menu_item("Set as wallpaper")
+                    .icon("wallpaper")
+                    .on_press(Msg::Wallpaper),
+            )
+            .item(
+                menu_item("Open with…")
+                    .icon("external-link")
+                    .on_press(Msg::OpenWith),
+            );
+        // sendEntries([current()]): the picture on the stage
+        super::send_items(m, ctx.phones, Some(&self.current), Msg::SendTo)
+            .divider()
+            .item(
+                menu_item("Flip left–right")
+                    .icon("flip-horizontal")
+                    .shortcut(["H"])
+                    .on_press(Msg::FlipH),
+            )
+            .item(
+                menu_item("Flip top–bottom")
+                    .icon("flip-vertical")
+                    .shortcut(["V"])
+                    .on_press(Msg::FlipV),
+            )
+            .item(
+                menu_item(if ctx.settings.image_checker {
+                    "Plain background"
+                } else {
+                    "Checkered background"
+                })
+                .icon("layout-grid")
+                .on_press(Msg::Checker),
+            )
+            .divider()
+            .item(menu_item("Slideshow speed").icon("play").submenu(speed))
+            .divider()
+            .item(
+                menu_item("Move to Trash")
+                    .icon("trash-2")
+                    .shortcut(["Delete"])
+                    .danger()
+                    .on_press(Msg::AskTrash(true)),
+            )
     }
 
     fn info_panel(&self, ctx: &Ctx) -> Element<'_, Msg> {

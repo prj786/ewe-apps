@@ -18,5 +18,5 @@ gio = "0.18"
 percent-encoding = "2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
-[dev-dependencies]
+# unar's private folder for one page (0700, a random name)
 tempfile = "3"

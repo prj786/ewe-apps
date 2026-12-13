@@ -41,10 +41,18 @@ pub struct Position {
 }
 
 /// The whole file: `{"version":1,"files":{…}}`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Memory {
     pub version: u32,
     pub files: BTreeMap<String, Position>,
+}
+
+/// An empty memory is a version-1 one: a derived default (version 0) would be
+/// written out and then refused by the next start, losing every place.
+impl Default for Memory {
+    fn default() -> Memory {
+        Memory::new()
+    }
 }
 
 impl Memory {
@@ -107,9 +115,15 @@ pub fn file() -> PathBuf {
 
 /// Read the memory (on a worker).
 pub fn load() -> Memory {
-    std::fs::read(file())
+    load_from(&file())
+}
+
+/// Read the memory from `path`; a missing file is an empty memory that the
+/// next start reads back.
+pub fn load_from(path: &Path) -> Memory {
+    std::fs::read(path)
         .map(|b| Memory::from_json(&b))
-        .unwrap_or_default()
+        .unwrap_or_else(|_| Memory::new())
 }
 
 /// Write it whole, atomically, 0600 (on a worker).
@@ -132,6 +146,31 @@ pub fn sanitize_zoom(zoom: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_start_without_the_file_keeps_its_places_across_a_restart() {
+        // the books slice's report: no positions.json → a version-0 memory → saved →
+        // refused by the next start, so every remembered place was lost
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let file = dir.path().join("positions.json");
+        let mut m = load_from(&file);
+        assert_eq!(m.version, 1);
+        assert_eq!(Memory::default(), Memory::new());
+        m.remember(
+            Path::new("/b.epub"),
+            Position {
+                cfi: Some("epubcfi(/6/4!/4/2)".into()),
+                ..Default::default()
+            },
+            1,
+        );
+        std::fs::write(&file, m.to_json()).expect("written");
+        let again = load_from(&file);
+        assert_eq!(
+            again.position(Path::new("/b.epub")).and_then(|p| p.cfi.clone()),
+            Some("epubcfi(/6/4!/4/2)".into())
+        );
+    }
 
     #[test]
     fn merges_trims_and_reads_the_old_file() {

@@ -11,6 +11,7 @@
 
 pub mod app;
 pub mod glib;
+pub mod phone;
 pub mod settings;
 pub mod style;
 pub mod view;

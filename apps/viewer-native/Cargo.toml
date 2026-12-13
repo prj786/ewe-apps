@@ -29,8 +29,17 @@ glib = "0.18"
 gio = "0.18"
 tokio = { version = "1", features = ["sync", "macros", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# a PDF's password is held zeroed on drop
+zeroize = "1"
+# print = the PDF itself through the print portal (org.freedesktop.portal.Print)
+zbus = "5"
+futures-lite = "2"
 
 [dev-dependencies]
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
 tempfile = "3"
+# the password tests write an RC4-locked PDF by hand
+md-5 = "0.10"
+# run a Task to its end in a test (the engine's jobs, the decoders)
+iced_runtime = "0.14"

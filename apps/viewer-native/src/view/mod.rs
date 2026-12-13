@@ -3,6 +3,7 @@
 //! dialog, the tab menu, toasts. Every size is a token or one of `app.css`'s
 //! stated pixel constants.
 
+pub mod comic;
 pub mod format;
 pub mod image;
 pub mod other;
@@ -10,6 +11,7 @@ pub mod pdf;
 pub mod start;
 pub mod text;
 pub mod toolbar;
+pub mod wheel;
 
 use ewe::app::Core;
 use ewe::iced::keyboard::{Key, Modifiers};
@@ -66,6 +68,7 @@ pub fn window<'a>(app: &'a Viewer, core: &'a Core) -> Element<'a, Message> {
                 View::Image(v) => v.view(ctx).map(TabMsg::Image),
                 View::Text(v) => v.view(ctx).map(TabMsg::Text),
                 View::Other(v) => v.view(ctx).map(TabMsg::Other),
+                View::Comic(v) => v.view(ctx).map(TabMsg::Comic),
             };
             v.map(move |m| Message::Tab(id, Box::new(m)))
         }
@@ -166,7 +169,9 @@ fn header(app: &Viewer) -> Element<'_, Message> {
             .padding(s.space_xxs)
             .width(Length::Fill)
             .clip(true),
-        menu_button(icon_button("ellipsis", "Menu"), app_menu(app)),
+        // the pointer coming to ⋯ asks who is in reach ("Send to <phone>")
+        mouse_area(menu_button(icon_button("ellipsis", "Menu"), app_menu(app)))
+            .on_enter(Message::AskPhones),
     ]
     .spacing(s.space_xs)
     .align_y(Alignment::Center);
@@ -184,9 +189,38 @@ fn header(app: &Viewer) -> Element<'_, Message> {
         .into()
 }
 
+/// "Send to <phone>" for a file: one item for one phone, a submenu for
+/// several; nothing without a file or a phone in reach (`sendEntries`).
+pub fn send_items<'a, M: Clone + 'a>(
+    m: ewe::widget::Menu<'a, M>,
+    phones: &[crate::phone::Phone],
+    path: Option<&std::path::Path>,
+    send: impl Fn(crate::phone::Phone) -> M,
+) -> ewe::widget::Menu<'a, M> {
+    let (Some(_), false) = (path.filter(|p| p.is_absolute()), phones.is_empty()) else {
+        return m;
+    };
+    if let [only] = phones {
+        return m.item(
+            menu_item(format!("Send to {}", only.name))
+                .icon("smartphone")
+                .on_press(send(only.clone())),
+        );
+    }
+    let sub = phones.iter().fold(menu(), |sub, p| {
+        sub.item(
+            menu_item(p.name.clone())
+                .icon("smartphone")
+                .on_press(send(p.clone())),
+        )
+    });
+    m.item(menu_item("Send to phone").icon("smartphone").submenu(sub))
+}
+
 fn app_menu(app: &Viewer) -> ewe::widget::Menu<'_, Message> {
     let none = app.current().is_none();
-    menu()
+    let shown = app.current().map(|t| t.shown.clone());
+    let m = menu()
         .item(
             menu_item("Open…")
                 .icon("folder-open")
@@ -204,25 +238,33 @@ fn app_menu(app: &Viewer) -> ewe::widget::Menu<'_, Message> {
                 .icon("folder")
                 .disabled(none)
                 .on_press(Message::ShowInFolder),
-        )
-        .divider()
-        .item(
-            menu_item("Close tab")
-                .icon("x")
-                .shortcut(["Ctrl", "W"])
-                .disabled(none)
-                .on_press_maybe(app.selected.map(Message::Close)),
-        )
-        .divider()
-        .item(
-            menu_item("About ewe Viewer")
-                .icon("info")
-                .on_press(Message::About(true)),
-        )
+        );
+    send_items(m, &app.phones, shown.as_deref(), |p| {
+        Message::SendTo(p, shown.clone().into_iter().collect())
+    })
+    .divider()
+    .item(
+        menu_item("Close tab")
+            .icon("x")
+            .shortcut(["Ctrl", "W"])
+            .disabled(none)
+            .on_press_maybe(app.selected.map(Message::Close)),
+    )
+    .divider()
+    .item(
+        menu_item("About ewe Viewer")
+            .icon("info")
+            .on_press(Message::About(true)),
+    )
 }
 
 fn tab_menu(app: &Viewer, id: crate::app::TabId) -> ewe::widget::Menu<'_, Message> {
-    menu()
+    let shown = app
+        .tabs
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| t.shown.clone());
+    let m = menu()
         .item(menu_item("Close").icon("x").on_press(Message::Close(id)))
         .item(
             menu_item("Close other tabs")
@@ -234,7 +276,10 @@ fn tab_menu(app: &Viewer, id: crate::app::TabId) -> ewe::widget::Menu<'_, Messag
             menu_item("Copy path")
                 .icon("copy")
                 .on_press(Message::CopyPath(id)),
-        )
+        );
+    send_items(m, &app.phones, shown.as_deref(), |p| {
+        Message::SendTo(p, shown.clone().into_iter().collect())
+    })
 }
 
 fn about(core: &Core) -> ewe::widget::Dialog<'_, Message> {

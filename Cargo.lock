@@ -1875,14 +1875,19 @@ dependencies = [
  "ewe-look",
  "ewe-poppler",
  "ewe-viewer-core",
+ "futures-lite",
  "gio",
  "glib",
+ "iced_runtime",
  "image",
  "libewe",
+ "md-5",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "zbus 5.19.0",
+ "zeroize",
 ]
 
 [[package]]

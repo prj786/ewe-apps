@@ -17,6 +17,11 @@ pub struct Settings {
     pub md_mode: String,
     pub text_wrap: bool,
     pub text_font: u32,
+    pub comic_spread: bool,
+    pub comic_cover_alone: bool,
+    pub comic_rtl: bool,
+    /// "height" (fit page) or "width".
+    pub comic_fit: String,
 }
 
 impl Default for Settings {
@@ -30,6 +35,10 @@ impl Default for Settings {
             md_mode: "preview".into(),
             text_wrap: true,
             text_font: 13,
+            comic_spread: false,
+            comic_cover_alone: true,
+            comic_rtl: false,
+            comic_fit: "height".into(),
         }
     }
 }

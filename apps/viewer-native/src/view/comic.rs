@@ -269,7 +269,7 @@ impl ComicView {
             wheel: Stepper::pages(),
             pointer: None,
         };
-        let list = ewe::desktop::blocking(move || listing(&path)).map(Msg::Listed);
+        let list = crate::work::blocking(move || listing(&path)).map(Msg::Listed);
         (v, list)
     }
 
@@ -350,7 +350,7 @@ impl ComicView {
             self.pending.insert(p);
             let (path, source) = (self.path.clone(), self.source.clone());
             tasks.push(
-                ewe::desktop::blocking(move || decode(&path, &name, &source, target).map(Arc::new))
+                crate::work::blocking(move || decode(&path, &name, &source, target).map(Arc::new))
                     .map(move |r| Msg::Decoded(p, r)),
             );
         }

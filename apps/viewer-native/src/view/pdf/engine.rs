@@ -131,12 +131,19 @@ impl Engine {
         {
             let s = shared.clone();
             let (path, password) = (path.clone(), password.clone());
-            std::thread::Builder::new()
+            // a panic in what a crafted PDF hands the Rust side costs this tab's
+            // answer, not the app (crate::work): the open, the facts and every
+            // job are caught (poppler's own C stays in-process: see the plan)
+            use std::panic::{AssertUnwindSafe, catch_unwind};
+            let spawned = std::thread::Builder::new()
                 .name("viewer-pdf-text".into())
                 // poppler's parser recurses on what a crafted PDF nests
                 .stack_size(ewe_html::doc::STACK)
                 .spawn(move || {
-                    let opened = Document::open(&path, password.as_ref().map(Secret::expose));
+                    let opened = catch_unwind(AssertUnwindSafe(|| {
+                        Document::open(&path, password.as_ref().map(Secret::expose))
+                    }))
+                    .unwrap_or_else(|p| Err(OpenError::Failed(crate::work::words(p))));
                     // the secret goes as soon as the document is open
                     drop(password);
                     let doc = match opened {
@@ -146,7 +153,7 @@ impl Engine {
                             return;
                         }
                     };
-                    let info = Info {
+                    let info = catch_unwind(AssertUnwindSafe(|| Info {
                         sizes: doc
                             .page_sizes()
                             .into_iter()
@@ -154,6 +161,13 @@ impl Engine {
                             .collect(),
                         meta: doc.meta(),
                         outline: doc.outline(),
+                    }));
+                    let info = match info {
+                        Ok(i) => i,
+                        Err(p) => {
+                            let _ = tx.send(Err(OpenError::Failed(crate::work::words(p))));
+                            return;
+                        }
                     };
                     let n = doc.pages();
                     let _ = tx.send(Ok(info));
@@ -175,10 +189,18 @@ impl Engine {
                                 q = s.job_ready.wait(q).unwrap_or_else(|e| e.into_inner());
                             }
                         };
-                        job(&mut w);
+                        // the job's answer is dropped: the view hears None
+                        let _ = catch_unwind(AssertUnwindSafe(|| job(&mut w)));
                     }
-                })
-                .expect("the PDF text thread");
+                });
+            if spawned.is_err() {
+                return (
+                    Engine { shared },
+                    Task::done(Err(OpenError::Failed(
+                        "could not start the PDF's worker".into(),
+                    ))),
+                );
+            }
         }
         for n in 0..DRAWERS {
             let s = shared.clone();
@@ -211,15 +233,18 @@ impl Engine {
                         }
                         let (page, s100, rotation, dark) = key;
                         // without the fields the view draws itself (forms)
-                        let px = doc
-                            .render_view(page, s100 as f64 / 100.0, rotation)
-                            .ok()
-                            .map(|mut p| {
-                                if dark {
-                                    night(&mut p);
-                                }
-                                p
-                            });
+                        let px = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            doc.render_view(page, s100 as f64 / 100.0, rotation)
+                                .ok()
+                                .map(|mut p| {
+                                    if dark {
+                                        night(&mut p);
+                                    }
+                                    p
+                                })
+                        }))
+                        .ok()
+                        .flatten();
                         let _ = reply.send(px);
                     }
                 });

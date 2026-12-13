@@ -271,6 +271,8 @@ struct Hub {
     q: Mutex<Queues>,
     ready: Condvar,
     next: Mutex<DocId>,
+    /// The worker is running (a new one is started when it is not).
+    alive: std::sync::atomic::AtomicBool,
 }
 
 fn lock(h: &Hub) -> MutexGuard<'_, Queues> {
@@ -278,22 +280,46 @@ fn lock(h: &Hub) -> MutexGuard<'_, Queues> {
 }
 
 fn hub() -> &'static Hub {
+    use std::sync::atomic::Ordering;
     static HUB: OnceLock<&'static Hub> = OnceLock::new();
-    HUB.get_or_init(|| {
-        let hub: &'static Hub = Box::leak(Box::new(Hub {
+    let hub = *HUB.get_or_init(|| {
+        Box::leak(Box::new(Hub {
             q: Mutex::new(Queues::default()),
             ready: Condvar::new(),
             next: Mutex::new(1),
-        }));
-        let _ = std::thread::Builder::new()
+            alive: std::sync::atomic::AtomicBool::new(false),
+        }))
+    });
+    // the first use starts the worker; a worker that died is started again (the
+    // documents it held are gone: their paints answer None)
+    if hub
+        .alive
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+        && std::thread::Builder::new()
             .name("ewe-html".into())
             .stack_size(doc::STACK)
-            .spawn(move || worker(hub));
-        hub
-    })
+            .spawn(move || worker(hub))
+            .is_err()
+    {
+        hub.alive.store(false, Ordering::SeqCst);
+    }
+    hub
+}
+
+/// Marks the worker gone when its thread ends, however it ends.
+struct Alive(&'static Hub);
+
+impl Drop for Alive {
+    fn drop(&mut self) {
+        self.0
+            .alive
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 fn worker(hub: &'static Hub) {
+    let _alive = Alive(hub);
     let mut docs = Docs {
         docs: HashMap::new(),
         renderer: None,
@@ -315,8 +341,15 @@ fn worker(hub: &'static Hub) {
                 q = hub.ready.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
+        // a job or a paint that panics (a crafted document) costs its document,
+        // not the worker: its answer is dropped and the caller hears so
+        use std::panic::{AssertUnwindSafe, catch_unwind};
         match next {
-            Next::Job(j) => j(&mut docs),
+            Next::Job(j) => {
+                if catch_unwind(AssertUnwindSafe(|| j(&mut docs))).is_err() {
+                    docs.renderer = None;
+                }
+            }
             Next::Draw((id, key, reply)) => {
                 let wanted = lock(hub).wanted.get(&id).is_some_and(|w| w.contains(&key));
                 let Some(doc) = docs.docs.get_mut(&id).filter(|_| wanted) else {
@@ -324,18 +357,30 @@ fn worker(hub: &'static Hub) {
                     continue;
                 };
                 let (x, y, w, h, s100) = key;
-                let tile = doc::paint(
-                    doc,
-                    &mut docs.renderer,
-                    Rect {
-                        x: x as f32,
-                        y: y as f32,
-                        w: w as f32,
-                        h: h as f32,
-                    },
-                    s100 as f32 / 100.0,
-                );
-                let _ = reply.send(Some(tile));
+                let renderer = &mut docs.renderer;
+                let tile = catch_unwind(AssertUnwindSafe(|| {
+                    doc::paint(
+                        doc,
+                        renderer,
+                        Rect {
+                            x: x as f32,
+                            y: y as f32,
+                            w: w as f32,
+                            h: h as f32,
+                        },
+                        s100 as f32 / 100.0,
+                    )
+                }));
+                match tile {
+                    Ok(t) => {
+                        let _ = reply.send(Some(t));
+                    }
+                    Err(_) => {
+                        docs.docs.remove(&id);
+                        docs.renderer = None;
+                        let _ = reply.send(None);
+                    }
+                }
             }
         }
     }
@@ -396,7 +441,7 @@ impl Engine {
         h.ready.notify_one();
         (Engine { id }, async move {
             rx.await
-                .unwrap_or_else(|_| Err("the HTML worker is gone".into()))
+                .unwrap_or_else(|_| Err("This document could not be read.".into()))
         })
     }
 
@@ -528,6 +573,22 @@ mod tests {
             .join()
             .expect("the thread lived");
         assert!(ok);
+    }
+
+    #[test]
+    fn a_job_that_panics_costs_its_document_not_the_worker() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        let (_bad, answer) = Engine::open(|| panic!("a crafted document"));
+        assert_eq!(
+            rt.block_on(answer).unwrap_err(),
+            "This document could not be read."
+        );
+        // the worker is still there for the next one
+        let (_good, answer) =
+            Engine::open(|| Ok(job("<body><section class=\"page\">x</section></body>")));
+        assert!(rt.block_on(answer).is_ok());
     }
 
     #[test]

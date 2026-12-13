@@ -1022,7 +1022,7 @@ impl BookView {
                 }
                 LinkTo::Web(url) => {
                     if ewe_viewer_core::files::is_external(&url) {
-                        ewe::desktop::blocking(move || {
+                        crate::work::blocking(move || {
                             ewe_viewer_core::files::open_external(&url).map_err(|e| e.to_string())
                         })
                         .map(Msg::Opened2)

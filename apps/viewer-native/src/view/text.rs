@@ -176,7 +176,7 @@ impl TextView {
             self.lang,
             self.markdown,
         );
-        ewe::desktop::blocking(move || read(&path, chosen.as_deref(), lang, md))
+        crate::work::blocking(move || read(&path, chosen.as_deref(), lang, md))
             .map(move |r| Msg::Loaded(seq, Box::new(r)))
     }
 
@@ -272,7 +272,7 @@ impl TextView {
             }
             Msg::Link(href) => {
                 if ewe_viewer_core::files::is_external(&href) {
-                    return ewe::desktop::blocking(move || {
+                    return crate::work::blocking(move || {
                         ewe_viewer_core::files::open_external(&href)
                     })
                     .map(|_| Msg::Scrolled(-1.0));

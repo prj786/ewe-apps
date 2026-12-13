@@ -100,9 +100,9 @@ impl SheetView {
         let (path, csv) = (self.path.clone(), self.csv);
         let m = Metrics::from_tokens();
         let p = path.clone();
-        let size = ewe::desktop::blocking(move || std::fs::metadata(&p).map_or(0, |m| m.len()))
+        let size = crate::work::blocking(move || std::fs::metadata(&p).map_or(0, |m| m.len()))
             .map(Msg::Size);
-        let read = ewe::desktop::blocking(move || read(&path, csv, m).map(Arc::new))
+        let read = crate::work::blocking(move || read(&path, csv, m).map(Arc::new))
             .map(move |r| Msg::Loaded(seq, Box::new(r)));
         Task::batch([size, read])
     }
@@ -128,7 +128,7 @@ impl SheetView {
         let header = self.header;
         let seq = self.seq;
         let m = Metrics::from_tokens();
-        ewe::desktop::blocking(move || {
+        crate::work::blocking(move || {
             Arc::new(row_heights(
                 &book.sheets[i],
                 &book.widths[i][usize::from(!header)],

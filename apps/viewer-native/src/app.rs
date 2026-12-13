@@ -264,7 +264,7 @@ impl Viewer {
             // the tab opens at once and the file is checked behind it
             let p = path.clone();
             tasks.push(
-                ewe::desktop::blocking(move || files::stat(&p).exists).map(move |ok| {
+                crate::work::blocking(move || files::stat(&p).exists).map(move |ok| {
                     if ok {
                         Message::Done
                     } else {
@@ -324,14 +324,14 @@ impl Viewer {
     }
 
     fn load_recents(&self) -> Task<Message> {
-        ewe::desktop::blocking(|| files::recent_documents(24)).map(Message::Recents)
+        crate::work::blocking(|| files::recent_documents(24)).map(Message::Recents)
     }
 
     /// Write the memory now (a tab closed, the app quits).
     fn flush(&mut self) -> Task<Message> {
         self.save_gen += 1;
         let m = self.memory.clone();
-        ewe::desktop::blocking(move || {
+        crate::work::blocking(move || {
             let _ = memory::save(&m);
         })
         .map(|_| Message::Done)
@@ -371,14 +371,14 @@ impl Viewer {
                 Out::Settings(s) => {
                     self.settings = s.clone();
                     tasks.push(
-                        ewe::desktop::blocking(move || {
+                        crate::work::blocking(move || {
                             let _ = ewe::desktop::app_state().save(Settings::NAME, &s);
                         })
                         .map(|_| Message::Done),
                     );
                 }
                 Out::Recent(path, mime) => tasks.push(
-                    ewe::desktop::blocking(move || {
+                    crate::work::blocking(move || {
                         let _ = ewe_app_core::recent::add(
                             &ewe_app_core::recent::xbel_path(),
                             &path,
@@ -528,7 +528,7 @@ impl Viewer {
             return Task::none();
         }
         self.asking_phones = true;
-        ewe::desktop::blocking(phone::status).map(Message::Phones)
+        crate::work::blocking(phone::status).map(Message::Phones)
     }
 
     /// Send files to a phone: a busy toast until it answers, then how it went.
@@ -538,7 +538,7 @@ impl Viewer {
             .push(toast(format!("Sending to {}…", phone.name)).busy());
         let asked = paths.len();
         let id = phone.id.clone();
-        ewe::desktop::blocking(move || phone::send(&id, &paths))
+        crate::work::blocking(move || phone::send(&id, &paths))
             .map(move |o| Message::Sent(phone.clone(), asked, Some(wait), o))
     }
 }
@@ -661,7 +661,7 @@ impl App for Viewer {
         );
         app.open_with_flag = args.has("--open-with");
         app.waiting.push((args.paths(), args.flags.clone()));
-        let load = ewe::desktop::blocking(|| {
+        let load = crate::work::blocking(|| {
             let settings: Settings = ewe::desktop::app_state().load_or_default(Settings::NAME);
             Box::new((memory::load(), settings))
         })

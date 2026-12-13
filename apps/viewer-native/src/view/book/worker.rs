@@ -75,7 +75,12 @@ impl Worker {
             // ewe_html::doc::MAX_DEPTH; the stack has room well past it)
             .stack_size(ewe_html::doc::STACK)
             .spawn(move || {
-                let mut reader = match Reader::open(&path) {
+                // a panic in a crafted book costs this tab's answer, not the app
+                // (crate::work): opening, every job and every drawing are caught
+                use std::panic::{AssertUnwindSafe, catch_unwind};
+                let opened = catch_unwind(AssertUnwindSafe(|| Reader::open(&path)))
+                    .unwrap_or_else(|p| Err(OpenError::Damaged(crate::work::words(p))));
+                let mut reader = match opened {
                     Ok(r) => r,
                     Err(e) => {
                         let _ = tx.send(Err(e));
@@ -107,15 +112,21 @@ impl Worker {
                         }
                     };
                     match work {
-                        Work::Job(j) => j(&mut reader),
+                        // the job's answer is dropped: the view hears None
+                        Work::Job(j) => {
+                            let _ = catch_unwind(AssertUnwindSafe(|| j(&mut reader)));
+                        }
                         Work::Draw((key, look, reply)) => {
                             if !lock(&s).wanted.contains(&key) {
                                 let _ = reply.send(None);
                                 continue;
                             }
                             let (_, section, top, h) = key;
-                            let tile =
-                                reader.paint(section, &look, top as f32 / 100.0, h as f32 / 100.0);
+                            let tile = catch_unwind(AssertUnwindSafe(|| {
+                                reader.paint(section, &look, top as f32 / 100.0, h as f32 / 100.0)
+                            }))
+                            .ok()
+                            .flatten();
                             let _ = reply.send(tile);
                         }
                     }

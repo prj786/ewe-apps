@@ -219,7 +219,9 @@ pub mod svg {
 /// Decode on a worker.
 pub fn load(path: PathBuf, max: Option<u32>) -> Task<Decoded> {
     ewe::desktop::blocking(move || {
-        let result = decode(&path, max);
+        // a decoder that panics on a crafted file costs this picture, not the app
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(&path, max)))
+            .unwrap_or_else(|_| Err("This picture could not be read.".into()));
         Decoded { path, max, result }
     })
 }

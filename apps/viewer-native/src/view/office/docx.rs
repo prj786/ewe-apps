@@ -121,7 +121,7 @@ impl DocxView {
             })
         });
         let p = path.clone();
-        let size = ewe::desktop::blocking(move || std::fs::metadata(&p).map_or(0, |m| m.len()))
+        let size = crate::work::blocking(move || std::fs::metadata(&p).map_or(0, |m| m.len()))
             .map(Msg::Size);
         let zoom = if ZOOMS.contains(&ctx.settings.docx_zoom) {
             ctx.settings.docx_zoom
@@ -408,7 +408,7 @@ impl DocxView {
                     );
                 }
                 if ewe_viewer_core::files::is_external(&href) {
-                    return ewe::desktop::blocking(move || {
+                    return crate::work::blocking(move || {
                         ewe_viewer_core::files::open_external(&href)
                     })
                     .map(|r| Msg::Linked(r.is_ok()));

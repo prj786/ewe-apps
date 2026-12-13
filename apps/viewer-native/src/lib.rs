@@ -16,5 +16,6 @@ pub mod print;
 pub mod settings;
 pub mod style;
 pub mod view;
+pub mod work;
 
 pub use app::Viewer;

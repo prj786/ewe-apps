@@ -145,7 +145,7 @@ impl ImageView {
             asked: Vec::new(),
         };
         let p = path.clone();
-        let siblings = ewe::desktop::blocking(move || files::folder_images(&p).unwrap_or_default())
+        let siblings = crate::work::blocking(move || files::folder_images(&p).unwrap_or_default())
             .map(Msg::Siblings);
         let load = v.load_current(ctx);
         (v, Task::batch([siblings, load]))
@@ -173,7 +173,7 @@ impl ImageView {
         let mut tasks = vec![self.decode(path.clone(), Some(max.max(256)))];
         let p = path.clone();
         tasks.push(
-            ewe::desktop::blocking(move || files::image_info(&p))
+            crate::work::blocking(move || files::image_info(&p))
                 .map(move |i| Msg::Details(path.clone(), Box::new(i))),
         );
         let p = self.current.clone();
@@ -457,7 +457,7 @@ impl ImageView {
                     .mime
                     .as_ref()
                     .map_or("image/png".to_string(), |m| m.0.clone());
-                ewe::desktop::blocking(move || files::copy_image(&p, &mime)).map(Msg::Copied)
+                crate::work::blocking(move || files::copy_image(&p, &mime)).map(Msg::Copied)
             }
             Msg::Copied(r) => {
                 out.push(match r {
@@ -468,7 +468,7 @@ impl ImageView {
             }
             Msg::Wallpaper => {
                 let p = self.current.clone();
-                ewe::desktop::blocking(move || files::set_wallpaper(&p)).map(Msg::WallpaperSet)
+                crate::work::blocking(move || files::set_wallpaper(&p)).map(Msg::WallpaperSet)
             }
             Msg::WallpaperSet(r) => {
                 out.push(match r {
@@ -496,7 +496,7 @@ impl ImageView {
             Msg::Trash => {
                 self.confirm_trash = false;
                 let p = self.current.clone();
-                ewe::desktop::blocking(move || {
+                crate::work::blocking(move || {
                     let r = files::trash(&p);
                     (p, r)
                 })

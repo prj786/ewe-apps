@@ -46,7 +46,7 @@ pub struct SendOutcome {
 }
 
 impl SendOutcome {
-    fn failure(message: impl Into<String>) -> Self {
+    pub fn failure(message: impl Into<String>) -> Self {
         SendOutcome {
             ok: false,
             name: String::new(),

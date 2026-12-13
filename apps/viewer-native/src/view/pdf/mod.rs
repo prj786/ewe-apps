@@ -302,7 +302,7 @@ impl PdfView {
         let night = flags::has(&flags, "night") || ctx.settings.pdf_night;
         let p = path.clone();
         let size =
-            ewe::desktop::blocking(move || std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0))
+            crate::work::blocking(move || std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0))
                 .map(Msg::Size);
         let v = PdfView {
             path,
@@ -954,7 +954,7 @@ impl PdfView {
             Msg::Link(Target::Page(p, top)) => self.go(p, top, ctx, out),
             Msg::Link(Target::Uri(u)) => {
                 if ewe_viewer_core::files::is_external(&u) {
-                    ewe::desktop::blocking(move || ewe_viewer_core::files::open_external(&u)).map(
+                    crate::work::blocking(move || ewe_viewer_core::files::open_external(&u)).map(
                         |r| {
                             Msg::Saved(
                                 r.map(|_| String::new())
@@ -1034,7 +1034,7 @@ impl PdfView {
                     });
                 }
                 let from = self.path.clone();
-                ewe::desktop::blocking(move || {
+                crate::work::blocking(move || {
                     // a copy onto the file itself would empty it
                     let same = matches!(
                         (std::fs::canonicalize(&from), std::fs::canonicalize(&to)),

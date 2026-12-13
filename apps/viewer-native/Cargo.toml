@@ -43,3 +43,5 @@ tempfile = "3"
 md-5 = "0.10"
 # run a Task to its end in a test (the engine's jobs, the decoders)
 iced_runtime = "0.14"
+# the comic tests write a CBZ
+zip = { version = "9", default-features = false, features = ["deflate"] }

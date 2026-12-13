@@ -127,6 +127,17 @@ pub enum Msg {
     Resized,
 }
 
+/// The archive's pages in reading order (an archive with none is an error).
+pub fn listing(path: &std::path::Path) -> Result<Arc<ComicListing>, String> {
+    comics::list(path).and_then(|l| {
+        if l.pages.is_empty() {
+            Err("No pages were found in this archive.".to_string())
+        } else {
+            Ok(Arc::new(l))
+        }
+    })
+}
+
 /// The bytes of page `name` decoded, made at most `max` (device px) on each
 /// side, keeping its shape.
 pub fn decode(
@@ -256,16 +267,7 @@ impl ComicView {
             wheel: Stepper::pages(),
             pointer: None,
         };
-        let list = ewe::desktop::blocking(move || {
-            comics::list(&path).and_then(|l| {
-                if l.pages.is_empty() {
-                    Err("No pages were found in this archive.".to_string())
-                } else {
-                    Ok(Arc::new(l))
-                }
-            })
-        })
-        .map(Msg::Listed);
+        let list = ewe::desktop::blocking(move || listing(&path)).map(Msg::Listed);
         (v, list)
     }
 

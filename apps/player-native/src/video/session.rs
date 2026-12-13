@@ -274,6 +274,10 @@ impl Session {
             source.to_string()
         } else {
             let path = std::fs::canonicalize(source).map_err(|e| format!("{source}: {e}"))?;
+            // a FIFO or a device named x.mkv: filesrc would wait on it forever
+            if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+                return Err(format!("{source}: not a regular file"));
+            }
             uri_of(&path)?
         };
         let pipeline = gst::ElementFactory::make("playbin3")
@@ -897,6 +901,31 @@ mod tests {
         fn drop(&mut self) {
             *self.seen.lock().unwrap() = Some(self.pipeline.current_state());
         }
+    }
+
+    #[test]
+    fn a_fifo_named_like_a_video_is_refused_not_waited_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("Film.mkv");
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return; // no mkfifo here
+        }
+        let opts = Options {
+            volume: 1.0,
+            muted: true,
+            start: 0.0,
+            autoplay: false,
+            render: Rect::default(),
+            headers: Vec::new(),
+        };
+        let t = Instant::now();
+        let r = Session::start(1, fifo.to_str().unwrap(), None, opts);
+        assert!(r.is_err_and(|e| e.contains("not a regular file")));
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

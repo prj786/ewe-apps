@@ -54,6 +54,13 @@ pub fn media_in(dir: &Path) -> Vec<MediaFile> {
         .collect()
 }
 
+/// A path that may go to GStreamer's filesrc: a regular file, or nothing there yet (the
+/// player then says it could not be read). A FIFO, a socket or a device named `x.mkv`
+/// is refused — filesrc would wait on it forever.
+pub fn playable_file(path: &Path) -> bool {
+    std::fs::metadata(path).map_or(true, |m| m.is_file())
+}
+
 /// Files stay files (when they are media); folders become their media children.
 pub fn expand(paths: &[String]) -> Vec<MediaFile> {
     let mut out = Vec::new();
@@ -63,7 +70,9 @@ pub fn expand(paths: &[String]) -> Vec<MediaFile> {
             let mut inner = media_in(path);
             inner.sort_by(|a, b| a.path.cmp(&b.path));
             out.extend(inner);
-        } else if let Some(kind) = kind_of(path) {
+        } else if let Some(kind) = kind_of(path)
+            && playable_file(path)
+        {
             out.push(MediaFile {
                 path: p.clone(),
                 kind,

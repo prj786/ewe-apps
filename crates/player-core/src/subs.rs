@@ -59,6 +59,27 @@ pub fn decode_file(
     ewe_app_core::text::decode_with(bytes, encoding, hint.as_deref(), true)
 }
 
+/// The most of a subtitle or a playlist read (a film's subtitles are well under 1 MB; a
+/// "subtitle" of gigabytes is not read whole into memory).
+pub const MAX_TEXT_FILE: u64 = 8 * 1024 * 1024;
+
+/// The first `max` bytes of a regular file (a FIFO or a device is refused, never waited
+/// on).
+pub fn read_capped(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    // asked before opening: opening a FIFO for reading waits for a writer
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let f = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    f.take(max).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// A subtitle as WebVTT, with the encoding it was read in (for the Encoding menu).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,7 +92,7 @@ pub struct SubtitleVtt {
 /// Read a subtitle file and return WebVTT; `encoding` forces one (a WHATWG label),
 /// `None` or "auto" detects it.
 pub fn to_vtt(path: &Path, encoding: Option<&str>) -> std::io::Result<SubtitleVtt> {
-    let decoded = decode_file(path, &std::fs::read(path)?, encoding);
+    let decoded = decode_file(path, &read_capped(path, MAX_TEXT_FILE)?, encoding);
     let text = decoded
         .text
         .strip_prefix('\u{FEFF}')
@@ -98,34 +119,49 @@ fn ensure_vtt_header(text: &str) -> String {
 }
 
 /// `&` that does not start an entity, and bare `<` that is not one of the VTT tags.
+///
+/// One pass over the text's bytes: the `>` a `<` looks for is found once and reused by
+/// every `<` before it (a cue of a thousand `<` and no `>` used to collect the rest of
+/// the text for each of them).
 fn escape_cue_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    // the first `>` at or after the last search: `None` = none left in the text
+    let mut next_gt: Option<Option<usize>> = None;
+    while let Some(c) = text[i..].chars().next() {
         match c {
             '&' => {
-                let rest: String = chars[i..].iter().take(10).collect();
-                let entity = rest
-                    .find(';')
-                    .map(|end| {
-                        rest[1..end]
-                            .chars()
-                            .all(|x| x.is_ascii_alphanumeric() || x == '#')
-                    })
-                    .unwrap_or(false);
+                // the entity's name: up to nine characters, then `;`
+                let head_end = text[i..]
+                    .char_indices()
+                    .nth(10)
+                    .map_or(text.len(), |(k, _)| i + k);
+                let head = &text[i..head_end];
+                let entity = head.find(';').is_some_and(|end| {
+                    head[1..end]
+                        .chars()
+                        .all(|x| x.is_ascii_alphanumeric() || x == '#')
+                });
                 out.push_str(if entity { "&" } else { "&amp;" });
+                i += 1;
             }
             '<' => {
-                let rest: String = chars[i..].iter().collect();
-                if let Some(end) = rest.find('>') {
-                    let tag = &rest[1..end];
-                    let name = tag.trim_start_matches('/');
-                    let keep = matches!(name, "i" | "b" | "u") || name.starts_with("c.");
+                let gt = match next_gt {
+                    Some(Some(g)) if g > i => Some(g),
+                    Some(None) => None,
+                    _ => {
+                        let g = text[i..].find('>').map(|k| i + k);
+                        next_gt = Some(g);
+                        g
+                    }
+                };
+                if let Some(end) = gt {
+                    let name = text[i + 1..end].trim_start_matches('/');
+                    // `<c.x>` opens a class span, `</c>` closes it
+                    let keep = matches!(name, "i" | "b" | "u" | "c") || name.starts_with("c.");
                     if keep {
-                        out.push_str(&rest[..=end]);
-                        i += end + 1;
+                        out.push_str(&text[i..=end]);
+                        i = end + 1;
                         continue;
                     }
                     if name.starts_with("font") || name == "br" || name.starts_with("span") {
@@ -133,15 +169,18 @@ fn escape_cue_text(text: &str) -> String {
                         if name == "br" {
                             out.push('\n');
                         }
-                        i += end + 1;
+                        i = end + 1;
                         continue;
                     }
                 }
                 out.push_str("&lt;");
+                i += 1;
             }
-            _ => out.push(c),
+            _ => {
+                out.push(c);
+                i += c.len_utf8();
+            }
         }
-        i += 1;
     }
     out
 }
@@ -358,6 +397,68 @@ pub fn ass_to_vtt(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escaping_is_linear_and_keeps_its_rules() {
+        // review: every `<` collected the rest of the text — 200 000 of them took minutes
+        let many = "<".repeat(200_000);
+        let t = std::time::Instant::now();
+        let out = escape_cue_text(&many);
+        assert_eq!(out.len(), 200_000 * 4);
+        let wide = format!("{}>", "<a".repeat(100_000));
+        let _ = escape_cue_text(&wide);
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            t.elapsed()
+        );
+        // the rules, with text that is not ASCII around and inside the tags
+        assert_eq!(
+            escape_cue_text("Жёлтый <i>дом</i> & <font face=\"Шрифт\">сад</font> <c.ё>x</c> a<b"),
+            "Жёлтый <i>дом</i> &amp; сад <c.ё>x</c> a&lt;b"
+        );
+        assert_eq!(
+            escape_cue_text("1 &lt; 2 &#169; <br>ok"),
+            "1 &lt; 2 &#169; \nok"
+        );
+        assert_eq!(escape_cue_text("a > b <x> c"), "a > b &lt;x> c");
+    }
+
+    #[test]
+    fn a_huge_or_odd_subtitle_file_is_not_read_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.srt");
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(MAX_TEXT_FILE + 4096).unwrap();
+        assert_eq!(
+            read_capped(&big, MAX_TEXT_FILE).unwrap().len() as u64,
+            MAX_TEXT_FILE
+        );
+        // a FIFO named like a subtitle: refused at once, never opened
+        let fifo = dir.path().join("Film.srt");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: a valid NUL-terminated path
+        assert_eq!(unsafe { libc_mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert!(read_capped(&fifo, MAX_TEXT_FILE).is_err());
+        assert!(to_vtt(&fifo, None).is_err());
+        assert!(crate::playlist::load(&fifo).is_err());
+        assert!(!crate::folder::playable_file(&fifo));
+        assert!(crate::folder::playable_file(&big));
+        assert!(crate::folder::playable_file(
+            &dir.path().join("not there yet.mkv")
+        ));
+        let as_video = dir.path().join("Film.mkv");
+        std::fs::rename(&fifo, &as_video).unwrap();
+        assert!(crate::media::to_media_item(as_video.to_str().unwrap()).is_none());
+        let d = dir.path().to_string_lossy().into_owned();
+        assert!(crate::folder::expand(&[as_video.to_string_lossy().into_owned()]).is_empty());
+        assert!(crate::folder::expand(&[d]).is_empty());
+    }
+
+    unsafe extern "C" {
+        #[link_name = "mkfifo"]
+        fn libc_mkfifo(path: *const std::ffi::c_char, mode: u32) -> i32;
+    }
 
     #[test]
     fn srt_becomes_vtt() {

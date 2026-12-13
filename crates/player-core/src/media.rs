@@ -1,6 +1,7 @@
 //! The player's pure rules for items and the queue — `@ewe/shared` `player.ts`, ported:
 //! what an item is and is called, speeds, volume, the clock, next/previous, natural
-//! order, sidecar subtitle names, saved positions. No I/O.
+//! order, sidecar subtitle names, saved positions. No I/O but one `stat` in
+//! [`to_media_item`] (a FIFO named `x.mkv` is no media: `folder::playable_file`).
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -287,6 +288,9 @@ pub fn to_media_item(path_or_url: &str) -> Option<MediaItem> {
     }
     let name = base_name(path_or_url).to_string();
     let kind = media_kind(&name)?;
+    if !crate::folder::playable_file(std::path::Path::new(path_or_url)) {
+        return None;
+    }
     Some(MediaItem {
         path: path_or_url.to_string(),
         name,

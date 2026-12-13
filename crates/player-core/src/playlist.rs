@@ -121,7 +121,7 @@ pub fn write_m3u(entries: &[PlaylistEntry], base_dir: &Path) -> String {
 }
 
 pub fn load(path: &Path) -> std::io::Result<Vec<PlaylistEntry>> {
-    let bytes = std::fs::read(path)?;
+    let bytes = crate::subs::read_capped(path, crate::subs::MAX_TEXT_FILE)?;
     // `.m3u` is traditionally in the system's legacy code page, `.m3u8` in UTF-8: the
     // core's decoder tells them apart
     let text = crate::subs::decode_file(path, &bytes, None).text;

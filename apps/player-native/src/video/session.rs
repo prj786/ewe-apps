@@ -173,7 +173,7 @@ pub struct Target {
     pub at: Rect,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Options {
     pub volume: f64,
     pub muted: bool,
@@ -182,6 +182,9 @@ pub struct Options {
     pub autoplay: bool,
     /// Where the picture goes inside the host (the stage's box).
     pub render: Rect,
+    /// A link's `User-Agent` / `Referer` from yt-dlp, for the HTTP source (and through
+    /// its `http-headers` event, the HLS / DASH demuxers' own downloads).
+    pub headers: Vec<(String, String)>,
 }
 
 pub struct Session {
@@ -227,6 +230,26 @@ pub unsafe fn host_for(target: &Target) -> Result<Host, String> {
     unsafe { Host::new(target.display, target.surface, target.at) }
 }
 
+/// `User-Agent` as souphttpsrc's `user-agent`, the rest (`Referer`) in its
+/// `extra-headers`; a source that is not HTTP (a file, rtsp) is left alone.
+pub fn http_headers(src: &gst::Element, headers: &[(String, String)]) {
+    let mut extra = gst::Structure::builder("extra-headers");
+    let mut any = false;
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("user-agent") {
+            if src.has_property("user-agent", Some(String::static_type())) {
+                src.set_property("user-agent", value);
+            }
+        } else {
+            extra = extra.field(name.as_str(), value);
+            any = true;
+        }
+    }
+    if any && src.has_property("extra-headers", Some(gst::Structure::static_type())) {
+        src.set_property("extra-headers", extra.build());
+    }
+}
+
 impl Session {
     /// Build the pipeline for `uri_or_path` (a file path or a URL) and start it. Blocks
     /// on GStreamer's registry the first time: call it on a worker.
@@ -248,6 +271,17 @@ impl Session {
             .property("uri", &uri)
             .build()
             .map_err(|e| e.to_string())?;
+
+        // what the site asked yt-dlp's requests to carry, on the HTTP source playbin3 makes
+        if !opts.headers.is_empty() {
+            let headers = opts.headers.clone();
+            pipeline.connect("source-setup", false, move |args| {
+                if let Some(src) = args.get(1).and_then(|v| v.get::<gst::Element>().ok()) {
+                    http_headers(&src, &headers);
+                }
+                None
+            });
+        }
 
         // sound: the default sink, or none at all (tests, shots, measurements)
         if std::env::var("EWE_PLAYER_AUDIO").as_deref() == Ok("fake") {

@@ -479,6 +479,14 @@ impl Player {
             start,
             autoplay: self.video.autoplay,
             render: self.render_in_window(),
+            // a link yt-dlp found: the headers its site wants (the link playing is this one)
+            headers: self
+                .video
+                .link
+                .as_ref()
+                .filter(|(_, l)| l.url == source)
+                .map(|(_, l)| l.headers.clone())
+                .unwrap_or_default(),
         };
         let source = source.to_string();
         ewe::desktop::blocking(move || Session::start(id, &source, host, opts).map(Arc::new))

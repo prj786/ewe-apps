@@ -329,7 +329,7 @@ impl Player {
 
     /// "Open in ewe Browser": the page in ewe Web, ewe Browser or the default browser.
     pub(super) fn open_link_in_browser(&self, url: String) -> Task<Message> {
-        ewe::desktop::blocking(move || open_in_browser(&url)).map(|r| match r {
+        ewe::desktop::blocking(move || links::open_in_browser(&url)).map(|r| match r {
             Ok(()) => Message::Nothing,
             Err(e) => Message::ToastDanger(format!("Could not open ewe Browser: {e}")),
         })
@@ -497,25 +497,5 @@ mod tests {
         assert_ne!(l.stall, watch, "a new start outdates the watch");
         l.current("/v/b.mp4");
         assert_eq!(l.retried_for(), None);
-    }
-
-    #[test]
-    fn the_browser_is_ewe_web_then_ewe_browser_then_xdg_open() {
-        let has = |names: &'static [&'static str]| {
-            move |n: &str| names.contains(&n).then(|| format!("/usr/bin/{n}").into())
-        };
-        assert_eq!(
-            browser_command(has(&["ewe-web", "ewe-browser"])),
-            std::path::PathBuf::from("/usr/bin/ewe-web")
-        );
-        assert_eq!(
-            browser_command(has(&["ewe-browser"])),
-            std::path::PathBuf::from("/usr/bin/ewe-browser")
-        );
-        assert_eq!(
-            browser_command(has(&[])),
-            std::path::PathBuf::from("xdg-open")
-        );
-        assert!(open_in_browser("file:///home/me/a.mp4").is_err());
     }
 }

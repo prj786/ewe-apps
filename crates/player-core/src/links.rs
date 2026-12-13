@@ -14,7 +14,7 @@
 //! `unplayable` (the page offers mpv); DRM is reported as `drm`.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,11 @@ pub struct ResolvedLink {
     pub problem: Option<String>,
     pub message: Option<String>,
     pub entries: Vec<LinkEntry>,
+    /// What the site wants the player to send with the stream (yt-dlp's `http_headers` of
+    /// the chosen format: `User-Agent`, `Referer`) — for the native player's HTTP source;
+    /// not sent to the Tauri page (WebKit sends its own).
+    #[serde(skip)]
+    pub headers: Vec<(String, String)>,
 }
 
 impl ResolvedLink {
@@ -370,12 +375,12 @@ fn complete(group: &[&Value], needs_video: bool, needs_audio: bool) -> bool {
         && (!needs_audio || group.iter().any(|f| has_audio(f)))
 }
 
-fn best_manifest(
-    formats: &[&Value],
+fn best_manifest<'a>(
+    formats: &[&'a Value],
     protocol: impl Fn(&str) -> bool,
     needs_video: bool,
     needs_audio: bool,
-) -> Option<String> {
+) -> Option<(String, &'a Value)> {
     let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
     for f in formats
         .iter()
@@ -394,15 +399,15 @@ fn best_manifest(
         .into_iter()
         .filter(|(_, g)| complete(g, needs_video, needs_audio))
         .max_by_key(|(_, g)| g.iter().map(|f| rank(f)).max())
-        .map(|(m, _)| m)
+        .and_then(|(m, g)| Some((m, g.into_iter().max_by_key(|f| rank(f))?)))
 }
 
-fn best_single(
-    formats: &[&Value],
+fn best_single<'a>(
+    formats: &[&'a Value],
     protocol: impl Fn(&str) -> bool,
     needs_video: bool,
     needs_audio: bool,
-) -> Option<String> {
+) -> Option<(String, &'a Value)> {
     formats
         .iter()
         .copied()
@@ -410,7 +415,24 @@ fn best_single(
         .filter(|f| complete(&[f], needs_video, needs_audio))
         .filter(|f| web_url(f, "url").is_some())
         .max_by_key(|f| rank(f))
-        .and_then(|f| web_url(f, "url"))
+        .and_then(|f| Some((web_url(f, "url")?, f)))
+}
+
+/// yt-dlp's `http_headers` for `format` (else the answer's own): the ones a site checks
+/// on a stream — `User-Agent` and `Referer`.
+fn headers_of(format: &Value, info: &Value) -> Vec<(String, String)> {
+    let from = |v: &Value| v.get("http_headers").and_then(Value::as_object).cloned();
+    let Some(h) = from(format).or_else(|| from(info)) else {
+        return Vec::new();
+    };
+    h.iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("user-agent") || k.eq_ignore_ascii_case("referer"))
+        .filter_map(|(k, v)| {
+            let v = v.as_str()?.trim();
+            // a header value is one line
+            (!v.is_empty() && !v.contains(['\r', '\n'])).then(|| (k.clone(), v.to_string()))
+        })
+        .collect()
 }
 
 fn is_hls(p: &str) -> bool {
@@ -531,10 +553,11 @@ pub fn pick(info: &Value, link: &str) -> ResolvedLink {
                 best_manifest(&formats, is_dash, needs_video, needs_audio).map(|u| (u, "dash"))
             });
         match chosen {
-            Some((url, route)) => ResolvedLink {
+            Some(((url, format), route)) => ResolvedLink {
                 kind: "stream".into(),
                 url,
                 route: Some(route.into()),
+                headers: headers_of(format, info),
                 ..Default::default()
             },
             None if drm => ResolvedLink::problem("page", link, "drm", None),
@@ -627,15 +650,22 @@ fn spawn_detached(program: &Path, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// The page in ewe Browser (or the default browser when ewe Browser is not there).
+/// The browser for "Open in ewe Browser": `ewe-web` (ewe's browser since decision 88),
+/// else `ewe-browser` (the Electron one), else `xdg-open` (the default browser).
+pub fn browser_command(find: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
+    ["ewe-web", "ewe-browser"]
+        .iter()
+        .find_map(|name| find(name))
+        .unwrap_or_else(|| "xdg-open".into())
+}
+
+/// The page in ewe's browser (or the default browser when neither ewe browser is there).
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !is_web(url) {
         return Err("not a web address".into());
     }
-    match crate::support::find_on_path("ewe-browser") {
-        Some(browser) => spawn_detached(&browser, &[url]),
-        None => spawn_detached(Path::new("xdg-open"), &[url]),
-    }
+    let program = browser_command(crate::support::find_on_path);
+    spawn_detached(&program, &[url])
 }
 
 /// A link or a file in mpv (which finds the video on a page with the same yt-dlp).
@@ -659,6 +689,23 @@ pub fn open_in_mpv(target: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_browser_is_ewe_web_then_ewe_browser_then_xdg_open() {
+        let has = |names: &'static [&'static str]| {
+            move |n: &str| names.contains(&n).then(|| format!("/usr/bin/{n}").into())
+        };
+        assert_eq!(
+            browser_command(has(&["ewe-web", "ewe-browser"])),
+            PathBuf::from("/usr/bin/ewe-web")
+        );
+        assert_eq!(
+            browser_command(has(&["ewe-browser"])),
+            PathBuf::from("/usr/bin/ewe-browser")
+        );
+        assert_eq!(browser_command(has(&[])), PathBuf::from("xdg-open"));
+        assert!(open_in_browser("file:///home/me/a.mp4").is_err());
+    }
 
     const PAGE: &str = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
 
@@ -739,6 +786,48 @@ mod tests {
         let r = pick(&info, PAGE);
         assert_eq!(r.route.as_deref(), Some("progressive"));
         assert_eq!(r.url, "https://rr1.googlevideo.com/18");
+    }
+
+    #[test]
+    fn the_site_s_user_agent_and_referer_go_with_the_stream() {
+        let ua = "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0.0.0 Safari/537.36";
+        let mut info = youtube();
+        for f in info["formats"].as_array_mut().unwrap() {
+            f["http_headers"] = json!({
+                "User-Agent": ua,
+                "Accept": "*/*",
+                "Accept-Language": "en-us,en;q=0.5",
+                "Sec-Fetch-Mode": "navigate",
+                "Referer": "https://www.youtube.com/"
+            });
+        }
+        let r = pick(&info, PAGE);
+        assert_eq!(r.route.as_deref(), Some("hls"));
+        let mut h = r.headers.clone();
+        h.sort();
+        assert_eq!(
+            h,
+            vec![
+                (
+                    "Referer".to_string(),
+                    "https://www.youtube.com/".to_string()
+                ),
+                ("User-Agent".to_string(), ua.to_string())
+            ]
+        );
+        // never in what the Tauri page reads
+        assert!(serde_json::to_value(&r).unwrap().get("headers").is_none());
+        // the answer's own headers when the format has none; a value with a line break is
+        // dropped
+        let info = json!({"title": "x", "url": "https://cdn.example/a.mp4", "protocol": "https",
+            "vcodec": "avc1", "acodec": "mp4a.40.2",
+            "http_headers": {"User-Agent": "ua\r\nX-Evil: 1", "Referer": "https://example.com/"}});
+        let r = pick(&info, PAGE);
+        assert_eq!(r.kind, "stream");
+        assert_eq!(
+            r.headers,
+            vec![("Referer".to_string(), "https://example.com/".to_string())]
+        );
     }
 
     #[test]

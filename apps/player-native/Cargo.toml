@@ -40,8 +40,9 @@ tokio = { version = "1", features = ["sync", "macros", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # one instance: org.ewe.<id> on the session bus, libewe's own protocol (src/runtime.rs)
 zbus = { version = "5", default-features = false, features = ["tokio"] }
-# a recent video's thumbnail and a link's picture, decoded on a worker (the same crate
-# and formats ewe-app-core's thumbnails use)
+# album covers (embedded pictures come as bytes), a recent video's thumbnail and a link's
+# picture: decoded and cut round on a worker — the crate and formats ewe-app-core and libewe
+# already build (nothing new is compiled)
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # 0.8.1's prefs, read once from WebKit's localStorage (SQLite, read-only): src/import.rs
 rusqlite = "0.43"
@@ -49,3 +50,5 @@ rusqlite = "0.43"
 [dev-dependencies]
 libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
 tempfile = "3"
+# tags (and an embedded cover) written into generated songs (the version the core uses)
+lofty = "0.22"

@@ -1844,6 +1844,7 @@ dependencies = [
  "gstreamer-video",
  "image",
  "libewe 0.1.0-alpha.1 (git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac)",
+ "lofty",
  "raw-window-handle",
  "rusqlite",
  "rustix 1.1.6",

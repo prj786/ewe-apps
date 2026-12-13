@@ -206,7 +206,7 @@ widget/          area.rs (the hole), track.rs (seek bar with buffered ranges + h
                  the volume slider, warning past 100 %), glyph.rs (filled play / pause)
 style.rs         the looks no card has, from tokens (color-mix → scale_alpha)
 services/mpris.rs  the MPRIS server's commands as a subscription
-music.rs         phase 2's music slice
+music/            the music view (phase 2, below: "The music slice")
 playlist/        the panel slice: mod.rs (Msg, the queue's rules: play / remove / reorder / In this
                  folder / Add files… appends; `beside()` = the column, or the page under 530),
                  view.rs (the `.pl-*` look, the drop hint), row.rs (`.pl-row`: hover / focus fill,
@@ -465,6 +465,109 @@ commits locally; the shared API (`Player`'s pub fns, `video::Msg`, `Message`, `s
 Every slice: its scenes in both themes beside the references (`scripts/player-shots.sh`),
 `cargo fmt`, `clippy -D warnings`, `cargo test --workspace`, `cargo-ewe ewe lint
 apps/player-native/src`, and its rows of "Known differences" written down.
+
+### The music slice (`player/music`, 2026-12-14)
+
+```
+music/mod.rs       Music (the state) and Msg; Player::update_music: the library in (the index,
+                   then the scan), requests (argv, Open files…, a second launch, a .m3u: a song
+                   of the library = its album from there, others = Now playing, --enqueue
+                   appends; they wait for the index), playList / toggle / next / previous /
+                   seek / volume / shuffle / repeat / remove / clear, the gapless plan, the
+                   engine's events, MPRIS for music (only while the music view shows), keys,
+                   the music-* scenes, music_enter / music_leave (the Video | Music switch)
+music/library.rs   Catalog: compareTracks order, albums, artists, the search's haystack, built on
+                   the worker that read the index or ran the scan (the index file unchanged:
+                   $XDG_CACHE_HOME/ewe-player/music-index.json, Shaun reads it); music.ts'
+                   rules (formatDuration, plural, joinParts, hue, shuffled)
+music/engine.rs    playbin3, sound only (flags audio+soft-volume), the default sink or a
+                   fakesink (EWE_PLAYER_AUDIO=fake); a control thread (state, seeks collapsed,
+                   volume, rate) and a bus thread (the position 4×/s while playing); gapless:
+                   the app plans the next two songs with stable tokens, about-to-finish hands
+                   playbin3 the first at once, each STREAM_START comes back in order as
+                   Started(token); a token handed over is never handed over twice
+music/art.rs       covers: the embedded picture or a cover.jpg beside the song, decoded on
+                   workers at twice the size drawn and cut round in their own pixels (tiny-skia
+                   ignores an image's radius); asked for by the views through a channel and a
+                   subscription (Files' thumbnails' way), kept by what was drawn last, 48 MB
+                   beyond that; the gradient in the album's hue without one; the MPRIS art file
+                   ($XDG_CACHE_HOME/ewe-player/art/<md5 of the path>.<ext>, cover_art_file's)
+music/views.rs     the page: nav (column 216 / rail 56 / tabs), head (back, title, search, ⋯),
+                   Albums and Artists as grids, Songs and search results, the empty states
+music/rows.rs      song rows (built only where they are in view: the offset from the
+                   scrollable's on_scroll) and Swap, the row that shows its hover state
+                   (number → play, the queue's ✕) and plays on a double click
+music/now.rs       an album's page, Now playing (the hero over the songs)
+music/bar.rs       the bar (the song, the transport, the volume) and its range
+music/queue.rs     the Queue page and the ⋯ menu (with Send to phone)
+music/playlists.rs the Playlists page; saving the queue (the portal's save dialog)
+```
+
+**The seams it uses in `app.rs`** (the one registration): `Message::Music(music::Msg)` and its
+update arm; `opened` → `music.request(..)` is a task now, `music_enter` / `music_leave` around
+the mode change (also in `Message::Mode`); `Started` → `music.start()` (the index, then the
+scan, as 0.8.1 read the library at start); `on_key` → `music_key` on the music page; `on_mpris`
+→ `music_mpris` (repeat and shuffle too); `subscription` always has `music.subscription()`
+(engine events + cover wants); two shortcuts, `Ctrl+F` and `/` (the search); `title()` = the
+song (`document.title` in 0.8.1). `tests/ui.rs`: the phase-1 test that read `music.queue` right
+after `Opened` now reads `music.waiting()` (a request waits for the library). `Cargo.toml`:
+`image` (already built for the core and libewe) and, for the tests, `lofty`.
+
+**Scenes** (`scripts/player-shots.sh`, both themes, beside 0.8.1's in the port's scratchpad
+`player-port/music/side/`): `music-albums`, `music-album`, `music-songs`, `music-now`,
+`music-playing`, `music-w720`, `music-w520`, `music-w420` — match (give or take a pixel; the
+times differ by the second the shot fell on). The port's own: `music-artists`, `music-artist`,
+`music-queue`, `music-playlists`, `music-search`, `music-menu` (`player-port/music/extra/`).
+
+**Gapless**, measured (`tests/music.rs`, fake sink, three WAVs of 2 + 1.5 + 1.2 s): the three play
+in 4.7 s from the first start to the last end, no Ended between them, each song's clock its own,
+and the largest hole between two buffers at the sink is **0 ns** (running time). 0.8.1 switched
+`<audio>` elements on `ended` (a gap of a few tens of ms).
+
+**Tests** (`tests/music.rs`, 15): the engine (gapless; pause, seek, a broken file's error), the
+scan of a generated library (ID3 tags, a `cover.png` beside the songs and a picture inside one,
+the index's shape, the incremental rescan, covers decoded and rounded, the art file written
+once), the pages (words, counts, the album's line, Artists' lines, Queue / Playlists empties,
+the empty library), search (every word; Enter plays the results; Esc), the narrow tiers, the
+plan (next two, tokens kept, late events dropped, repeat off / all / one), next / previous /
+shuffle / remove, requests (album, Now playing, --enqueue, waiting for the library), the queue
+restored paused + keys + MPRIS commands, a playlist saved and read back, a failed song (the
+bar's line, the toast), 50 000 songs (only the rows and tiles in view are built), and MPRIS on a
+private bus (`dbus-run-session -- env EWE_TEST_PRIVATE_BUS=1 cargo test -p ewe-player-next
+--test music -- --ignored`: title, artist, album, url, artUrl, length, loop, shuffle, volume).
+
+**Measured** (`scripts/player-measure.sh <binary> --scene=<scene> 6 4`, release, headless cage,
+back to back with the Tauri 0.8.1 build, the box at load ~9): a song playing (`music-playing`)
+**51 MB PSS, 3.2–3.3 % of a core** (the UI thread 2.2 %: the bar's clock and seek line 4× a
+second) vs 0.8.1's 283 MB, 4.6–5.0 %; the library idle (`music-albums`) **40 MB, 0 %** vs 262 MB,
+0.2 %. 50 000 songs (`tests/music.rs`, debug): the catalog built in 210 ms on a worker, a search
+12 ms, the album grid's view 14 ms (only the rows in view are built).
+
+**Known differences (music)**:
+
+- The nav's music folder ends in "…" (0.8.1 cut it at the column's edge: its `text-overflow` sat
+  on a flex box).
+- The search field is libewe's borderless Search field: its words start 6 px further left and a
+  ✕ clears them (0.8.1: an `<input>` 8 px after the glyph).
+- The tabs below 520 are libewe's segmented control (narrower items), the hints libewe's
+  tooltips, the scrollbars libewe's (a 4 px thumb; WebKit's thin one in 0.8.1).
+- Song rows are not Tab stops (0.8.1's had `tabindex=0` and Enter): a focused row would take
+  Space, which plays and pauses. A double click or the row's play button plays it; Enter in the
+  search plays the results.
+- Non-Latin titles (Georgian "მთები") draw in fontconfig's face, not WebKit's Noto pick.
+- Gapless is gapless (above). ReplayGain is not applied, as in 0.8.1 (WebKit's `<audio>`
+  ignored it): the same loudness as before.
+- The volume's range is as wide as WebKit drew it (129 px), not the 120 px its CSS asked for —
+  the shots set the width (`range_width()`); the transport below 520 likewise.
+- A song goes to Recent files when it starts (0.8.1 also on every resume after a pause).
+- Music speaks to MPRIS only while the music view shows (0.8.1's view was unmounted in the
+  video view: the same), and the art URL stays with the song across updates (0.8.1 published
+  the metadata without it first, then with it).
+
+**libewe asks (music)**: 7. an image's corner radius on tiny-skia (covers are rounded in their
+pixels app-side, per size); 8. a virtual list with a header that scrolls with it (the album page
+and Now playing window their rows by hand from `on_scroll`); 9. a row whose look follows the
+pointer (number → play, a ✕ that shows) — `rows::Swap` builds both states.
 
 ## Status
 

@@ -115,20 +115,7 @@ impl Player {
         // spinner, big play, "Getting the video…"
         if failure.is_none() {
             if let Some(url) = &v.resolving {
-                let getting = column![
-                    spinner().size(ewe::widget::IconSize::Xxl),
-                    Space::new().height(s.space_s),
-                    text("Getting the video…")
-                        .size(s.font_lg)
-                        .line_height(px(s.line_lg))
-                        .font(weight(font::Weight::Medium)),
-                    text(ewe_player_core::links::link_host(url))
-                        .size(s.font_s)
-                        .class(style::ink(style::fade(tk.color.neutral_0, 0.7))),
-                ]
-                .spacing(s.space_s)
-                .align_x(Alignment::Center);
-                layers.push(center(white(getting.into())));
+                layers.push(super::links::getting(url));
             } else if v.waiting || v.explaining || (v.session.is_some() && !v.ready && v.autoplay) {
                 layers.push(center(spinner().size(ewe::widget::IconSize::Xxl).into()));
             } else if !v.playing && self.item().is_some() {
@@ -724,17 +711,6 @@ fn bar_button<'a>(
 
 fn center(e: Element<'_, Message>) -> Element<'_, Message> {
     container(e).center(Length::Fill).into()
-}
-
-fn white(e: Element<'_, Message>) -> Element<'_, Message> {
-    container(e)
-        .class(ewe::theme::Container::custom(|t: &Theme| {
-            container::Style {
-                text_color: Some(color(t.tokens().color.neutral_0)),
-                ..Default::default()
-            }
-        }))
-        .into()
 }
 
 pub fn px(v: f32) -> ewe::iced::widget::text::LineHeight {

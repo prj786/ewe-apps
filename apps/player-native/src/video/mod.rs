@@ -11,6 +11,7 @@
 
 pub mod cues;
 pub mod host;
+pub mod links;
 pub mod menus;
 pub mod session;
 pub mod view;
@@ -25,7 +26,7 @@ use ewe_player_core::failure::{
 use ewe_player_core::languages::{
     language_base, preferred_track, track_label, wanted_language, wants_subtitles,
 };
-use ewe_player_core::links::{self, ResolvedLink};
+use ewe_player_core::links::ResolvedLink;
 use ewe_player_core::media::{
     self, MediaItem, SavedPosition, format_clock, format_speed, item_title, next_index,
     previous_index, step_speed,
@@ -183,6 +184,8 @@ pub struct Video {
     /// a link being asked about ("Getting the video…")
     pub resolving: Option<String>,
     pub link: Option<(String, ResolvedLink)>,
+    /// the links' cache, asks out, the one fresh ask and the stall watch
+    pub links: links::Links,
     last_saved: Option<Instant>,
     last_published: Option<Instant>,
     rendered: u64,
@@ -255,7 +258,8 @@ pub enum Msg {
     Retry,
     RemainingTime,
     Panel,
-    Resolved(String, ResolvedLink),
+    /// web links: answers, the stall watchdog, mpv ([`links`])
+    Link(links::Msg),
     SidecarsAdd(SubTrack),
     SeekHome,
     SeekEnd,
@@ -266,6 +270,7 @@ fn m(msg: Msg) -> Message {
     Message::Video(msg)
 }
 
+/// `msg` once `d` has passed (one task, no clock).
 fn after(d: Duration, msg: Msg) -> Task<Message> {
     Task::perform(async move { tokio::time::sleep(d).await }, move |_| {
         m(msg.clone())
@@ -388,6 +393,7 @@ impl Player {
         let Some(item) = self.item().cloned() else {
             return Task::none();
         };
+        self.video.links.current(&item.path);
         let mut tasks = vec![self.poke()];
         self.publish(MprisUpdate {
             can_next: Some(self.can_next()),
@@ -398,30 +404,8 @@ impl Player {
         });
         self.publish_meta();
         if item.remote {
-            // a link: a media file or stream plays as it is, a page asks yt-dlp first
-            if links::is_direct_media_url(&item.path) {
-                let route = if item.path.to_ascii_lowercase().contains(".m3u8") {
-                    "hls"
-                } else {
-                    "file"
-                };
-                self.video.link = Some((item.path.clone(), links::direct_link(&item.path, route)));
-                tasks.push(self.start_session(&item.path, 0.0));
-            } else if let Some((path, link)) =
-                self.video.link.clone().filter(|(p, _)| *p == item.path)
-            {
-                tasks.push(self.use_link(path, link));
-            } else {
-                self.video.resolving = Some(item.path.clone());
-                let url = item.path.clone();
-                tasks.push(
-                    ewe::desktop::blocking(move || {
-                        let r = links::resolve(&url);
-                        (url, r)
-                    })
-                    .map(|(url, r)| m(Msg::Resolved(url, r))),
-                );
-            }
+            // a link: resolved now that it is current ([`links`])
+            tasks.push(self.open_link(item.path.clone()));
             return Task::batch(tasks);
         }
         self.video.resolving = None;
@@ -837,51 +821,6 @@ impl Player {
         let rate = self.video.clock.rate.max(0.01);
         let wait = Duration::from_secs_f64(((edge - pos) / rate).max(0.0) + 0.01);
         after(wait, Msg::CueTick(self.video.cue_seq))
-    }
-
-    // --- links (the minimum; caching, retries and the stall watchdog are phase 2) ------
-
-    fn use_link(&mut self, url: String, r: ResolvedLink) -> Task<Message> {
-        if r.kind == "playlist" && !r.entries.is_empty() {
-            let entries: Vec<MediaItem> = r
-                .entries
-                .iter()
-                .map(|e| MediaItem {
-                    path: e.url.clone(),
-                    name: links::link_host(&e.url),
-                    kind: media::Kind::Video,
-                    remote: true,
-                    title: e.title.clone(),
-                    thumbnail: None,
-                    duration: e.duration,
-                })
-                .collect();
-            let Some(at) = self.video.queue.iter().position(|i| i.path == url) else {
-                return Task::none();
-            };
-            let n = entries.len();
-            self.video.queue.splice(at..=at, entries);
-            self.video.index = at;
-            self.toast(format!("{n} videos from the playlist"));
-            return self.load_current();
-        }
-        self.video.link = Some((url.clone(), r.clone()));
-        if let Some(it) = self.video.queue.iter_mut().find(|i| i.path == url) {
-            if r.title.is_some() {
-                it.title = r.title.clone();
-            }
-            if r.thumbnail.is_some() {
-                it.thumbnail = r.thumbnail.clone();
-            }
-            if r.duration.is_some() {
-                it.duration = r.duration;
-            }
-        }
-        self.publish_meta();
-        if r.kind == "direct" || r.kind == "stream" {
-            return self.start_session(&r.url, 0.0);
-        }
-        Task::none()
     }
 
     // --- the update -------------------------------------------------------------------
@@ -1338,11 +1277,7 @@ impl Player {
                 Task::none()
             }
             Msg::Failure(action) => self.run_failure_action(action),
-            Msg::Retry => {
-                self.video.error = None;
-                self.video.link = None;
-                self.load_current()
-            }
+            Msg::Retry => self.retry_link(),
             Msg::RemainingTime => {
                 self.state.video.remaining_time = !self.state.video.remaining_time;
                 self.save_state()
@@ -1351,15 +1286,7 @@ impl Player {
                 self.state.video.panel = !self.state.video.panel;
                 self.save_state()
             }
-            Msg::Resolved(url, r) => {
-                if self.video.resolving.as_deref() == Some(url.as_str()) {
-                    self.video.resolving = None;
-                }
-                if self.item().map(|i| i.path.as_str()) != Some(url.as_str()) {
-                    return Task::none();
-                }
-                self.use_link(url, r)
-            }
+            Msg::Link(l) => self.update_link(l),
             Msg::SidecarsAdd(track) => {
                 self.video.picked_sub = true;
                 self.video.active_sub = Some(track.id.clone());
@@ -1476,6 +1403,7 @@ impl Player {
             }
             Event::Error { message, code } => {
                 eprintln!("ewe-player: {message}");
+                let code = self.link_error_code(code, &message);
                 self.explain(None, Some(code))
             }
             Event::Waiting(w) => {
@@ -1578,6 +1506,14 @@ impl Player {
         if let Some(m) = message {
             eprintln!("ewe-player: {m}");
         }
+        // one error explains it (the source and its typefind both say so)
+        if self.video.explaining || self.video.error.is_some() {
+            return Task::none();
+        }
+        // a stream yt-dlp found may have expired: asked for again, once
+        if let Some(t) = self.ask_again_once() {
+            return t;
+        }
         let Some(it) = self.item().cloned() else {
             return Task::none();
         };
@@ -1624,27 +1560,8 @@ impl Player {
                     Err(e) => Message::ToastDanger(format!("Could not open it: {e}")),
                 })
             }
-            FailureAction::Browser => {
-                let url = it.path.clone();
-                ewe::desktop::blocking(move || ewe_player_core::links::open_in_browser(&url)).map(
-                    |r| match r {
-                        Ok(()) => Message::Nothing,
-                        Err(e) => Message::ToastDanger(format!("Could not open ewe Browser: {e}")),
-                    },
-                )
-            }
-            FailureAction::Mpv => {
-                if let Some(s) = &self.video.session {
-                    s.pause();
-                }
-                let target = it.path.clone();
-                ewe::desktop::blocking(move || ewe_player_core::links::open_in_mpv(&target)).map(
-                    |r| match r {
-                        Ok(()) => Message::Nothing,
-                        Err(e) => Message::ToastDanger(format!("Could not open mpv: {e}")),
-                    },
-                )
-            }
+            FailureAction::Browser => self.open_link_in_browser(it.path),
+            FailureAction::Mpv => self.open_link_in_mpv(it.path),
             FailureAction::Retry => Task::done(m(Msg::Retry)),
         }
     }

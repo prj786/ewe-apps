@@ -175,9 +175,15 @@ video/mod.rs     the video player's state and rules (VideoPlayer.tsx): load_curr
                  session's events, auto-hide (2.5 s), OSD, the language rules (autoSubs /
                  autoAudio → playbin3 select-streams), the error page (ffprobe + failure words),
                  the "no picture" check (the sink rendered nothing 1.5 s into playing),
-                 screenshots (ffmpeg, as 0.8.1), links (direct media plays; a page asks
-                 yt-dlp once — caching, retries and the stall watchdog are phase 2), geometry()
-                 (Fit / Fill / Zoom 1.5× / quarter turns → the sink's rectangle + videocrop)
+                 screenshots (ffmpeg, as 0.8.1), geometry() (Fit / Fill / Zoom 1.5× / quarter
+                 turns → the sink's rectangle + videocrop)
+video/links.rs   web links (phase 2): resolved when current (the hour's cache, a media link as
+                 it is, else the core's resolve on a worker: "Getting the video…"), every ask
+                 numbered (Try again / the fresh ask drop the one they replace), playlist pages →
+                 queue entries, title / thumbnail / length → queue + MPRIS, the one fresh ask of
+                 a failed stream, the stall watchdog (20 s), a link whose source gave up before
+                 anything loaded = the broken connection, Open in ewe Browser (ewe-web →
+                 ewe-browser → xdg-open) / mpv; the "Getting the video…" block and its ring
 video/session.rs playbin3 → waylandsink (the app's wl_display via GstContext, the host as its
                  window handle), audio to the default sink or a fakesink (EWE_PLAYER_AUDIO=fake),
                  scaletempo, videocrop (crop meta: dmabufs stay dmabufs), the text appsink, a
@@ -290,6 +296,33 @@ Shots: the port's scratchpad `player-port/nest1/n1…n10`. Recipe: `driver.sh up
   means nothing on Wayland).
 - In the mini layout the cue sits a little higher than 0.8.1's (the lift is the bar's height
   plus `space-md` in both layouts; WebKit's was lower there).
+
+**Links** (phase 2, `video/links.rs`; `tests/links.rs`: `links.test.ts` and the failure cases of
+`player.test.ts` ported, the flows with a fake yt-dlp on a loopback server):
+
+- "Getting the video…" belongs to the current link only (0.8.1 left the last link's up while
+  a cached or a media link played, until that ask came back).
+- The answers live with the window, not the video view: Music and back plays a link from the
+  cache (0.8.1's view remounted and asked yt-dlp again). A link asked about while its ask is out
+  (it came back, the window's handles came late) waits for that answer: one yt-dlp, not two.
+- GStreamer's HTTP source gives up by itself after 15 s (WebKit's loader never did, so 0.8.1's
+  20 s watchdog spoke): a link whose source failed before anything loaded counts as the broken
+  connection — a server that never answers ends on "The connection broke while it was
+  loading." with Try again after two asks, ~35 s (0.8.1 ~40 s). The watchdog stays for a
+  start that stalls without an error.
+- One error explains a failure: the source's error and its typefind's after it no longer run
+  ffprobe twice.
+- "Open in ewe Browser" runs `ewe-web` first (decision 88), then `ewe-browser`, then
+  `xdg-open` (0.8.1 and the core's `links::open_in_browser`: `ewe-browser`, then `xdg-open`).
+- yt-dlp's `http_headers` (User-Agent, Referer) do not reach souphttpsrc (WebKit sent its own
+  browser UA): untested against real sites here (no network) — if a CDN refuses GStreamer's
+  UA, a `source-setup` hook in `session.rs` sets them.
+- Loopback, headless cage, Intel VA (2026-12-13): an HLS master (`hlsdemux2`) and a DASH
+  `.mpd` (`dashdemux2`) play on the sub-surface (`vah264dec` + `avdec_aac`, first frame
+  ~1.2 s), a page through a fake yt-dlp plays with the site's title, an expired stream (404)
+  is asked for again once and plays, a server that never answers ends on the page above.
+  Shots: the port's scratchpad `player-port/links/` (`new/`, `ref-links/` = 0.8.1, `side/`,
+  `e2e/`).
 
 ## Open questions (for the lead / the owner)
 

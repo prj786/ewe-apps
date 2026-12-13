@@ -30,11 +30,19 @@ scratchpad (`player-port/ref/`, 44 shots).
 | `music-w420` | the bar as the transport alone, rows without the album | `--scene=music-playing --shot-width=420` |
 | `bar-w560` | the narrow video bar: time, speed, picture and audio buttons in ⋯ | `… --scene=controls --shot-width=560` |
 | `bar-w470` / `bar-w370` / `bar-w300` | the volume as its button only / ±10 s gone / previous and next gone | `… --shot-width=470` / `370` / `300` |
+| `getting` | a web page being asked about: "Getting the video…" and the site | `http://127.0.0.1:8765/watch?v=ewe` with `EWE_PLAYER_YTDLP=` a yt-dlp that takes 20 s |
+| `error-link` | a web page without yt-dlp: "This is a web page, not a video file", Open in ewe Browser | the same page, `EWE_PLAYER_YTDLP=/nonexistent` |
+| `error-link-private` (on demand) | yt-dlp's own words: "Could not get the video", Try again + Open in ewe Browser | the same page, a yt-dlp that says "Private video" |
+| `error-link-mpv` (on demand) | split video + audio only: "Cannot play A talk", Open in mpv (mpv on PATH) + Open in ewe Browser | the same page, a yt-dlp with split pieces |
+
+The link scenes need no flag in either build: `player-shots.sh` serves the page on loopback
+(python3 `http.server`, `$PLAYER_LINK_PORT`, default 8765) and gives each scene its fake
+yt-dlp (`$PLAYER_SHOTS/link-fixture/`) — nothing reaches the network.
 
 The port's own scenes (0.8.1 has no flag for them): `url` (the Open URL dialog), `app-menu`
 (the header's ⋯), `more` (the bar's ⋯), `fill` / `zoom` / `rotate` (the picture), `paused`.
 
 Not reachable by a flag in 0.8.1 (look at them by hand in a nested Hyprland, or through the
 port's extra scenes): the Open URL dialog (Ctrl+L), the app menu (⋯), the More menu, the
-drop hint, "Getting the video…", the resume notice, toasts. Phase 2 adds `getting`,
-`error-link`, `drop`.
+drop hint, the resume notice, toasts. Phase 2 adds `getting`, `error-link` (above),
+`drop`.

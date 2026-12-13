@@ -9,6 +9,9 @@
 # home/ (prefs and positions never leak between scenes), runs in headless cage under its
 # own bus (scripts/shot.sh) with every audio sink ranked out: nothing is heard.
 # THEMES="dark" shoots one theme; SHOT_WAIT is per scene (music scenes wait for the scan).
+# The links' scenes never touch the network: {L} is a page on a loopback server started
+# here (python3 http.server, port $PLAYER_LINK_PORT, default 8765) and yt-dlp is a fake
+# per scene (E below: a slow one, one that says "Private video", one with split pieces).
 set -euo pipefail
 bin=$1; out=$2; shift 2
 base=${PLAYER_SHOTS:?set PLAYER_SHOTS to the folder with home/ and theme-*/}
@@ -49,11 +52,41 @@ declare -A S=(
   [more]="3|$v --scene=more"
   [fill]="3|$v --scene=fill"
   [zoom]="3|$v --scene=zoom"
+  # links (0.8.1 reached these without a flag: a page and a yt-dlp, below)
+  [getting]="2.5|'{L}'"
+  [error-link]="3|'{L}'"
+  [error-link-private]="3|'{L}'"
+  [error-link-mpv]="3|'{L}'"
+)
+# scene → its environment (the yt-dlp it gets)
+lk="$base/link-fixture"
+declare -A E=(
+  [getting]="EWE_PLAYER_YTDLP=$lk/yt-dlp-slow"
+  [error-link]="EWE_PLAYER_YTDLP=/nonexistent"
+  [error-link-private]="EWE_PLAYER_YTDLP=$lk/yt-dlp-private"
+  [error-link-mpv]="EWE_PLAYER_YTDLP=$lk/yt-dlp-split"
 )
 ORDER=(start controls subs subs-menu subs-encoding audio-menu playlist mini m3u error
   music-albums music-album music-songs music-now music-playing music-w720 music-w520 music-w420
-  bar-w560 bar-w470 bar-w370 bar-w300)
+  bar-w560 bar-w470 bar-w370 bar-w300 getting error-link)
 [ $# -gt 0 ] && ORDER=("$@")
+
+# the links' page and fakes, and the loopback server while a link scene is shot
+port=${PLAYER_LINK_PORT:-8765}
+link="http://127.0.0.1:$port/watch?v=ewe"
+if printf '%s\n' "${ORDER[@]}" | grep -qE '^(getting|error-link)'; then
+  mkdir -p "$lk/site/watch"
+  echo '<!doctype html><title>a page</title>' > "$lk/site/watch/index.html"
+  printf '#!/bin/sh\nsleep 20\necho "{}"\n' > "$lk/yt-dlp-slow"
+  printf '#!/bin/sh\necho "ERROR: [youtube] ewe: Private video. Sign in if you'"'"'ve been granted access to this video. Use --cookies-from-browser or --cookies for the authentication." >&2\nexit 1\n' > "$lk/yt-dlp-private"
+  printf '#!/bin/sh\necho '"'"'{"title": "A talk", "webpage_url_domain": "youtube.com", "formats": [{"protocol": "https", "vcodec": "avc1", "acodec": "none", "url": "http://127.0.0.1:%s/v"}, {"protocol": "https", "vcodec": "none", "acodec": "opus", "url": "http://127.0.0.1:%s/a"}]}'"'"'\n' "$port" "$port" > "$lk/yt-dlp-split"
+  chmod 755 "$lk"/yt-dlp-*
+  python3 -m http.server --bind 127.0.0.1 --directory "$lk/site" "$port" >/dev/null 2>&1 &
+  server=$!
+  trap 'kill $server 2>/dev/null || true' EXIT
+  sleep 0.5
+  kill -0 "$server" 2>/dev/null || { echo "the link server did not start (port $port taken?)" >&2; exit 1; }
+fi
 
 # a warm music index in the base home: the first launch scans (the scenes then wait less)
 if [ ! -f "$base/home/.cache/ewe-player/music-index.json" ]; then
@@ -68,8 +101,10 @@ for scene in "${ORDER[@]}"; do
   for theme in ${THEMES:-dark light}; do
     h=$(mktemp -d "${TMPDIR:-/tmp}/player-shot-home.XXXXXX")
     cp -a "$base/home/." "$h/"
-    eval "set -- ${args//\{H\}/$h}"
-    HOME="$h" SHOT_WAIT="$wait" GST_PLUGIN_FEATURE_RANK="$RANKS" EWE_PLAYER_AUDIO=fake \
+    args_h=${args//\{H\}/$h}
+    eval "set -- ${args_h//\{L\}/$link}"
+    # shellcheck disable=SC2086 # E holds NAME=value words
+    env ${E[$scene]:-} HOME="$h" SHOT_WAIT="$wait" GST_PLUGIN_FEATURE_RANK="$RANKS" EWE_PLAYER_AUDIO=fake \
       "$repo/scripts/shot.sh" "$bin" "$base/theme-$theme" "$out/$scene-$theme.png" "$@" \
       | grep -E '^shot:|total' | tr '\n' ' '
     echo

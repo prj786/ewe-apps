@@ -789,3 +789,36 @@ fn wrapped_cells_grow_their_rows_and_long_ones_keep_to_the_cell() {
         "first line second line"
     );
 }
+
+#[test]
+fn a_word_document_prints_through_the_one_print_path_which_refuses_in_tests() {
+    use futures_lite::StreamExt;
+    // the Word print goes through ewe_viewer_next::print like a PDF's: in a test
+    // (and a --shot= scene) it is refused before a page is painted or the
+    // session bus is reached
+    ewe_viewer_next::print::refuse_all();
+    let (engine, _) = ewe_html::Engine::open(|| Err("not needed".into()));
+    let task = ewe_viewer_next::view::office::print::print(
+        &engine,
+        vec![ewe_html::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 794.0,
+            h: 1123.0,
+        }],
+        vec![1123.0],
+        "report.docx".into(),
+    );
+    let out: Vec<Result<(), String>> = iced_runtime::task::into_stream(task)
+        .map(|s| {
+            futures_lite::future::block_on(
+                s.filter_map(|a| match a {
+                    iced_runtime::Action::Output(t) => Some(t),
+                    _ => None,
+                })
+                .collect(),
+            )
+        })
+        .unwrap_or_default();
+    assert_eq!(out, vec![Err(ewe_viewer_next::print::REFUSED.to_string())]);
+}

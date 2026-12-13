@@ -13,7 +13,8 @@
 pub mod engine;
 pub mod forms;
 pub mod password;
-pub mod print;
+/// Print… lives in [`crate::print`] (Word documents print through it too).
+pub use crate::print;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

@@ -1,12 +1,17 @@
-//! Print… (Ctrl+P): the PDF itself through the print portal
-//! (`org.freedesktop.portal.Print`: `PreparePrint` shows the print dialog,
-//! `Print` sends the file by descriptor) — no page is drawn into pixels, the
-//! printer gets the document's own text and vectors. 0.8.1 drew every page at
-//! 150 dpi into the web page and called `window.print()`.
+//! Print… (Ctrl+P): the ONE way out to a printer, for every view that prints —
+//! a file handed to the print portal (`org.freedesktop.portal.Print`:
+//! `PreparePrint` shows the print dialog, `Print` sends the file by
+//! descriptor).
 //!
-//! With filled fields the printer gets a copy with them: a private file (0600,
-//! under `$XDG_RUNTIME_DIR`) written by poppler, removed when the print is
-//! handed over or given up ([`PrintCopy`]'s drop).
+//! - A PDF prints itself: no page is drawn into pixels, the printer gets the
+//!   document's own text and vectors (0.8.1 drew every page at 150 dpi into
+//!   the web page and called `window.print()`). With filled fields the printer
+//!   gets a copy with them, written by poppler.
+//! - A Word document's pages are painted at 150 dpi into a small PDF
+//!   (`view::office::print`, 0.8.1's `window.print()` printed the page).
+//!
+//! A copy is a private file (0600, created new, under `$XDG_RUNTIME_DIR`)
+//! removed when the print is handed over or given up ([`PrintCopy`]'s drop).
 //!
 //! Tests and the `--shot=` scenes never print: [`refuse_all`] (and the
 //! `EWE_VIEWER_NO_PRINT` variable) make [`print`] answer [`REFUSED`] before

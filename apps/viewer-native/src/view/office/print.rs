@@ -1,29 +1,19 @@
 //! Print a Word document (0.8.1: `window.print()` printed the document itself).
 //! The pages are painted on the HTML worker at 150 dpi (what 0.8.1's PDF print
 //! used), a page taller than its paper cut into sheets of the paper's height,
-//! written into a small PDF (one picture per sheet, Flate) in the runtime
-//! folder and handed to the print portal (`org.freedesktop.portal.Print`:
-//! PreparePrint shows the system's print dialog, Print takes the file). The
-//! file is unlinked once the portal holds it.
+//! written into a small PDF (one picture per sheet, Flate) in a private copy
+//! and handed to [`crate::print`] — the app's one way to the print portal, which
+//! refuses in tests and scenes and removes the copy when it is done.
 
-use std::collections::HashMap;
 use std::io::Write as _;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use ewe::iced::Task;
 use ewe_html::{Engine, MAX_TILE_PX, Rect, Tile};
-use futures_lite::StreamExt;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, MatchRule, MessageStream};
 
 /// 150 dpi over CSS's 96.
 const SCALE: f32 = 150.0 / 96.0;
 /// Points per CSS px.
 const PT: f32 = 0.75;
-
-const DESTINATION: &str = "org.freedesktop.portal.Desktop";
-const PATH: &str = "/org/freedesktop/portal/desktop";
-const PRINT: &str = "org.freedesktop.portal.Print";
 
 /// One sheet of paper: its size in points and its picture (RGBA, top to bottom).
 pub struct Sheet {
@@ -40,6 +30,9 @@ pub fn print(
     paper: Vec<f32>,
     title: String,
 ) -> Task<Result<(), String>> {
+    if crate::print::refused() {
+        return Task::done(Err(crate::print::REFUSED.into()));
+    }
     // the sheets to paint, each at most what one paint can hold
     let max_css = MAX_TILE_PX as f32 / SCALE;
     let mut cuts: Vec<(Rect, f32)> = Vec::new();
@@ -82,29 +75,18 @@ pub fn print(
             });
         }
         let pdf = pdf(&sheets);
-        let path = spool(&pdf).map_err(|e| format!("Could not print: {e}"))?;
-        let r = portal(&title, &path).await;
-        let _ = std::fs::remove_file(&path);
-        r.map_err(|e| format!("Could not print: {e}"))
+        let (copy, mut file) =
+            crate::print::private_copy().map_err(|e| format!("Could not print: {e}"))?;
+        file.write_all(&pdf)
+            .map_err(|e| format!("Could not print: {e}"))?;
+        drop(file);
+        let path = copy.path().to_path_buf();
+        // cancelled is fine; the copy goes when the portal is done with it
+        crate::print::print(title, path, Some(copy))
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("Could not print: {e}"))
     })
-}
-
-fn spool(pdf: &[u8]) -> std::io::Result<std::path::PathBuf> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let path = dir.join(format!(
-        "ewe-viewer-print-{}-{}.pdf",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    f.write_all(pdf)?;
-    Ok(path)
 }
 
 /// A PDF of one picture per sheet (RGB, Flate), the picture filling the sheet's
@@ -193,100 +175,6 @@ pub fn pdf(sheets: &[Sheet]) -> Vec<u8> {
         .as_bytes(),
     );
     out
-}
-
-fn token() -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    format!(
-        "eweviewer{}_{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
-/// The portal's Request/Response: listen on the predicted path first, call, await.
-async fn request<B>(
-    conn: &Connection,
-    method: &str,
-    token: &str,
-    body: &B,
-) -> Result<(u32, HashMap<String, OwnedValue>), String>
-where
-    B: serde::Serialize + zbus::zvariant::DynamicType,
-{
-    let rule = |path: &str| -> Result<MatchRule<'static>, String> {
-        Ok(MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .interface("org.freedesktop.portal.Request")
-            .and_then(|b| b.member("Response"))
-            .and_then(|b| b.path(path.to_string()))
-            .map_err(|e| e.to_string())?
-            .build()
-            .into_owned())
-    };
-    let sender = conn
-        .unique_name()
-        .map(|n| n.as_str().trim_start_matches(':').replace('.', "_"))
-        .unwrap_or_default();
-    let predicted = format!("{PATH}/request/{sender}/{token}");
-    let mut stream = MessageStream::for_match_rule(rule(&predicted)?, conn, Some(4))
-        .await
-        .map_err(|e| e.to_string())?;
-    let reply = conn
-        .call_method(Some(DESTINATION), PATH, Some(PRINT), method, body)
-        .await
-        .map_err(|e| e.to_string())?;
-    let handle: OwnedObjectPath = reply.body().deserialize().map_err(|e| e.to_string())?;
-    if handle.as_str() != predicted {
-        stream = MessageStream::for_match_rule(rule(handle.as_str())?, conn, Some(4))
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    let msg = stream
-        .next()
-        .await
-        .ok_or_else(|| "the print dialog closed without an answer".to_string())?
-        .map_err(|e| e.to_string())?;
-    msg.body().deserialize().map_err(|e| e.to_string())
-}
-
-/// PreparePrint (the dialog), then Print (the file). Cancelled = `Ok`.
-async fn portal(title: &str, path: &std::path::Path) -> Result<(), String> {
-    let conn = Connection::session().await.map_err(|e| e.to_string())?;
-    let t1 = token();
-    let mut opts: HashMap<&str, Value> = HashMap::new();
-    opts.insert("handle_token", Value::from(t1.clone()));
-    opts.insert("modal", Value::from(true));
-    let empty: HashMap<&str, Value> = HashMap::new();
-    let (code, results) = request(
-        &conn,
-        "PreparePrint",
-        &t1,
-        &("", title, empty.clone(), empty, opts),
-    )
-    .await?;
-    if code == 1 {
-        return Ok(());
-    }
-    if code != 0 {
-        return Err(format!("the print dialog answered {code}"));
-    }
-    let print_token: u32 = results
-        .get("token")
-        .and_then(|v| u32::try_from(v).ok())
-        .unwrap_or(0);
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let fd = zbus::zvariant::Fd::from(&file);
-    let t2 = token();
-    let mut opts: HashMap<&str, Value> = HashMap::new();
-    opts.insert("handle_token", Value::from(t2.clone()));
-    opts.insert("modal", Value::from(true));
-    opts.insert("token", Value::from(print_token));
-    let (code, _) = request(&conn, "Print", &t2, &("", title, fd, opts)).await?;
-    match code {
-        0 | 1 => Ok(()),
-        n => Err(format!("the printer answered {n}")),
-    }
 }
 
 #[cfg(test)]

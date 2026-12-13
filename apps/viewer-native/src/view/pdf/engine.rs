@@ -16,7 +16,7 @@ use ewe_poppler::{
 };
 
 use super::password::Secret;
-use super::print::PrintCopy;
+use crate::print::PrintCopy;
 
 /// Workers that draw pages.
 const DRAWERS: usize = 2;
@@ -357,7 +357,7 @@ impl Engine {
         self.call(move |w| {
             fill(&w.doc, &values);
             // made 0600 here; poppler truncates it and keeps the mode
-            let (copy, file) = super::print::private_copy()?;
+            let (copy, file) = crate::print::private_copy()?;
             drop(file);
             w.doc.save(copy.path())?;
             Ok(copy)

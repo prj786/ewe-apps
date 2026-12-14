@@ -2086,6 +2086,7 @@ dependencies = [
  "blitz-paint",
  "blitz-traits",
  "data-url",
+ "flate2",
  "parley",
  "parley_web",
  "tokio",
@@ -2097,6 +2098,7 @@ name = "ewe-look"
 version = "0.8.1-beta"
 dependencies = [
  "ewe-app-core",
+ "flate2",
  "image",
  "libewe",
  "resvg",

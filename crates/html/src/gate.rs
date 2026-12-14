@@ -9,6 +9,11 @@
 //! - everything else — `http(s):`, `file:`, `ftp:`, … — is refused and written
 //!   down ([`Gate::refused`]). The gate never fetches: it cannot reach the
 //!   network, or any file the source does not hand it, even by mistake.
+//!
+//! What it answers is looked at once more: markup (an SVG picture, plain or
+//! gzipped, from the book or a `data:` URL) nested deeper than
+//! [`crate::doc::MAX_DEPTH`] is refused — Blitz hands SVG to usvg, which recurses
+//! down the tree, and 20 000 nested `<g>`s overflowed its stack.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -88,6 +93,13 @@ impl Gate {
                 return None;
             }
         };
+        let got = match got {
+            Some(b) if !markup_ok(&b) => {
+                self.refuse(url);
+                None
+            }
+            other => other,
+        };
         if got.is_some() {
             self.answered.fetch_add(1, Ordering::Relaxed);
         }
@@ -99,6 +111,32 @@ impl Gate {
             r.push(url.to_string());
         }
     }
+}
+
+/// The most a gzipped answer is unpacked to for the look at its markup.
+const UNPACK_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Whether an answer may go to Blitz: anything that is not markup, or markup
+/// (plain or gzipped) within the depth limit.
+fn markup_ok(bytes: &[u8]) -> bool {
+    use std::io::Read;
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut out = Vec::new();
+        let read = flate2::read::GzDecoder::new(bytes)
+            .take(UNPACK_LIMIT + 1)
+            .read_to_end(&mut out);
+        return read.is_ok() && out.len() as u64 <= UNPACK_LIMIT && markup_ok(&out);
+    }
+    let start = bytes
+        .iter()
+        .position(|b| !b.is_ascii_whitespace() && !matches!(*b, 0xEF | 0xBB | 0xBF))
+        .unwrap_or(bytes.len());
+    if bytes.get(start) != Some(&b'<') {
+        return true;
+    }
+    let text = String::from_utf8_lossy(bytes);
+    crate::doc::markup_depth(&text, crate::doc::Markup::Xhtml, crate::doc::MAX_DEPTH)
+        <= crate::doc::MAX_DEPTH
 }
 
 impl NetProvider for Gate {
@@ -146,5 +184,46 @@ mod tests {
             None
         );
         assert_eq!(plain.refused(), vec!["book://book/a.css".to_string()]);
+    }
+
+    #[test]
+    fn markup_nested_too_deeply_is_refused() {
+        // an SVG of 20 000 nested <g>s (a few KB in a book's zip) would overflow
+        // usvg's recursion inside Blitz
+        let deep = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\">{}{}</svg>",
+            "<g>".repeat(20_000),
+            "</g>".repeat(20_000)
+        );
+        let svg = deep.clone();
+        let gate = Gate::with_source(
+            "book",
+            Box::new(move |u: &url::Url| match u.path() {
+                "/deep.svg" => Answer::Bytes(svg.clone().into_bytes()),
+                "/deep.svgz" => {
+                    use std::io::Write;
+                    let mut gz =
+                        flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+                    gz.write_all(svg.as_bytes()).unwrap();
+                    Answer::Bytes(gz.finish().unwrap())
+                }
+                _ => {
+                    Answer::Bytes(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><g/></svg>".to_vec())
+                }
+            }),
+        );
+        let ask = |s: &str| gate.answer(&url::Url::parse(s).expect("a URL"));
+        assert_eq!(ask("book://book/deep.svg"), None);
+        assert_eq!(ask("book://book/deep.svgz"), None);
+        assert!(ask("book://book/fine.svg").is_some());
+        // a data: URL is looked at the same way
+        let data = format!(
+            "data:image/svg+xml,{}",
+            deep.replace('<', "%3C").replace('>', "%3E")
+        );
+        assert_eq!(ask(&data), None);
+        // not markup: answered as it is
+        assert!(ask("data:text/css,p{color:red}").is_some());
+        assert_eq!(gate.refused().len(), 3);
     }
 }

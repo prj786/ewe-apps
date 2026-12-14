@@ -12,6 +12,8 @@ libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b68
 ewe-app-core = { workspace = true, default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 resvg = "0.45"
+# SVGZ unpacked with a cap before usvg sees it
+flate2 = "1"
 unicode-segmentation = "1"
 
 [dev-dependencies]

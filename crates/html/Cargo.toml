@@ -25,6 +25,8 @@ parley_web = "=0.1.0"
 parley = "0.14"
 data-url = "0.3"
 url = "2"
+# a gzipped answer (SVGZ) is unpacked, capped, for the look at its depth
+flate2 = "1"
 # answers come back as futures (an app awaits them in its own runtime)
 tokio = { version = "1", features = ["sync"] }
 

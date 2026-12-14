@@ -1773,10 +1773,12 @@ impl PdfView {
                 .on_press(Msg::OutlineToggle(path.clone()))
                 .into()
             };
-            // `.pdf-outline-link`: min-height control-sm (a zero-wide strut; a long
-            // title still wraps taller)
+            // `.pdf-outline-link`: min-height control-sm (a 1 px strut — iced drops a
+            // child of a fixed 0 size from a row; a long title still wraps taller)
             let label = row![
-                space().width(0).height(s.control_sm - 2.0 * s.space_xxs),
+                space()
+                    .width(ewe::theme::tokens().shape.border_1)
+                    .height(s.control_sm - 2.0 * s.space_xxs),
                 text(item.title.clone()).size(s.font_s).line_height(
                     ewe::iced::widget::text::LineHeight::Absolute(s.line_s.into())
                 ),

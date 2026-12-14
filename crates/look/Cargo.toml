@@ -1,0 +1,21 @@
+[package]
+name = "ewe-look"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Looking at files on libewe: syntax colours, the code view, Markdown, pictures decoded on a worker (ewe Files, ewe Viewer)"
+
+[dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+ewe-app-core = { workspace = true, default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+resvg = "0.45"
+# SVGZ unpacked with a cap before usvg sees it
+flate2 = "1"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
+tempfile = "3"

@@ -3,7 +3,7 @@
 //! `commands.rs` holds what only the viewer needs (page memory store, comics, EXIF,
 //! Trash, wallpaper, clipboard, save), `comics.rs` the archive reading.
 
-pub mod comics;
+pub use ewe_viewer_core::comics;
 pub mod commands;
 
 use ewe_app_core::AppSpec;

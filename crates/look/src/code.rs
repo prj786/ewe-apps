@@ -25,7 +25,7 @@ use ewe::iced::{
 use ewe::theme::{Theme, color};
 use ewe::{Element, Renderer};
 
-use super::highlight::Tone;
+use crate::highlight::Tone;
 
 type Paragraph = <Renderer as core_text::Renderer>::Paragraph;
 /// A colour taken from the theme's tokens (never written as a literal).
@@ -169,12 +169,19 @@ pub struct CodeView<'a> {
     doc: &'a Doc,
     key: usize,
     colored: bool,
+    /// The text size (`--text-view-size`); `font-s` when not set.
+    size: Option<f32>,
 }
 
 /// A code view of `doc` (`key` tells one document from the next: a new key
 /// starts at the top with nothing selected).
 pub fn code_view(doc: &Doc, key: usize, colored: bool) -> CodeView<'_> {
-    CodeView { doc, key, colored }
+    CodeView {
+        doc,
+        key,
+        colored,
+        size: None,
+    }
 }
 
 struct Metrics {
@@ -187,14 +194,20 @@ struct Metrics {
 }
 
 impl CodeView<'_> {
+    /// The text at `px` (ewe Viewer's size steps), lines 1.55 apart as `.tv-code` has them.
+    pub fn size(mut self, px: f32) -> Self {
+        self.size = Some(px);
+        self
+    }
+
     fn metrics(&self, advance: f32) -> Metrics {
         let s = &ewe::theme::tokens().size;
         let digits = self.doc.lines.len().max(1).to_string().len() as f32;
         // `.tv-gutter`: padding space-md space-s, right space-s; min 48px
         let gutter = (digits * advance + 2.0 * s.space_s).max(GUTTER_MIN);
         Metrics {
-            size: s.font_s,
-            line: s.line_md,
+            size: self.size.unwrap_or(s.font_s),
+            line: self.size.map_or(s.line_md, |px| (px * 1.55).round()),
             pad_y: s.space_md,
             gutter,
             // `.tv-source { padding-left: space-md }`

@@ -1,0 +1,56 @@
+[package]
+name = "ewe-viewer-next"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ewe Viewer on libewe — documents and pictures on the ewe desktop (the port; ewe-viewer-next until the switch)"
+
+[lib]
+name = "ewe_viewer_next"
+path = "src/lib.rs"
+
+# the binary = the app id = the desktop entry's StartupWMClass
+[[bin]]
+name = "ewe-viewer-next"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+ewe-app-core = { workspace = true, default-features = false }
+ewe-viewer-core = { workspace = true }
+ewe-poppler = { workspace = true }
+ewe-look = { workspace = true }
+ewe-book = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# GIO on a GLib thread: what a file is, which apps open it, launching them
+glib = "0.18"
+gio = "0.18"
+tokio = { version = "1", features = ["sync", "macros", "time"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# a PDF's password is held zeroed on drop
+zeroize = "1"
+# Word documents through Blitz, spreadsheets and CSV
+ewe-html = { workspace = true }
+ewe-office = { workspace = true }
+# print = the document itself through the print portal (org.freedesktop.portal.Print)
+zbus = "5"
+futures-lite = "2"
+flate2 = "1"
+
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
+tempfile = "3"
+# the tests write their documents: EPUBs, Word/Excel files and CBZs (zip), an old .xls (cfb), an
+# FB2 in windows-1251 (encoding_rs), an RC4-locked PDF by hand (md-5); the books gate is asked
+# about URLs (url)
+zip = { version = "9", default-features = false, features = ["deflate"] }
+cfb = "0.17"
+encoding_rs = "0.8"
+url = "2"
+md-5 = "0.10"
+# run a Task to its end in a test (the engine's jobs, the decoders)
+iced_runtime = "0.14"

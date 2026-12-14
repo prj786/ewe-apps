@@ -58,6 +58,14 @@ pub enum Lang {
     Yaml,
 }
 
+/// A file name's extension in lower case ("" when it has none).
+pub fn extension_of(name: &str) -> String {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && dot < name.len() - 1 => name[dot + 1..].to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
 /// Text longer than this is shown without colours (`body.length > 400_000`).
 pub const MAX_CHARS: usize = 400_000;
 
@@ -65,7 +73,7 @@ impl Lang {
     /// The language of a file name (`languageFor`), `None` for plain text.
     pub fn for_name(name: &str) -> Option<Lang> {
         use Lang::*;
-        let ext = crate::model::kind::extension_of(name);
+        let ext = extension_of(name);
         Some(match ext.as_str() {
             "sh" | "bash" | "zsh" | "fish" => Bash,
             "c" | "h" => C,

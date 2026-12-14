@@ -158,10 +158,39 @@ pub mod svg {
     /// icons do without, as card icons always did). On this thread — call it
     /// from a worker.
     pub fn rasterize(bytes: &[u8], fonts: bool, side: impl FnOnce(f32) -> f32) -> Option<Pixels> {
+        // SVGZ: unpacked here, capped (usvg would unpack all of it)
+        let unpacked;
+        let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
+            unpacked = gunzip_capped(bytes, SVG_LIMIT)?;
+            &unpacked[..]
+        } else {
+            bytes
+        };
+        // usvg recurses down the tree: 20 000 nested <g>s overflowed a worker's
+        // stack and took the app with it
+        if xml_depth(bytes) > MAX_DEPTH {
+            return None;
+        }
         let mut opt = usvg::Options::default();
         if fonts {
             opt.fontdb = self::fonts();
         }
+        // never a file: usvg's default reads `<image href="/any/path">` from the
+        // disk (a private file drawn, /dev/zero read to the end, a FIFO waited on).
+        // A data: picture is drawn; a data: SVG only within the depth limit.
+        opt.image_href_resolver = usvg::ImageHrefResolver {
+            resolve_data: Box::new(|mime, data, opts| {
+                let svg = !matches!(
+                    mime,
+                    "image/jpg" | "image/jpeg" | "image/png" | "image/gif" | "image/webp"
+                );
+                if svg && (data.starts_with(&[0x1f, 0x8b]) || xml_depth(&data) > MAX_DEPTH) {
+                    return None;
+                }
+                (usvg::ImageHrefResolver::default_data_resolver())(mime, data, opts)
+            }),
+            resolve_string: Box::new(|_, _| None),
+        };
         let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
         let size = tree.size();
         let long = size.width().max(size.height());
@@ -216,10 +245,88 @@ pub mod svg {
     }
 }
 
+/// The most an SVGZ unpacks to.
+const SVG_LIMIT: u64 = 64 * 1024 * 1024;
+/// Elements nested deeper than this are not drawn (usvg recurses on them).
+pub const MAX_DEPTH: usize = 512;
+
+/// Unpack gzip, at most `limit` bytes (more is `None`).
+fn gunzip_capped(bytes: &[u8], limit: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(limit + 1)
+        .read_to_end(&mut out)
+        .ok()?;
+    (out.len() as u64 <= limit).then_some(out)
+}
+
+/// How deep an XML document's elements nest, read off the markup (no parser:
+/// parsers recurse); comments, CDATA, PIs and the DOCTYPE are skipped. It stops
+/// counting just past [`MAX_DEPTH`].
+pub fn xml_depth(bytes: &[u8]) -> usize {
+    let find = |from: usize, needle: &[u8]| -> usize {
+        bytes
+            .get(from..)
+            .and_then(|r| r.windows(needle.len()).position(|w| w == needle))
+            .map_or(bytes.len(), |p| from + p + needle.len())
+    };
+    let (mut i, mut depth, mut max) = (0usize, 0usize, 0usize);
+    while let Some(lt) = bytes
+        .get(i..)
+        .and_then(|r| r.iter().position(|c| *c == b'<'))
+    {
+        i += lt;
+        let rest = &bytes[i..];
+        if rest.starts_with(b"<!--") {
+            i = find(i + 4, b"-->");
+            continue;
+        }
+        if rest.starts_with(b"<![CDATA[") {
+            i = find(i + 9, b"]]>");
+            continue;
+        }
+        if rest.starts_with(b"<!") || rest.starts_with(b"<?") {
+            i = find(i + 2, b">");
+            continue;
+        }
+        let close = rest.get(1) == Some(&b'/');
+        // the tag's end, quotes respected
+        let mut q: Option<u8> = None;
+        let mut end = bytes.len();
+        for (k, c) in rest.iter().enumerate().skip(1) {
+            match (q, *c) {
+                (Some(x), c) if c == x => q = None,
+                (Some(_), _) => {}
+                (None, b'"' | b'\'') => q = Some(*c),
+                (None, b'>') => {
+                    end = i + k + 1;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let empty = end >= 2 && bytes.get(end - 2) == Some(&b'/');
+        i = end;
+        if close {
+            depth = depth.saturating_sub(1);
+        } else if !empty {
+            depth += 1;
+            max = max.max(depth);
+            if max > MAX_DEPTH {
+                return max;
+            }
+        }
+    }
+    max
+}
+
 /// Decode on a worker.
 pub fn load(path: PathBuf, max: Option<u32>) -> Task<Decoded> {
     ewe::desktop::blocking(move || {
-        let result = decode(&path, max);
+        // a decoder that panics on a crafted file costs this picture, not the app
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(&path, max)))
+            .unwrap_or_else(|_| Err("This picture could not be read.".into()));
         Decoded { path, max, result }
     })
 }
@@ -275,6 +382,110 @@ impl Pictures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deep_svg_is_refused_not_a_crash() {
+        // 20 000 nested <g>s overflowed usvg's recursion on a 2 MiB worker
+        let deep = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{}<rect width="5" height="5"/>{}</svg>"#,
+            "<g>".repeat(20_000),
+            "</g>".repeat(20_000)
+        );
+        let drawn = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || svg::rasterize(deep.as_bytes(), false, |_| 10.0).is_some())
+            .unwrap()
+            .join()
+            .expect("the thread lived");
+        assert!(!drawn);
+        // the same hidden in a data: image inside a plain SVG
+        let inner = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">{}<rect/>{}</svg>"#,
+            "<g>".repeat(20_000),
+            "</g>".repeat(20_000)
+        );
+        let b64 = {
+            use std::io::Write;
+            let mut out = Vec::new();
+            {
+                let mut enc = Base64(&mut out);
+                enc.write_all(inner.as_bytes()).unwrap();
+            }
+            String::from_utf8(out).unwrap()
+        };
+        let outer = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><rect width="5" height="5"/><image width="5" height="5" xlink:href="data:image/svg+xml;base64,{b64}"/></svg>"#
+        );
+        let drawn = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || svg::rasterize(outer.as_bytes(), false, |_| 10.0).is_some())
+            .unwrap()
+            .join()
+            .expect("the thread lived");
+        assert!(drawn, "the outer picture is drawn without the deep one");
+        // a shallow one is drawn
+        let ok = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><g><rect width="5" height="5"/></g></svg>"#;
+        assert!(svg::rasterize(ok.as_bytes(), false, |_| 10.0).is_some());
+    }
+
+    #[test]
+    fn an_svg_never_reads_a_file() {
+        // usvg's default resolver opened <image href="/path">: a FIFO here would
+        // hang the worker for ever (and /dev/zero would be read to the end)
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        if !made.is_ok_and(|s| s.success()) {
+            return;
+        }
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><image width="5" height="5" xlink:href="{}"/><image width="5" height="5" xlink:href="/dev/zero"/></svg>"#,
+            fifo.display()
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(svg::rasterize(svg.as_bytes(), false, |_| 10.0).is_some());
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
+            "the picture waited on a file"
+        );
+    }
+
+    /// A tiny base64 writer (tests only).
+    struct Base64<'a>(&'a mut Vec<u8>);
+    impl std::io::Write for Base64<'_> {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            const T: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            for c in buf.chunks(3) {
+                let n = (u32::from(c[0]) << 16)
+                    | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+                    | u32::from(*c.get(2).unwrap_or(&0));
+                for k in 0..4 {
+                    if k <= c.len() {
+                        self.0.push(T[((n >> (18 - 6 * k)) & 63) as usize]);
+                    } else {
+                        self.0.push(b'=');
+                    }
+                }
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_depth_is_read_off_the_markup() {
+        assert_eq!(xml_depth(b"<a><b/><c>x</c></a>"), 2);
+        assert_eq!(
+            xml_depth(b"<!-- <a><a> --><?x <b>?><a q='>'><![CDATA[<c><c>]]></a>"),
+            1
+        );
+        assert_eq!(xml_depth("<g>".repeat(100_000).as_bytes()), MAX_DEPTH + 1);
+    }
 
     fn png(path: &Path, w: u32, h: u32) {
         let img = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 100, 50, 255]));

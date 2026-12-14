@@ -84,7 +84,7 @@ scripts/test-fm1.sh                      # ewe Files' org.freedesktop.FileManage
 scripts/test-player-mpris.sh             # ewe Player's MPRIS server, on a private bus
 cargo build --release -p ewe-files-app -p ewe-player -p ewe-viewer   # → target/release/<binary>
 cargo build --profile fast -p ewe-viewer # optimised, quick to link: shots and feel, never numbers
-target/release/ewe-viewer --version      # {"name":"ewe-viewer","ok":true,"product":"ewe Viewer","toolkit":"libewe 0.1.0-alpha.1","version":"0.9.0-beta"}
+target/release/ewe-viewer --version      # {"name":"ewe-viewer","ok":true,"product":"ewe Viewer","toolkit":"libewe 0.1.0-alpha.1","version":"0.9.1-beta"}
 ```
 
 The package (PKGBUILD) is plain cargo for all three, `--locked`. Measure start-up and memory

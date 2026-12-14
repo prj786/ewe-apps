@@ -1,0 +1,29 @@
+[package]
+name = "ewe-book"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# Blitz 0.3.0-beta.7 needs 1.96 (ewe-mail's spike/html-body, docs/SPIKE-HTML.md)
+rust-version = "1.96"
+description = "ewe Viewer's books without a UI toolkit: EPUB and FB2 read from the file, chapters laid out into pages by Blitz on a worker thread, painted into RGBA tiles, the network refused"
+
+[dependencies]
+# The HTML engine (docs/VIEWER-LIBEWE.md, decision "books, DOCX, Markdown"): Blitz
+# through ewe-html — the one place it is pinned, its gate (the book's files and
+# `data:`, nothing else) and its one font set. A section is laid out and painted on
+# the book's own thread; its DOM is walked through ewe-html's re-exports.
+ewe-html = { workspace = true }
+url = "2"
+# the book's files: EPUB is a zip (the same zip as ewe-viewer-core's comics)
+zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "zstd", "lzma"] }
+roxmltree = "0.21"
+percent-encoding = "2"
+encoding_rs = "0.8"
+html-escape = "0.2"
+# IDPF font obfuscation: the key is the SHA-1 of the book's identifier
+sha1 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+image = { version = "0.25", default-features = false, features = ["png"] }

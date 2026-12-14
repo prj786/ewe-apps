@@ -74,7 +74,7 @@ pub(crate) fn on_path(bin: &str) -> Option<PathBuf> {
 }
 
 /// Run a decoder with a time limit; true when it exited 0.
-fn run(mut cmd: Command) -> bool {
+pub(crate) fn run(mut cmd: Command) -> bool {
     let Ok(mut child) = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -259,3 +259,14 @@ publish → owner runs `pacman -Syu`. Old apps stay installed as orphans after t
       Open: real-device check
       (drag and drop with other apps, drives, phones, HiDPI) on the owner's machine
 - [ ] vault
+- [x] ewe Viewer and ewe Player on libewe — 2026-12-14 (0.9.0-beta; owner 2026-12-13: "start
+      viewer, mail and player ports too", 2026-12-14: "release everything that are missing"):
+      both Tauri apps replaced by native Rust apps on libewe with the same binaries, app ids,
+      desktop entries, flags, positions.json / MPRIS / music index; the package is three cargo
+      builds and drops WebKitGTK, GTK 3, Node and pnpm. Viewer: poppler + Blitz, 2.3–10× faster
+      to the first page, a sixth to a twenty-fourth of the memory (docs/VIEWER-LIBEWE.md).
+      Player: GStreamer on a Wayland sub-surface, a quarter of the CPU and memory of 0.8.1
+      (docs/PLAYER-LIBEWE.md). Drops from other apps work on Hyprland in all three (libewe #12,
+      #13). Known regressions: Kindle books (MOBI/AZW3) open the "cannot show this" page with
+      Open with; 0.8.1's small Viewer settings start at their defaults. The Tauri apps are at the
+      tag `tauri-final`. Open: real-device check on the owner's laptop

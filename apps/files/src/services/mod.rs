@@ -11,8 +11,8 @@ pub mod media;
 /// Look (phase 2d): PDF pages through poppler-glib.
 pub mod pdf;
 pub mod phone;
-/// Look (phase 2d): pictures at the size they are shown.
-pub mod picture;
+/// Look (phase 2d): pictures at the size they are shown (ewe-look's, shared with ewe Viewer).
+pub use ewe_look::picture;
 pub mod thumbs;
 pub mod tools;
 pub mod watch;

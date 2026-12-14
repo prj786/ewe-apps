@@ -17,9 +17,11 @@ name = "ewe-files-app"
 path = "src/main.rs"
 
 [dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "9fc1fe4b4134c26012a74cee5e9713a85c7a9c87" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-files-core = { workspace = true }
+# the code view, syntax colours, Markdown and picture decoding, shared with ewe Viewer
+ewe-look = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # the GLib thread: a MainContext + MainLoop for GIO (launching, volumes, mounts)
@@ -49,5 +51,5 @@ unicode-segmentation = "1"
 # the FileManager1 test calls the service on a private bus (scripts/test-fm1.sh)
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-libewe = { git = "https://github.com/prj786/libewe", rev = "9fc1fe4b4134c26012a74cee5e9713a85c7a9c87", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70", features = ["test-utils"] }
 tempfile = "3"

@@ -1,0 +1,54 @@
+[package]
+name = "ewe-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ewe Player — video and music on the ewe desktop, on libewe"
+
+[lib]
+name = "ewe_player_native"
+path = "src/lib.rs"
+
+# the binary = the app id = StartupWMClass = the MPRIS name
+[[bin]]
+name = "ewe-player"
+path = "src/main.rs"
+
+[dependencies]
+# libewe main: the rev every libewe app of the workspace pins, with the root
+# [patch.crates-io] iced_tiny_skia, softbuffer (ARGB8888) and clipboard_wayland at the same rev
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
+ewe-app-core = { workspace = true, default-features = false }
+ewe-player-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# the video: playbin3 → waylandsink on a sub-surface below the window, subtitles as
+# text through an appsink (0.21 = glib 0.18, what ewe Files' quick look links)
+gstreamer = "0.21"
+gstreamer-app = "0.21"
+gstreamer-video = "0.21"
+glib = "0.18"
+# the sub-surface: our own event queue on the app's wl_display (libewe's transfer trick)
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client"] }
+raw-window-handle = "0.6"
+rustix = { version = "1", features = ["fs"] }
+tokio = { version = "1", features = ["sync", "macros", "time"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# one instance: org.ewe.<id> on the session bus, libewe's own protocol (src/runtime.rs)
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+# album covers (embedded pictures come as bytes), a recent video's thumbnail and a link's
+# picture: decoded and cut round on a worker — the crate and formats ewe-app-core and libewe
+# already build (nothing new is compiled)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# 0.8.1's prefs, read once from WebKit's localStorage (SQLite, read-only): src/import.rs
+rusqlite = "0.43"
+
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70", features = ["test-utils"] }
+tempfile = "3"
+# tags (and an embedded cover) written into generated songs (the version the core uses)
+lofty = "0.22"

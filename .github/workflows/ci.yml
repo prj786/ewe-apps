@@ -8,91 +8,71 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # Arch, as the package and the machines the apps run on. All three apps are on
+    # libewe: they link GStreamer (base, and bad's libgstwayland for ewe Player's
+    # waylandsink), SQLite (ewe Player's one-time import), GLib/GIO and fontconfig
+    # (ewe Viewer's HTML engine); Wayland's client library through wayland-sys. The
+    # tests open PDFs through poppler-glib + cairo (dlopen), play GStreamer's test
+    # sources (videotestsrc, fakesink), lay books and documents out in the fonts
+    # installed here and read comics with bsdtar / 7z. No display, no session bus
+    # (the bus tests run on private ones below).
+    container: archlinux:base-devel
+    env:
+      CARGO_HOME: /home/builder/.cargo
+      CARGO_TERM_COLOR: always
     steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git rust pkgconf jq \
+            glib2 gstreamer gst-plugins-base-libs gst-plugins-base gst-plugins-good \
+            gst-plugins-bad-libs sqlite fontconfig wayland libxkbcommon \
+            poppler-glib cairo libarchive 7zip ffmpeg \
+            dbus python python-dbus python-gobject playerctl \
+            noto-fonts ttf-dejavu ttf-liberation
+
       - uses: actions/checkout@v4
 
-      # Tauri (ewe Player, ewe Viewer) links the webkit/gtk stack even to
-      # type-check, and the core uses GIO. ewe Files (libewe) links GStreamer
-      # (libgstreamer, libgstapp, libgstvideo: its quick look plays video and
-      # audio); Wayland, xkbcommon, Vulkan and poppler-glib it opens with
-      # dlopen, so they need nothing here. Linux build dependencies only — the
-      # apps target Arch.
-      - name: System dependencies
+      # tests that check permissions mean nothing as root: build and test as a user
+      - name: A user to build as
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            build-essential file pkg-config \
-            dbus-daemon python3-dbus python3-gi
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+          useradd -m builder
+          mkdir -p "$CARGO_HOME"
+          chown -R builder: "$GITHUB_WORKSPACE" /home/builder
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install
-        run: npx -y pnpm@11.13.0 install --frozen-lockfile
-
-      - name: Typecheck, lint, format, unit tests
-        run: |
-          npx -y pnpm@11.13.0 typecheck
-          npx -y pnpm@11.13.0 lint
-          npx -y pnpm@11.13.0 format:check
-          npx -y pnpm@11.13.0 test
-
-      # `tauri build` (the release, makepkg) refuses npm packages and Rust
-      # crates on different major.minor — this job never runs it, so a
-      # floating `^` on @tauri-apps/* once passed CI and failed the package
-      # build (ewe-sync v0.15.0-beta, 2026-10-31). Same rule, checked early.
-      - name: Tauri npm and Rust versions agree
-        run: |
-          python3 - <<'PY'
-          import re, subprocess, json
-          cargo = open("Cargo.lock").read()
-          def crate(name):
-              m = re.search(r'name = "%s"\nversion = "([^"]+)"' % re.escape(name), cargo)
-              return m.group(1) if m else None
-          out = subprocess.check_output(["npx", "-y", "pnpm@11.13.0", "--filter", "ewe-viewer", "list", "--json", "--depth", "0"], text=True)
-          deps = {}
-          for proj in json.loads(out):
-              for k in ("dependencies", "devDependencies"):
-                  deps.update({n: v["version"] for n, v in (proj.get(k) or {}).items()})
-          pairs = {"@tauri-apps/api": "tauri"}
-          for n in deps:
-              if n.startswith("@tauri-apps/plugin-"):
-                  pairs[n] = "tauri-" + n.split("/", 1)[1]
-          bad = []
-          for js, rs in pairs.items():
-              jv, rv = deps.get(js), crate(rs)
-              print(f"{js} {jv}  ·  {rs} {rv}")
-              if jv and rv and jv.split(".")[:2] != rv.split(".")[:2]:
-                  bad.append(f"{js} {jv} vs {rs} {rv}")
-          assert not bad, "major.minor differ (tauri build refuses this): " + "; ".join(bad)
-          PY
-
-      # every crate: the core, ewe-files-core, ewe Files (libewe, fetched from
-      # git at the rev Cargo.lock names) and the Tauri sides of Player and Viewer
       - name: Rust
         run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          chown -R builder: "$GITHUB_WORKSPACE" /home/builder
+          su builder -c 'set -e
+            cargo fmt --all --check
+            cargo clippy --workspace --all-targets --locked -- -D warnings
+            cargo test --workspace --locked'
+
+      # libewe's token lint (cargo-ewe, from the libewe rev the apps pin): no raw
+      # colours, sizes or durations in the apps' views
+      - name: Token lint
+        run: |
+          su builder -c 'set -e
+            rev=$(sed -n "s/^libewe = { git = \"https:\/\/github.com\/prj786\/libewe\", rev = \"\([0-9a-f]*\)\".*/\1/p" apps/files/Cargo.toml | head -1)
+            test -n "$rev"
+            cargo install --locked --git https://github.com/prj786/libewe --rev "$rev" cargo-ewe
+            for app in apps/files/src apps/viewer-native/src apps/player-native/src; do
+              "$CARGO_HOME/bin/cargo-ewe" ewe lint "$app" | tee lint.json
+              jq -e .ok lint.json > /dev/null
+            done'
 
       # a throwaway session bus: looking for phones must not start kdeconnectd,
       # and a stand-in daemon goes through list → Connect → Disconnect
-      # (skips itself without dbus/python)
       - name: Paired phones in ewe Files
-        run: scripts/test-phones.sh
+        run: su builder -c 'scripts/test-phones.sh'
+
+      # ewe Player's MPRIS server on a private bus (org.mpris.MediaPlayer2.<name>)
+      - name: MPRIS in ewe Player
+        run: su builder -c 'scripts/test-player-mpris.sh'
 
       - name: Shell syntax
         run: |
           bash -n PKGBUILD
-          bash -n scripts/test-phones.sh
-          bash -n scripts/test-fm1.sh
-          bash -n scripts/gen-icons.sh
+          for s in scripts/*.sh; do bash -n "$s"; done

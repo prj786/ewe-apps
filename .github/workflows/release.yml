@@ -16,16 +16,18 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      # makepkg runs with -d below: what the build links is installed here.
-      # webkit2gtk-4.1 + gtk3 + librsvg: ewe Player and ewe Viewer (Tauri);
-      # gstreamer + gst-plugins-base-libs: ewe Files (libewe) links libgstreamer,
-      # libgstapp and libgstvideo (its quick look plays video and audio).
+      # makepkg runs with -d below: what the build links is installed here. All
+      # three apps are on libewe (plain cargo): GStreamer (gstreamer,
+      # gst-plugins-base-libs, and gst-plugins-bad-libs' libgstwayland for ewe
+      # Player), SQLite (ewe Player's one-time import), GLib/GIO, fontconfig (ewe
+      # Viewer's HTML engine) and libwayland-client; poppler-glib, cairo and
+      # xkbcommon are opened with dlopen at run time.
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            git nodejs npm rust openssl pkgconf github-cli \
-            webkit2gtk-4.1 gtk3 librsvg \
-            gstreamer gst-plugins-base-libs
+            git rust pkgconf github-cli \
+            glib2 gstreamer gst-plugins-base-libs gst-plugins-bad-libs \
+            sqlite fontconfig wayland libxkbcommon
 
       - name: Check out the tag
         uses: actions/checkout@v4

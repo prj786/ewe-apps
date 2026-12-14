@@ -52,7 +52,7 @@ const PX: f32 = 96.0 / 72.0;
 const MATCH_TOP: f32 = 50.0; // ewe-lint: allow
 /// pdf.js' `SCROLLBAR_PADDING` and `VERTICAL_PADDING` for the fits.
 const H_PAD: f32 = 40.0; // ewe-lint: allow
-const V_PAD: f32 = 10.0; // ewe-lint: allow
+const V_PAD: f32 = 5.0; // ewe-lint: allow
 /// The toolbar's tiers (`barTier`, `tightBar`, `tinyBar`).
 const ICONS_BELOW: f32 = 760.0; // ewe-lint: allow
 const MENU_BELOW: f32 = 560.0; // ewe-lint: allow
@@ -374,7 +374,10 @@ impl PdfView {
         }
         let s = &ewe::theme::tokens().size;
         let mut h = ctx.size.height;
-        if !self.presenting {
+        if self.presenting {
+            // the window's header is hidden while presenting: the whole screen
+            h += s.bar_height;
+        } else {
             h -= toolbar::height(false);
             if self.find.open {
                 h -= s.control_sm + 2.0 * s.space_xs + 1.0;
@@ -403,8 +406,14 @@ impl PdfView {
         let stage = self.stage(ctx);
         let b = self.page_box(self.page, 1.0);
         let per_row = if self.mode == Mode::Two { 2.0 } else { 1.0 };
-        let width = ((stage.width - H_PAD * per_row) / (b.width * per_row)).max(0.05);
-        let height = ((stage.height - V_PAD) / b.height).max(0.05);
+        // pdf.js: no padding in presentation mode (`noPadding`)
+        let (h_pad, v_pad) = if self.presenting {
+            (0.0, 0.0)
+        } else {
+            (H_PAD, V_PAD)
+        };
+        let width = ((stage.width - h_pad * per_row) / (b.width * per_row)).max(0.05);
+        let height = ((stage.height - v_pad) / b.height).max(0.05);
         match self.zoom {
             Zoom::PageWidth => width,
             Zoom::PageFit => width.min(height),
@@ -588,17 +597,19 @@ impl PdfView {
         self.page_text = (page + 1).to_string();
         let scale = self.scale(ctx);
         let rows = self.rows(scale);
-        let y = rows
+        // pdf.js' scrollIntoView: a page's top (a link's spot on it) flush with
+        // the stage's top — the first page, with no spot, at the very top (where
+        // 0.8.1 left a document it opened), except at page fit, where its shots
+        // have the first page flush too
+        let row_y = rows
             .iter()
             .find(|r| r.pages.contains(&page))
-            .map_or(0.0, |r| {
-                r.y - if self.presenting {
-                    0.0
-                } else {
-                    ewe::theme::tokens().size.space_md
-                }
-            })
-            + top.map_or(0.0, |t| t * PX * scale);
+            .map_or(0.0, |r| r.y);
+        let y = match top {
+            None if page == 0 && self.zoom != Zoom::PageFit => 0.0,
+            None => row_y,
+            Some(t) => row_y + t * PX * scale,
+        };
         self.offset.1 = y.max(0.0);
         self.remember(out);
         Task::batch([
@@ -635,10 +646,9 @@ impl PdfView {
             return Task::none();
         };
         // pdf.js' scrollMatchIntoView: the hit's top MATCH_TOP px under the stage's
-        // top (`go` puts a page's top a margin under it)
+        // top (`go` puts the page's top at the stage's top)
         let px = PX * self.scale(ctx);
-        let margin = ewe::theme::tokens().size.space_md;
-        let top = rects.first().map(|r| r.y0 - (MATCH_TOP - margin) / px);
+        let top = rects.first().map(|r| r.y0 - MATCH_TOP / px);
         self.go(page, top, ctx, out)
     }
 

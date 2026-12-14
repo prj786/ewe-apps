@@ -739,6 +739,8 @@ impl ImageView {
             })
             .width(Length::Fill)
             .height(Length::Fill);
+            // clipped in a layer: a zoomed picture stays in the stage
+            let sheet = super::layer::layer(sheet);
             let mut layers = stack![sheet];
             if count > 1 && !self.slideshow && self.hover {
                 let nav = |glyph: &'static str, d: i32| {
@@ -1219,6 +1221,7 @@ impl canvas::Program<Msg, ewe::Theme> for Stage<'_> {
             let img = ewe::iced::advanced::image::Image::new(sh.handle.clone()).rotation(
                 ewe::iced::Radians(self.view.rotation as f32 * std::f32::consts::PI / 180.0),
             );
+            // clipped by the layer it is drawn in (view::layer)
             frame.draw_image(rect, img);
         }
         vec![frame.into_geometry()]

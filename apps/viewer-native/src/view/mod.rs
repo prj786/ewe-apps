@@ -7,6 +7,7 @@ pub mod book;
 pub mod comic;
 pub mod format;
 pub mod image;
+pub mod layer;
 pub mod office;
 pub mod other;
 pub mod pdf;

@@ -10,6 +10,8 @@ members = [
   "crates/html",
   "crates/office",
   "apps/files",
+  "crates/player-core",
+  "apps/player-native",
   "apps/player/src-tauri",
   "apps/viewer/src-tauri",
   "apps/viewer-native",
@@ -31,6 +33,7 @@ ewe-viewer-core = { path = "crates/viewer-core" }
 ewe-book = { path = "crates/book" }
 ewe-html = { path = "crates/html" }
 ewe-office = { path = "crates/office" }
+ewe-player-core = { path = "crates/player-core" }
 # `tauri build` refuses an npm @tauri-apps/api whose major.minor differs from the
 # tauri crate: the apps' package.json pins @tauri-apps/api to the minor Cargo.lock
 # resolves here (2.12 at the time of writing). Bump both together.
@@ -46,6 +49,10 @@ serde_json = "1"
 # way until iced ships the fixes. The rev is the one every libewe app here pins (apps/files, apps/viewer-native).
 [patch.crates-io]
 iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+# softbuffer 0.4.8 with its Wayland buffers in ARGB8888 (libewe's third_party/softbuffer,
+# README.ewe.md there): ewe Player's window is see-through where the video sub-surface
+# below it shows. Opaque windows (ewe Files) are unchanged — every pixel's alpha is 255.
+softbuffer = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
 
 [profile.release]
 codegen-units = 1

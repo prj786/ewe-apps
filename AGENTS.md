@@ -70,6 +70,17 @@ crates/{html,book,office}           ewe-html (the ONE Blitz engine, pinned there
                                     CFIs, pages cut between lines, on its own thread), ewe-office (DOCX →
                                     HTML pages; xlsx/xlsm through calamine, .ods/.xls/csv by our readers;
                                     SheetJS's number formats). Nothing parses past 512 nested elements
+crates/player-core                  ewe-player-core: ewe Player's back end, no UI toolkit (library, subs,
+                                    playlist, folder, probe, shots, recents, userdirs, support, links,
+                                    inhibit, MPRIS with a callback) + the page's rules ported from
+                                    @ewe/shared (media, languages, failure, encodings); the Tauri Player
+                                    re-exports it
+apps/player-native                  ewe Player on libewe, the port in progress (package + binary
+                                    `ewe-player-next` until the switch): docs/PLAYER-LIBEWE.md (the
+                                    plan, the contract inventory, the merged architecture, the known
+                                    differences, the measurements, the phase-4 switch checklist);
+                                    scripts/player-{fixture,shots,side,measure}.sh + player-scenes.md,
+                                    scripts/test-player-mpris.sh (MPRIS on a private bus)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)

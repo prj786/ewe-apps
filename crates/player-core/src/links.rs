@@ -13,10 +13,9 @@
 //! Separate video + audio files only (no manifest) would need a remux and are reported as
 //! `unplayable` (the page offers mpv); DRM is reported as `drm`.
 
-use std::io::Read;
-use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -47,6 +46,11 @@ pub struct ResolvedLink {
     pub problem: Option<String>,
     pub message: Option<String>,
     pub entries: Vec<LinkEntry>,
+    /// What the site wants the player to send with the stream (yt-dlp's `http_headers` of
+    /// the chosen format: `User-Agent`, `Referer`) — for the native player's HTTP source;
+    /// not sent to the Tauri page (WebKit sends its own).
+    #[serde(skip)]
+    pub headers: Vec<(String, String)>,
 }
 
 impl ResolvedLink {
@@ -70,6 +74,41 @@ impl ResolvedLink {
             ..Default::default()
         }
     }
+}
+
+/// `@ewe/shared` `links.ts`, for the native app: "youtube.com" for a link (the www.
+/// dropped); the text itself when it is not a URL.
+pub fn link_host(url: &str) -> String {
+    host_of(url).unwrap_or_else(|| url.to_string())
+}
+
+/// A link that already is media (by its path's extension, or a streaming scheme): it
+/// plays as it is, no yt-dlp. `…/watch?v=…` and other pages are not.
+pub fn is_direct_media_url(url: &str) -> bool {
+    direct_route(url).is_some()
+}
+
+/// Links in dropped or pasted text: one per line (`text/uri-list` comments skipped).
+pub fn links_in_text(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && crate::media::is_remote_url(l))
+        .map(str::to_string)
+        .collect()
+}
+
+/// How long a resolved stream URL is trusted before asking yt-dlp again (YouTube's last
+/// ~6 h).
+pub const LINK_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// The answer for a link that plays as it is (no need to ask yt-dlp).
+pub fn direct_link(url: &str, route: &str) -> ResolvedLink {
+    ResolvedLink::direct(url, route)
+}
+
+/// The answer when asking failed outright.
+pub fn failed_link(url: &str, message: &str) -> ResolvedLink {
+    ResolvedLink::problem("failed", url, "error", Some(message.to_string()))
 }
 
 const MEDIA_EXTENSIONS: &[&str] = &[
@@ -136,7 +175,7 @@ pub fn content_type_route(content_type: &str) -> Option<&'static str> {
 
 /// What the link answers (`curl`, ≤ 6 s, redirects followed); None when it does not answer.
 fn content_type_of(url: &str) -> Option<String> {
-    let out = run_with_timeout(
+    let out = crate::proc::run_with_timeout(
         Command::new("curl").args([
             "-sS",
             "-L",
@@ -158,56 +197,6 @@ fn content_type_of(url: &str) -> Option<String> {
     .ok()?;
     let ct = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.success && !ct.is_empty()).then_some(ct)
-}
-
-struct Output {
-    success: bool,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-}
-
-/// Run a command, reading its output on threads (yt-dlp's JSON can be megabytes); kill it
-/// after `limit`.
-fn run_with_timeout(cmd: &mut Command, limit: Duration) -> Result<Output, String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let mut out = child.stdout.take();
-    let mut err = child.stderr.take();
-    let read_out = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(o) = out.as_mut() {
-            let _ = o.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let read_err = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(e) = err.as_mut() {
-            let _ = e.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("timeout".into());
-            }
-        }
-    };
-    Ok(Output {
-        success: status.success(),
-        stdout: read_out.join().unwrap_or_default(),
-        stderr: read_err.join().unwrap_or_default(),
-    })
 }
 
 /// yt-dlp's last `ERROR:` line → a problem and a sentence for people (its CLI advice cut).
@@ -335,12 +324,12 @@ fn complete(group: &[&Value], needs_video: bool, needs_audio: bool) -> bool {
         && (!needs_audio || group.iter().any(|f| has_audio(f)))
 }
 
-fn best_manifest(
-    formats: &[&Value],
+fn best_manifest<'a>(
+    formats: &[&'a Value],
     protocol: impl Fn(&str) -> bool,
     needs_video: bool,
     needs_audio: bool,
-) -> Option<String> {
+) -> Option<(String, &'a Value)> {
     let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
     for f in formats
         .iter()
@@ -359,15 +348,15 @@ fn best_manifest(
         .into_iter()
         .filter(|(_, g)| complete(g, needs_video, needs_audio))
         .max_by_key(|(_, g)| g.iter().map(|f| rank(f)).max())
-        .map(|(m, _)| m)
+        .and_then(|(m, g)| Some((m, g.into_iter().max_by_key(|f| rank(f))?)))
 }
 
-fn best_single(
-    formats: &[&Value],
+fn best_single<'a>(
+    formats: &[&'a Value],
     protocol: impl Fn(&str) -> bool,
     needs_video: bool,
     needs_audio: bool,
-) -> Option<String> {
+) -> Option<(String, &'a Value)> {
     formats
         .iter()
         .copied()
@@ -375,7 +364,24 @@ fn best_single(
         .filter(|f| complete(&[f], needs_video, needs_audio))
         .filter(|f| web_url(f, "url").is_some())
         .max_by_key(|f| rank(f))
-        .and_then(|f| web_url(f, "url"))
+        .and_then(|f| Some((web_url(f, "url")?, f)))
+}
+
+/// yt-dlp's `http_headers` for `format` (else the answer's own): the ones a site checks
+/// on a stream — `User-Agent` and `Referer`.
+fn headers_of(format: &Value, info: &Value) -> Vec<(String, String)> {
+    let from = |v: &Value| v.get("http_headers").and_then(Value::as_object).cloned();
+    let Some(h) = from(format).or_else(|| from(info)) else {
+        return Vec::new();
+    };
+    h.iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("user-agent") || k.eq_ignore_ascii_case("referer"))
+        .filter_map(|(k, v)| {
+            let v = v.as_str()?.trim();
+            // a header value is one line
+            (!v.is_empty() && !v.contains(['\r', '\n'])).then(|| (k.clone(), v.to_string()))
+        })
+        .collect()
 }
 
 fn is_hls(p: &str) -> bool {
@@ -496,10 +502,11 @@ pub fn pick(info: &Value, link: &str) -> ResolvedLink {
                 best_manifest(&formats, is_dash, needs_video, needs_audio).map(|u| (u, "dash"))
             });
         match chosen {
-            Some((url, route)) => ResolvedLink {
+            Some(((url, format), route)) => ResolvedLink {
                 kind: "stream".into(),
                 url,
                 route: Some(route.into()),
+                headers: headers_of(format, info),
                 ..Default::default()
             },
             None if drm => ResolvedLink::problem("page", link, "drm", None),
@@ -515,8 +522,11 @@ pub fn pick(info: &Value, link: &str) -> ResolvedLink {
 
 /// yt-dlp `-J` on a page: Ok(json) or Err((problem, sentence)).
 fn ask_ytdlp(bin: &Path, url: &str) -> Result<Value, (&'static str, String)> {
-    let out = run_with_timeout(
+    let out = crate::proc::run_with_timeout(
         Command::new(bin).args([
+            // the owner's yt-dlp config (cookies from a browser, an output template…) is
+            // not ours to pick up
+            "--ignore-config",
             "-J",
             "--no-playlist",
             "--flat-playlist",
@@ -578,29 +588,22 @@ pub fn resolve(url: &str) -> ResolvedLink {
 }
 
 /// Run a program detached from the player (its exit is reaped on a thread, never waited for).
-fn spawn_detached(program: &Path, args: &[&str]) -> Result<(), String> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("{}: {e}", program.display()))?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+/// The browser for "Open in ewe Browser": `ewe-web` (ewe's browser since decision 88),
+/// else `ewe-browser` (the Electron one), else `xdg-open` (the default browser).
+pub fn browser_command(find: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
+    ["ewe-web", "ewe-browser"]
+        .iter()
+        .find_map(|name| find(name))
+        .unwrap_or_else(|| "xdg-open".into())
 }
 
-/// The page in ewe Browser (or the default browser when ewe Browser is not there).
+/// The page in ewe's browser (or the default browser when neither ewe browser is there).
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !is_web(url) {
         return Err("not a web address".into());
     }
-    match crate::support::find_on_path("ewe-browser") {
-        Some(browser) => spawn_detached(&browser, &[url]),
-        None => spawn_detached(Path::new("xdg-open"), &[url]),
-    }
+    let program = browser_command(crate::support::find_on_path);
+    crate::proc::spawn_detached(&program, &[url])
 }
 
 /// A link or a file in mpv (which finds the video on a page with the same yt-dlp).
@@ -617,13 +620,30 @@ pub fn open_in_mpv(target: &str) -> Result<(), String> {
     }
     args.push("--");
     args.push(target);
-    spawn_detached(&mpv, &args)
+    crate::proc::spawn_detached(&mpv, &args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_browser_is_ewe_web_then_ewe_browser_then_xdg_open() {
+        let has = |names: &'static [&'static str]| {
+            move |n: &str| names.contains(&n).then(|| format!("/usr/bin/{n}").into())
+        };
+        assert_eq!(
+            browser_command(has(&["ewe-web", "ewe-browser"])),
+            PathBuf::from("/usr/bin/ewe-web")
+        );
+        assert_eq!(
+            browser_command(has(&["ewe-browser"])),
+            PathBuf::from("/usr/bin/ewe-browser")
+        );
+        assert_eq!(browser_command(has(&[])), PathBuf::from("xdg-open"));
+        assert!(open_in_browser("file:///home/me/a.mp4").is_err());
+    }
 
     const PAGE: &str = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
 
@@ -704,6 +724,48 @@ mod tests {
         let r = pick(&info, PAGE);
         assert_eq!(r.route.as_deref(), Some("progressive"));
         assert_eq!(r.url, "https://rr1.googlevideo.com/18");
+    }
+
+    #[test]
+    fn the_site_s_user_agent_and_referer_go_with_the_stream() {
+        let ua = "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0.0.0 Safari/537.36";
+        let mut info = youtube();
+        for f in info["formats"].as_array_mut().unwrap() {
+            f["http_headers"] = json!({
+                "User-Agent": ua,
+                "Accept": "*/*",
+                "Accept-Language": "en-us,en;q=0.5",
+                "Sec-Fetch-Mode": "navigate",
+                "Referer": "https://www.youtube.com/"
+            });
+        }
+        let r = pick(&info, PAGE);
+        assert_eq!(r.route.as_deref(), Some("hls"));
+        let mut h = r.headers.clone();
+        h.sort();
+        assert_eq!(
+            h,
+            vec![
+                (
+                    "Referer".to_string(),
+                    "https://www.youtube.com/".to_string()
+                ),
+                ("User-Agent".to_string(), ua.to_string())
+            ]
+        );
+        // never in what the Tauri page reads
+        assert!(serde_json::to_value(&r).unwrap().get("headers").is_none());
+        // the answer's own headers when the format has none; a value with a line break is
+        // dropped
+        let info = json!({"title": "x", "url": "https://cdn.example/a.mp4", "protocol": "https",
+            "vcodec": "avc1", "acodec": "mp4a.40.2",
+            "http_headers": {"User-Agent": "ua\r\nX-Evil: 1", "Referer": "https://example.com/"}});
+        let r = pick(&info, PAGE);
+        assert_eq!(r.kind, "stream");
+        assert_eq!(
+            r.headers,
+            vec![("Referer".to_string(), "https://example.com/".to_string())]
+        );
     }
 
     #[test]

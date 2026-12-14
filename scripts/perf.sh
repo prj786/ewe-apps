@@ -10,6 +10,10 @@
 #   PERF_MARK   the mark that ends a run (default: painted, page:painted or page:ready)
 #   PERF_LIMIT  seconds to wait for it (default 20)
 #
+# HOME is the caller's: run it as `HOME=<fixture> scripts/perf.sh …`. ewe Player plays
+# sound unless told not to — pass EWE_PLAYER_AUDIO=fake (and GST_PLUGIN_FEATURE_RANK with
+# every audio sink at NONE): both reach the app. ewe Player's mark: first-frame.
+#
 # Marks: ewe Files (libewe) — main, window, listed, painted (the first folder is in,
 # and drawn). The Tauri apps — main (Rust main), setup, window, setup-done, page:script
 # (the page's module ran), page:ready (ewe Viewer: the picture or the first PDF page is
@@ -30,6 +34,8 @@ for i in $(seq 1 "$runs"); do
   rt=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ewe-perf.XXXXXX"); chmod 700 "$rt"
   env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$rt" WLR_BACKENDS=headless WLR_RENDERER=pixman \
     WLR_LIBINPUT_NO_DEVICES=1 LANG="${LANG:-C.UTF-8}" "${cfg_env[@]}" EWE_APPS_TRACE=1 \
+    ${EWE_PLAYER_AUDIO:+EWE_PLAYER_AUDIO="$EWE_PLAYER_AUDIO"} \
+    ${GST_PLUGIN_FEATURE_RANK:+GST_PLUGIN_FEATURE_RANK="$GST_PLUGIN_FEATURE_RANK"} \
     LOG="$work/run-$i.log" MARK="$mark" LIMIT="$limit" \
     dbus-run-session -- cage -- bash -c '
       t0=$(date +%s%3N)

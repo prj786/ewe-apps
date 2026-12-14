@@ -588,16 +588,14 @@ pub fn resolve(url: &str) -> ResolvedLink {
 }
 
 /// Run a program detached from the player (its exit is reaped on a thread, never waited for).
-/// The browser for "Open in ewe Browser": `ewe-web` (ewe's browser since decision 88),
-/// else `ewe-browser` (the Electron one), else `xdg-open` (the default browser).
+/// The browser for "Open in ewe Web": `ewe-web` (ewe's browser since decision 88, the
+/// only one since ewe 0.57.1 retired the Electron `ewe-browser`), else `xdg-open` (the
+/// default browser).
 pub fn browser_command(find: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
-    ["ewe-web", "ewe-browser"]
-        .iter()
-        .find_map(|name| find(name))
-        .unwrap_or_else(|| "xdg-open".into())
+    find("ewe-web").unwrap_or_else(|| "xdg-open".into())
 }
 
-/// The page in ewe's browser (or the default browser when neither ewe browser is there).
+/// The page in ewe Web (or the default browser when ewe Web is not there).
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !is_web(url) {
         return Err("not a web address".into());
@@ -629,7 +627,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_browser_is_ewe_web_then_ewe_browser_then_xdg_open() {
+    fn the_browser_is_ewe_web_then_xdg_open() {
         let has = |names: &'static [&'static str]| {
             move |n: &str| names.contains(&n).then(|| format!("/usr/bin/{n}").into())
         };
@@ -637,9 +635,10 @@ mod tests {
             browser_command(has(&["ewe-web", "ewe-browser"])),
             PathBuf::from("/usr/bin/ewe-web")
         );
+        // the retired Electron browser is never asked for (ewe 0.57.1 replaces it)
         assert_eq!(
             browser_command(has(&["ewe-browser"])),
-            PathBuf::from("/usr/bin/ewe-browser")
+            PathBuf::from("xdg-open")
         );
         assert_eq!(browser_command(has(&[])), PathBuf::from("xdg-open"));
         assert!(open_in_browser("file:///home/me/a.mp4").is_err());

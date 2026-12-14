@@ -610,7 +610,7 @@ impl Player {
         for a in &f.actions {
             let (label, glyph_name) = match a {
                 FailureAction::OpenWith if !remote => ("Open with another app", "external-link"),
-                FailureAction::Browser if web => ("Open in ewe Browser", "globe"),
+                FailureAction::Browser if web => ("Open in ewe Web", "globe"),
                 FailureAction::Mpv if mpv => ("Open in mpv", "film"),
                 FailureAction::Retry => ("Try again", "rotate-cw"),
                 _ => continue,

@@ -17,7 +17,7 @@ name = "ewe-files-app"
 path = "src/main.rs"
 
 [dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-files-core = { workspace = true }
 # the code view, syntax colours, Markdown and picture decoding, shared with ewe Viewer
@@ -51,5 +51,5 @@ unicode-segmentation = "1"
 # the FileManager1 test calls the service on a private bus (scripts/test-fm1.sh)
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3", features = ["test-utils"] }
 tempfile = "3"

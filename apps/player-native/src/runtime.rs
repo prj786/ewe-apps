@@ -1,4 +1,4 @@
-//! The app runtime, app-side: libewe's `ewe::app::run` (libewe main `0fa4886`,
+//! The app runtime, app-side: libewe's `ewe::app::run` (libewe main, the rev the workspace pins,
 //! `crates/libewe/src/app/mod.rs`) with one difference — **the main window is
 //! transparent**: `window::Settings.transparent` and a clear background, so the video's
 //! sub-surface below the window shows through wherever the view draws nothing (the
@@ -10,8 +10,12 @@
 //! JSON, one instance (`org.ewe.<id>` → `org.ewe.App1.Activate(argv, cwd)` at
 //! `/org/ewe/App`, the same protocol), the live theme, the shortcut map, a focus scope
 //! around the view, the main window's size remembered (`window.json` in the app's state
-//! folder). What this copy cannot do (libewe keeps it crate-private): drops from other
-//! apps (`transfer::attach`), and a key that closed a menu reaching no shortcut
+//! folder), and drops from other apps as libewe's runtime arranges them: iced's text
+//! clipboard served by libewe's transfer worker (`transfer::serve_text_clipboard`, before
+//! the window opens — the app's ONE `wl_data_device`, which Hyprland needs to hand it a
+//! drag) and the window attached to that worker (`transfer::attach` / `detach`; the worker
+//! refuses drags over a window it was not told about). What this copy cannot do (libewe
+//! keeps it crate-private): a key that closed a menu reaching no shortcut
 //! (`shortcuts::take_spent`) — the player's Esc shortcut checks its menus itself, and a
 //! bar menu closed by Esc notes the press ([`presses`]) so the same Esc does not also leave
 //! fullscreen or the mini window.
@@ -96,6 +100,10 @@ pub fn run<A: App>() -> iced::Result {
             single::Claim::NoBus => {}
         }
     }
+    // iced's text clipboard from libewe's transfer worker, before the window connects
+    // one: the app's only data device, so drags from other apps reach it on Hyprland
+    // (which offers a drag to a client's FIRST data device only)
+    ewe::transfer::serve_text_clipboard();
     let mut daemon = iced::daemon(
         move || boot::<A>(args.clone(), settings.clone()),
         update::<A>,
@@ -178,9 +186,12 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             r.core.window_size = size;
             r.core.windows = vec![Window::new(id, MAIN, size)];
             let w = r.core.windows[0].clone();
-            r.app.window_opened(&r.core, &w).map(Message::App)
+            // the window's Wayland surface to the transfer worker: drops from other apps
+            let attach = ewe::transfer::attach(id).discard();
+            Task::batch([attach, r.app.window_opened(&r.core, &w).map(Message::App)])
         }
         Message::Closed(id) => {
+            ewe::transfer::detach(id);
             let Some(w) = r.core.window(id).cloned() else {
                 return Task::none();
             };

@@ -1087,8 +1087,7 @@ dependencies = [
 [[package]]
 name = "clipboard_wayland"
 version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "003f886bc4e2987729d10c1db3424e7f80809f3fc22dbc16c685738887cb37b8"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "smithay-clipboard",
 ]
@@ -1999,7 +1998,7 @@ dependencies = [
 [[package]]
 name = "ewe-conf"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "indexmap 2.14.2",
  "libc",
@@ -2014,7 +2013,7 @@ dependencies = [
 [[package]]
 name = "ewe-desktop"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "ewe-conf",
  "fluent-bundle",
@@ -2195,7 +2194,7 @@ dependencies = [
 [[package]]
 name = "ewe-theme"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "indexmap 2.14.2",
 ]
@@ -2203,7 +2202,7 @@ dependencies = [
 [[package]]
 name = "ewe-tokens"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "ewe-theme",
  "notify 8.2.2",
@@ -3638,7 +3637,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -4481,8 +4480,9 @@ dependencies = [
 [[package]]
 name = "libewe"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
+ "clipboard_wayland",
  "ewe-desktop",
  "ewe-tokens",
  "iced",
@@ -7402,7 +7402,7 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.8"
-source = "git+https://github.com/prj786/libewe?rev=0fa4886d8cf258ae1b685c9a046bfd515d5e91ac#0fa4886d8cf258ae1b685c9a046bfd515d5e91ac"
+source = "git+https://github.com/prj786/libewe?rev=e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3#e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3"
 dependencies = [
  "as-raw-xcb-connection",
  "bytemuck",

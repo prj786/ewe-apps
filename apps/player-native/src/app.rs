@@ -874,8 +874,6 @@ impl App for Player {
             Message::Handles(display, surface) => {
                 video::session::DISPLAY.store(display as u64, std::sync::atomic::Ordering::Relaxed);
                 self.handles = Some((display, surface));
-                // drops from other apps, on the same connection (libewe ask 1)
-                crate::playlist::drop::attach(display);
                 // a video asked for before the window was up starts now
                 if self.page() == Page::Video
                     && self.video.session.is_none()

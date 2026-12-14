@@ -3,33 +3,16 @@
 //! that is a URL) and its `onTextDrop` (a link dropped as text): "Drop to play" while a
 //! drag hovers, and the drop opens what it carries as a new queue (`openTargets(…, false)`).
 //!
-//! libewe has this (`ewe::transfer`), but its worker learns a window only from libewe's
-//! own runtime (`transfer::attach` is crate-private), and the Player runs an app-side copy
-//! of that runtime for its transparent window (libewe ask 1). So this is the same
-//! arrangement, small and app-side: one thread with its own event queue on the app's
-//! `wl_display` (taken from the window's raw handle, like the video host), its own seat
-//! binding and `wl_data_device`. It only takes drops — no drags out, no clipboard (iced's
-//! text clipboard keeps its own device, untouched). A drop is read on that thread with a
-//! deadline, never on the UI thread; a drag that offers neither `text/uri-list` nor text
-//! is refused. The day the Player runs on `ewe::app::run`, `transfer::drops()` replaces it.
-
-use std::collections::HashMap;
-use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+//! The drags come from libewe's transfer worker (`ewe::transfer::drops()`): the app's one
+//! `wl_data_device` — the runtime serves iced's text clipboard from it and attaches the
+//! window to it (`runtime.rs`) — which reads a drop off the UI thread with a deadline and
+//! refuses a drag that offers neither files nor text. Files arrive as paths; a browser's
+//! link (a `text/uri-list` without files) and dropped text arrive as text, which [`parse`]
+//! reads for links and paths. Never a data device of the Player's own: Hyprland offers a
+//! drag (and the selection) to a client's FIRST data device only.
 
 use ewe::iced::Subscription;
-use ewe::iced::futures::SinkExt;
-use ewe::transfer::formats;
-use tokio::sync::mpsc;
-use wayland_client::backend::ObjectId;
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::wl_data_device_manager::DndAction;
-use wayland_client::protocol::{
-    wl_data_device, wl_data_device_manager, wl_data_offer, wl_registry, wl_seat,
-};
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
+use ewe::transfer::{DropEvent, Payload, formats};
 
 /// What the window hears about a drag.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,77 +26,48 @@ pub enum Event {
     },
 }
 
-/// How long a source gets to hand over what it dropped.
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// The most a drop may carry (a list of paths or a link, not the files).
-const MAX_READ: usize = 4 * 1024 * 1024;
-
-static STARTED: AtomicBool = AtomicBool::new(false);
-#[allow(clippy::type_complexity)]
-static CHANNEL: LazyLock<(
-    mpsc::UnboundedSender<Event>,
-    Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
-)> = LazyLock::new(|| {
-    let (tx, rx) = mpsc::unbounded_channel();
-    (tx, Mutex::new(Some(rx)))
-});
-
-/// Start listening for drops on the app's Wayland connection (once; the window's raw
-/// `wl_display`, from `Message::Handles`).
-pub fn attach(display: usize) {
-    if display == 0 || STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let tx = CHANNEL.0.clone();
-    let spawned = std::thread::Builder::new()
-        .name("ewe-player-drops".into())
-        .spawn(move || {
-            if let Err(e) = run(display, tx) {
-                eprintln!("ewe-player: no drops from other apps: {e}");
-            }
-        });
-    if spawned.is_err() {
-        STARTED.store(false, Ordering::SeqCst);
-    }
-}
-
 /// The drops, for the app's subscription.
 pub fn subscription() -> Subscription<Event> {
-    Subscription::run(stream)
+    ewe::transfer::drops().filter_map(event)
 }
 
-fn stream() -> impl ewe::iced::futures::Stream<Item = Event> {
-    ewe::iced::stream::channel(
-        8,
-        async |mut out: ewe::iced::futures::channel::mpsc::Sender<Event>| {
-            let rx = CHANNEL.1.lock().ok().and_then(|mut g| g.take());
-            let Some(mut rx) = rx else {
-                return std::future::pending().await;
-            };
-            while let Some(e) = rx.recv().await {
-                if out.send(e).await.is_err() {
-                    break;
-                }
+/// What the window hears of a drag over it: the hint while one it can take is over it,
+/// what a drop carries (or only the hint's end when it carried nothing to play).
+pub fn event(e: DropEvent) -> Option<Event> {
+    match e {
+        DropEvent::Enter { mimes, .. } => formats::pick_mime(&mimes).map(|_| Event::Hover(true)),
+        DropEvent::Motion { .. } => None,
+        DropEvent::Leave { .. } => Some(Event::Hover(false)),
+        DropEvent::Drop { payload, .. } => Some(dropped(&payload)),
+    }
+}
+
+/// What a drop carries: its files as paths, its text read for links and paths.
+pub fn dropped(payload: &Payload) -> Event {
+    let mut paths: Vec<String> = Vec::new();
+    for p in &payload.paths {
+        let p = p.to_string_lossy().into_owned();
+        if !paths.contains(&p) {
+            paths.push(p);
+        }
+    }
+    let mut urls = Vec::new();
+    if let Some(text) = &payload.text {
+        let (more, links) = parse(formats::TEXT_PLAIN, text.as_bytes());
+        for p in more {
+            if !paths.contains(&p) {
+                paths.push(p);
             }
-        },
-    )
-}
-
-/// The types we read, best first: files and links as a list, then text (a link, or
-/// paths one per line).
-const WANTED: &[&str] = &[
-    formats::URI_LIST,
-    formats::TEXT_UTF8,
-    formats::TEXT_PLAIN,
-    formats::UTF8_STRING,
-];
-
-/// The type to ask a drag for, if it offers one we read.
-pub fn pick(offered: &[String]) -> Option<&'static str> {
-    WANTED
-        .iter()
-        .find(|w| offered.iter().any(|m| m == *w))
-        .copied()
+        }
+        urls = links;
+    }
+    if crate::video::debug() {
+        eprintln!("ewe-player: a drop: {paths:?} {urls:?}");
+    }
+    if paths.is_empty() && urls.is_empty() {
+        return Event::Hover(false);
+    }
+    Event::Dropped { paths, urls }
 }
 
 /// What a drop carries, read by its type: `file:` URIs and absolute paths are paths,
@@ -151,244 +105,6 @@ pub fn parse(mime: &str, bytes: &[u8]) -> (Vec<String>, Vec<String>) {
     (paths, urls)
 }
 
-/// What an offer said it carries (its `offer` events come right after `data_offer`).
-struct Offer {
-    mimes: Vec<String>,
-}
-
-struct State {
-    conn: Connection,
-    tx: mpsc::UnboundedSender<Event>,
-    /// offers announced, by id, until they are entered, dropped or left
-    offers: HashMap<ObjectId, Offer>,
-    /// the drag over the window: its offer and the type asked for
-    over: Option<(wl_data_offer::WlDataOffer, Option<&'static str>)>,
-    version: u32,
-}
-
-impl State {
-    fn forget(&mut self, offer: &wl_data_offer::WlDataOffer) {
-        self.offers.remove(&offer.id());
-        offer.destroy();
-    }
-
-    fn take_drop(&mut self) {
-        let Some((offer, mime)) = self.over.take() else {
-            return;
-        };
-        let _ = self.tx.send(Event::Hover(false));
-        let Some(mime) = mime else {
-            self.forget(&offer);
-            return;
-        };
-        let read = read_offer(&self.conn, &offer, mime);
-        if crate::video::debug() {
-            let got = read
-                .as_ref()
-                .map(|b| String::from_utf8_lossy(b).into_owned());
-            eprintln!("ewe-player: a drop as {mime}: {got:?}");
-        }
-        if self.version >= 3 {
-            offer.finish();
-        }
-        self.forget(&offer);
-        match read {
-            Ok(bytes) => {
-                let (paths, urls) = parse(mime, &bytes);
-                if !paths.is_empty() || !urls.is_empty() {
-                    let _ = self.tx.send(Event::Dropped { paths, urls });
-                }
-            }
-            Err(e) => eprintln!("ewe-player: could not read a drop: {e}"),
-        }
-    }
-}
-
-/// Ask the source for `mime` and read it to the end, with a deadline.
-fn read_offer(
-    conn: &Connection,
-    offer: &wl_data_offer::WlDataOffer,
-    mime: &str,
-) -> Result<Vec<u8>, String> {
-    let (mut reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
-    offer.receive(mime.to_string(), std::os::fd::AsFd::as_fd(&writer));
-    drop(writer);
-    conn.flush().map_err(|e| e.to_string())?;
-    rustix::fs::fcntl_setfl(&reader, rustix::fs::OFlags::NONBLOCK).map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + READ_TIMEOUT;
-    let mut out = Vec::new();
-    let mut buf = [0u8; 16 * 1024];
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => return Ok(out),
-            Ok(n) => {
-                out.extend_from_slice(&buf[..n]);
-                if out.len() > MAX_READ {
-                    return Err("the drop is too large".into());
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if Instant::now() > deadline {
-                    return Err("the source did not answer".into());
-                }
-                std::thread::sleep(Duration::from_millis(5)); // ewe-lint: allow
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-}
-
-fn run(display: usize, tx: mpsc::UnboundedSender<Event>) -> Result<(), String> {
-    use wayland_client::backend::Backend;
-    // SAFETY: `display` is the live `wl_display` winit opened for the window (its raw
-    // handle); winit keeps it open for the life of the process.
-    let backend = unsafe { Backend::from_foreign_display(display as *mut _) };
-    let conn = Connection::from_backend(backend);
-    let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
-    let qh = queue.handle();
-    let seat: wl_seat::WlSeat = globals
-        .bind(&qh, 1..=1, ())
-        .map_err(|e| format!("no seat: {e}"))?;
-    let manager: wl_data_device_manager::WlDataDeviceManager = globals
-        .bind(&qh, 1..=3, ())
-        .map_err(|e| format!("no data device manager: {e}"))?;
-    let version = manager.version();
-    let _device = manager.get_data_device(&seat, &qh, ());
-    if crate::video::debug() {
-        eprintln!("ewe-player: listening for drops (wl_data_device_manager v{version})");
-    }
-    let mut state = State {
-        conn: conn.clone(),
-        tx,
-        offers: HashMap::new(),
-        over: None,
-        version,
-    };
-    loop {
-        queue
-            .blocking_dispatch(&mut state)
-            .map_err(|e| e.to_string())?;
-        if state.tx.is_closed() {
-            return Ok(());
-        }
-    }
-}
-
-impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
-    fn event(
-        _: &mut Self,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<wl_seat::WlSeat, ()> for State {
-    fn event(
-        _: &mut Self,
-        _: &wl_seat::WlSeat,
-        _: wl_seat::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
-    fn event(
-        _: &mut Self,
-        _: &wl_data_device_manager::WlDataDeviceManager,
-        _: wl_data_device_manager::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<wl_data_offer::WlDataOffer, ()> for State {
-    fn event(
-        state: &mut Self,
-        offer: &wl_data_offer::WlDataOffer,
-        event: wl_data_offer::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_data_offer::Event::Offer { mime_type } = event
-            && let Some(o) = state.offers.get_mut(&offer.id())
-        {
-            o.mimes.push(mime_type);
-        }
-    }
-}
-
-impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
-    fn event(
-        state: &mut Self,
-        _: &wl_data_device::WlDataDevice,
-        event: wl_data_device::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match event {
-            wl_data_device::Event::DataOffer { id } => {
-                state.offers.insert(id.id(), Offer { mimes: Vec::new() });
-            }
-            wl_data_device::Event::Enter { serial, id, .. } => {
-                if let Some((old, _)) = state.over.take() {
-                    state.forget(&old);
-                }
-                let Some(offer) = id else {
-                    return;
-                };
-                let offered = state.offers.get(&offer.id()).map(|o| o.mimes.clone());
-                let mime = offered.as_deref().and_then(pick);
-                if crate::video::debug() {
-                    eprintln!("ewe-player: a drag entered, offering {offered:?}: taking {mime:?}");
-                }
-                offer.accept(serial, mime.map(str::to_string));
-                if state.version >= 3 {
-                    if mime.is_some() {
-                        offer.set_actions(DndAction::Copy, DndAction::Copy);
-                    } else {
-                        offer.set_actions(DndAction::empty(), DndAction::empty());
-                    }
-                }
-                if mime.is_some() {
-                    let _ = state.tx.send(Event::Hover(true));
-                }
-                state.over = Some((offer, mime));
-            }
-            wl_data_device::Event::Leave => {
-                if crate::video::debug() {
-                    eprintln!("ewe-player: the drag left");
-                }
-                if let Some((offer, mime)) = state.over.take() {
-                    state.forget(&offer);
-                    if mime.is_some() {
-                        let _ = state.tx.send(Event::Hover(false));
-                    }
-                }
-            }
-            wl_data_device::Event::Drop => state.take_drop(),
-            // the clipboard is iced's: let its offers go at once
-            wl_data_device::Event::Selection { id: Some(offer) } => state.forget(&offer),
-            _ => {}
-        }
-    }
-
-    event_created_child!(State, wl_data_device::WlDataDevice, [
-        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
-    ]);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,16 +133,77 @@ mod tests {
     }
 
     #[test]
-    fn the_list_is_asked_for_before_text() {
-        let offered = |m: &[&str]| m.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    fn the_transfer_workers_events_become_the_hint_and_what_to_play() {
+        use ewe::iced::{Point, window};
+        use ewe::transfer::Action;
+        let w = window::Id::unique();
+        let at = Point::new(10.0, 20.0);
+        let enter = |m: &[&str]| DropEvent::Enter {
+            window: w,
+            position: at,
+            mimes: m.iter().map(|s| s.to_string()).collect(),
+        };
+        // the hint for files, lists and text; nothing for a picture's bytes
         assert_eq!(
-            pick(&offered(&["text/plain", "text/uri-list", "text/x-moz-url"])),
-            Some(formats::URI_LIST)
+            event(enter(&["text/uri-list", "text/plain"])),
+            Some(Event::Hover(true))
+        );
+        assert_eq!(event(enter(&["UTF8_STRING"])), Some(Event::Hover(true)));
+        assert_eq!(event(enter(&["image/png"])), None);
+        assert_eq!(
+            event(DropEvent::Motion {
+                window: w,
+                position: at
+            }),
+            None
         );
         assert_eq!(
-            pick(&offered(&["UTF8_STRING", "text/plain;charset=utf-8"])),
-            Some(formats::TEXT_UTF8)
+            event(DropEvent::Leave { window: w }),
+            Some(Event::Hover(false))
         );
-        assert_eq!(pick(&offered(&["image/png"])), None);
+        let drop = |paths: &[&str], text: Option<&str>| DropEvent::Drop {
+            window: w,
+            position: at,
+            payload: Payload {
+                paths: paths.iter().map(std::path::PathBuf::from).collect(),
+                text: text.map(str::to_string),
+            },
+            action: Action::Copy,
+        };
+        // files from ewe Files
+        assert_eq!(
+            event(drop(&["/v/Sunrise Timelapse.mp4", "/v/Clips"], None)),
+            Some(Event::Dropped {
+                paths: vec!["/v/Sunrise Timelapse.mp4".into(), "/v/Clips".into()],
+                urls: vec![],
+            })
+        );
+        // a browser's link: libewe hands a uri-list without files over as its links
+        assert_eq!(
+            event(drop(
+                &[],
+                Some("https://www.youtube.com/watch?v=aqz-KE-bpKQ\nhttps://example.org/a.mp4")
+            )),
+            Some(Event::Dropped {
+                paths: vec![],
+                urls: vec![
+                    "https://www.youtube.com/watch?v=aqz-KE-bpKQ".into(),
+                    "https://example.org/a.mp4".into()
+                ],
+            })
+        );
+        // paths as text are paths; a sentence plays nothing and only ends the hint
+        assert_eq!(
+            event(drop(&[], Some("/v/a.mkv\nfile:///v/b%20c.mkv\n"))),
+            Some(Event::Dropped {
+                paths: vec!["/v/a.mkv".into(), "/v/b c.mkv".into()],
+                urls: vec![],
+            })
+        );
+        assert_eq!(
+            event(drop(&[], Some("have a look at this"))),
+            Some(Event::Hover(false))
+        );
+        assert_eq!(event(drop(&[], None)), Some(Event::Hover(false)));
     }
 }

@@ -46,13 +46,19 @@ serde_json = "1"
 # iced's software renderer with libewe's fixes (the clip mask filled once per clip,
 # a shadow clipped to the damage, damage regions merged): libewe carries the patched
 # crate in third_party/iced_tiny_skia, and every app on libewe patches it in the same
-# way until iced ships the fixes. The rev is the one every libewe app here pins (apps/files, apps/viewer-native).
+# way until iced ships the fixes. The rev is the one every libewe dependency here pins
+# (apps/files, apps/viewer-native, apps/player-native, crates/look).
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
 # softbuffer 0.4.8 with its Wayland buffers in ARGB8888 (libewe's third_party/softbuffer,
 # README.ewe.md there): ewe Player's window is see-through where the video sub-surface
 # below it shows. Opaque windows (ewe Files) are unchanged — every pixel's alpha is 255.
-softbuffer = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+softbuffer = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
+# clipboard_wayland 0.2.2 with set_backend (libewe's third_party/clipboard_wayland,
+# README.ewe.md there): iced's text clipboard is served by libewe's transfer worker, so
+# an app has ONE wl_data_device — Hyprland offers drags and the selection to a client's
+# first data device only. libewe calls set_backend: without this line nothing builds.
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
 
 [profile.release]
 codegen-units = 1

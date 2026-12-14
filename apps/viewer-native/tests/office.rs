@@ -11,8 +11,8 @@ use std::sync::Arc;
 use ewe::iced::Size;
 use ewe::iced::keyboard::{Key, Modifiers, key::Named};
 use ewe::test;
-use ewe_viewer_next::app::{Message, TabMsg, View, Viewer};
-use ewe_viewer_next::view::office::{docx, grid, sheet};
+use ewe_viewer::app::{Message, TabMsg, View, Viewer};
+use ewe_viewer::view::office::{docx, grid, sheet};
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -660,7 +660,7 @@ fn a_workbook_opens_on_its_sheet_with_the_header_frozen() {
         assert!(
             ui.has_text(&format!(
                 "{} · 1 rows × 1 columns",
-                ewe_viewer_next::view::format::bytes(size)
+                ewe_viewer::view::format::bytes(size)
             )),
             "the meta line of Notes"
         );
@@ -794,12 +794,12 @@ fn wrapped_cells_grow_their_rows_and_long_ones_keep_to_the_cell() {
 #[test]
 fn a_word_document_prints_through_the_one_print_path_which_refuses_in_tests() {
     use futures_lite::StreamExt;
-    // the Word print goes through ewe_viewer_next::print like a PDF's: in a test
+    // the Word print goes through ewe_viewer::print like a PDF's: in a test
     // (and a --shot= scene) it is refused before a page is painted or the
     // session bus is reached
-    ewe_viewer_next::print::refuse_all();
+    ewe_viewer::print::refuse_all();
     let (engine, _) = ewe_html::Engine::open(|| Err("not needed".into()));
-    let task = ewe_viewer_next::view::office::print::print(
+    let task = ewe_viewer::view::office::print::print(
         &engine,
         vec![ewe_html::Rect {
             x: 0.0,
@@ -821,7 +821,7 @@ fn a_word_document_prints_through_the_one_print_path_which_refuses_in_tests() {
             )
         })
         .unwrap_or_default();
-    assert_eq!(out, vec![Err(ewe_viewer_next::print::REFUSED.to_string())]);
+    assert_eq!(out, vec![Err(ewe_viewer::print::REFUSED.to_string())]);
 }
 
 // ---------------------------------------------------------------------------

@@ -234,7 +234,7 @@ mod tests {
         let old = tmp.path().join("data/ewe-player");
         let store = webkit_store(&old, OLD);
         let bytes_before = std::fs::read(&store).unwrap();
-        let app = AppState::at(tmp.path().join("state/ewe-player-next"));
+        let app = AppState::at(tmp.path().join("state/ewe-player"));
 
         let (s, outcome) = load_in(&app, &old);
         assert_eq!(outcome, Outcome::Imported(store.clone()));

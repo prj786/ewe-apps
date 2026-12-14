@@ -628,7 +628,7 @@ fn key_event(e: ewe::iced::Event, status: event::Status, _w: window::Id) -> Opti
 
 impl App for Viewer {
     type Message = Message;
-    const ID: &'static str = "ewe-viewer-next";
+    const ID: &'static str = "ewe-viewer";
     const NAME: &'static str = "ewe Viewer";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 

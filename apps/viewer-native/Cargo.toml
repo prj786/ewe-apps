@@ -1,23 +1,23 @@
 [package]
-name = "ewe-viewer-next"
+name = "ewe-viewer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "ewe Viewer on libewe — documents and pictures on the ewe desktop (the port; ewe-viewer-next until the switch)"
+description = "ewe Viewer — documents and pictures on the ewe desktop, on libewe"
 
 [lib]
-name = "ewe_viewer_next"
+name = "ewe_viewer"
 path = "src/lib.rs"
 
 # the binary = the app id = the desktop entry's StartupWMClass
 [[bin]]
-name = "ewe-viewer-next"
+name = "ewe-viewer"
 path = "src/main.rs"
 
 [dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-viewer-core = { workspace = true }
 ewe-poppler = { workspace = true }
@@ -42,7 +42,7 @@ futures-lite = "2"
 flate2 = "1"
 
 [dev-dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70", features = ["test-utils"] }
 tempfile = "3"
 # the tests write their documents: EPUBs, Word/Excel files and CBZs (zip), an old .xls (cfb), an
 # FB2 in windows-1251 (encoding_rs), an RC4-locked PDF by hand (md-5); the books gate is asked

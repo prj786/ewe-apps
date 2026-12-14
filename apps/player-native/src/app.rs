@@ -27,8 +27,8 @@ use crate::state::{Mode, PlayerState};
 use crate::video::{self, Msg as V, Video};
 use crate::{music, start, style};
 
-/// The app id until the switch (`ewe-player` then): binary, Wayland app id, MPRIS name.
-pub const ID: &str = "ewe-player-next";
+/// The app id: binary, Wayland app id, MPRIS name (`org.mpris.MediaPlayer2.ewe-player`).
+pub const ID: &str = "ewe-player";
 /// What `recently-used.xbel` says runs our entries (`'<binary> %u'`).
 pub const RECENT_EXEC: &str = ID;
 /// The mini player's size (`MINI_SIZE`, 480 × 300).

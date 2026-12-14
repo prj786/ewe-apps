@@ -949,7 +949,7 @@ fn a_playlist_saved_from_the_queue_reads_back_the_same() {
 // ---------------------------------------------------------------------------
 
 /// MPRIS for music, end to end. Only on a PRIVATE bus: `dbus-run-session -- env
-/// EWE_TEST_PRIVATE_BUS=1 cargo test -p ewe-player-next --test music -- --ignored`
+/// EWE_TEST_PRIVATE_BUS=1 cargo test -p ewe-player --test music -- --ignored`
 /// (never the person's session: their players, the live shell).
 #[test]
 #[ignore = "needs a private session bus: see the doc comment"]
@@ -967,7 +967,7 @@ fn music_mpris_on_a_private_bus() {
     let lib = library::scan(&roots, &[]);
     let mut p = player();
     p.mpris = Some(ewe_player_native::services::mpris::start(
-        "ewe-player-next",
+        "ewe-player",
         "ewe Player",
     ));
     let up = Instant::now();
@@ -985,7 +985,7 @@ fn music_mpris_on_a_private_bus() {
     std::thread::sleep(Duration::from_millis(400));
     let ctl = |args: &[&str]| -> String {
         let out = std::process::Command::new("playerctl")
-            .args(["-p", "ewe-player-next"])
+            .args(["-p", "ewe-player"])
             .args(args)
             .output()
             .expect("playerctl");

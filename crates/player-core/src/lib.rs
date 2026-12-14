@@ -1,7 +1,7 @@
 //! ewe Player's back end, no UI toolkit (`docs/PLAYER-LIBEWE.md`): what the Tauri
 //! Player's `src-tauri` had (moved here as it was) and the page's pure rules
 //! (`@ewe/shared` `player.ts`, `languages.ts`, `links.ts`), ported to Rust for the
-//! libewe app. The Tauri Player re-exports the moved modules until the switch.
+//! libewe app (the Tauri Player is at the tag `tauri-final`).
 //!
 //! - the library scan and index ([`library`]), M3U ([`playlist`]), folders ([`folder`])
 //! - subtitles: sidecars, SRT / ASS / SSA → WebVTT in any encoding ([`subs`])

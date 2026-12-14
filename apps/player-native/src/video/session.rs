@@ -922,6 +922,9 @@ mod tests {
             render: Rect::default(),
             headers: Vec::new(),
         };
+        // GStreamer first: in a fresh HOME its first init scans every plugin into a new
+        // registry, seconds on a busy machine — the clock is for the FIFO, not for that
+        gst::init().unwrap();
         let t = Instant::now();
         let r = Session::start(1, fifo.to_str().unwrap(), None, opts);
         assert!(r.is_err_and(|e| e.contains("not a regular file")));

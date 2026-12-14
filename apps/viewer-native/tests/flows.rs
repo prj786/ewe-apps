@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use ewe::iced::Size;
 use ewe::iced::keyboard::{Key, Modifiers, key::Named};
 use ewe::test;
+use ewe_viewer::app::{Message, TabMsg, View, Viewer};
+use ewe_viewer::view::pdf::{self, Mode, Side, Zoom};
 use ewe_viewer_core::files::RecentDoc;
-use ewe_viewer_next::app::{Message, TabMsg, View, Viewer};
-use ewe_viewer_next::view::pdf::{self, Mode, Side, Zoom};
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 

@@ -4,27 +4,24 @@ Three apps for the ewe desktop, in one repo and one Arch package (`ewe-apps`):
 
 - **ewe Files** (`ewe-files-app`) — your files, folders, drives and archives.
 - **ewe Player** (`ewe-player`) — videos and music.
-- **ewe Viewer** (`ewe-viewer`) — PDFs, books, pictures, text and spreadsheets.
+- **ewe Viewer** (`ewe-viewer`) — PDFs, books, pictures, text, Word documents and spreadsheets.
 
 They follow the ewe theme (scheme, accent, text size, reduce motion) live, and
-nothing stays running when the window is closed. ewe Files is a native Rust app
-on [libewe](https://github.com/prj786/libewe), ewe's toolkit (since 0.8.0). ewe
-Player and ewe Viewer are Tauri 2 on the system WebKitGTK, Solid + TypeScript in
-the window, Rust underneath.
+nothing stays running when the window is closed. All three are native Rust apps
+on [libewe](https://github.com/prj786/libewe), ewe's toolkit: ewe Files since
+0.8.0, ewe Player and ewe Viewer since 0.9.0 (the Tauri versions they replaced
+are at the tag `tauri-final`).
 
 ## Build
 
 ```
 cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
-cargo build --release -p ewe-files-app                          # → target/release/ewe-files-app
-npx -y pnpm@11.13.0 install
-npx -y pnpm@11.13.0 typecheck && npx -y pnpm@11.13.0 lint && npx -y pnpm@11.13.0 test
-cd apps/viewer && npx -y pnpm@11.13.0 tauri build --no-bundle   # → target/release/ewe-viewer
+cargo build --release -p ewe-files-app -p ewe-player -p ewe-viewer   # → target/release/
 ```
 
 `AGENTS.md` has the map of the repo, the verify loop and the gotchas;
-`docs/FILES-LIBEWE.md` how ewe Files is built on libewe; `docs/PLAN.md` the plan
-and what each app will do.
+`docs/FILES-LIBEWE.md`, `docs/VIEWER-LIBEWE.md` and `docs/PLAYER-LIBEWE.md` how
+each app is built on libewe; `docs/PLAN.md` the plan and what each app does.
 
-GPL-3.0-only. Geist and Geist Mono are OFL (`packages/ui/src/fonts/Geist-OFL.txt`;
-libewe carries the same faces); the icons are Lucide (ISC).
+GPL-3.0-only. Geist and Geist Mono are OFL (`packaging/Geist-OFL.txt`; libewe
+embeds the faces); the icons are Lucide (ISC).

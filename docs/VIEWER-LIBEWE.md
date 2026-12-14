@@ -1,5 +1,10 @@
 # ewe Viewer on libewe — the port (2026-12-13)
 
+> **Switched in ewe-apps 0.9.0-beta (2026-12-14)**: the port is `ewe-viewer` (package, binary,
+> app id, lib `ewe_viewer`; settings in `$XDG_STATE_HOME/ewe-viewer/`), the Tauri Viewer is gone
+> (its last commit is the tag `tauri-final`), and libewe is main + #12/#13 (drops on Hyprland).
+> `ewe-viewer-next` below is the port's name before the switch. Phase 4: see "Status".
+
 Owner, 2026-12-13: "start viewer, mail and player ports too"; engines: "use poppler + Blitz". The
 seventh libewe port (RFC-014 §6: Files/Viewer, then Mail and Player). ewe Viewer (`ewe-viewer`,
 ewe-apps 0.8.1, Tauri + Solid + pdf.js/foliate-js/docx-preview/SheetJS) becomes a native app on
@@ -302,7 +307,8 @@ Deduplicated across phase 1, the three slices and phase 3; each was seen side by
   the in-window card; the "cannot show this" page lists the apps without their icons and the
   "Default" mark (libewe ask 2).
 - Menus put the check on the right (ask 5). No "Drop to open" hint while a file is dragged over
-  the window (ask 1); drops from other apps fail on Hyprland (a libewe fix is in progress).
+  the window (ask 1). Drops from other apps work on Hyprland since 0.9.0 (libewe #12: one data
+  device per app).
 - The start screen's tiles show the kind's glyph, not thumbnails (the cage's refs show glyphs too).
 - The small settings live in app state; 0.8.1's (WebKit localStorage) start at their defaults
   once, unless the import below is done (Phase 4).
@@ -380,7 +386,7 @@ Markdown's relative links open local paths on a click, as 0.8.1's did (kept; INF
     app wraps its canvas in `view::layer` (a layer at the child's bounds); libewe should clip.
 13. `dialog`: the kit's vertical placement (higher than centred).
 14. Selection, copy and find in Blitz documents (with ewe Mail's body).
-15. Drops from other apps on Hyprland (a fix is in progress).
+15. ~~Drops from other apps on Hyprland~~ — done in libewe #12 (ewe-apps 0.9.0).
 
 ## Security (phase 3: the review of 2b55415)
 

@@ -1,5 +1,12 @@
 # ewe Player on libewe — the port (2026-12-13)
 
+> **Switched in ewe-apps 0.9.0-beta (2026-12-14)**: the port is `ewe-player` (package, binary,
+> app id, MPRIS `org.mpris.MediaPlayer2.ewe-player`, state in `$XDG_STATE_HOME/ewe-player/`), the
+> Tauri Player is gone (its last commit is the tag `tauri-final`), and drops from other apps work
+> on Hyprland: libewe main + #12 (one data device per app) + #13 (`transfer::attach` / `detach`
+> public for this app-side runtime; a browser's link out of a `text/uri-list`). `ewe-player-next`
+> below is the port's name before the switch. Phase 4: see "Status".
+
 Owner, 2026-12-13: "start viewer, mail and player ports too". The eighth libewe port (RFC-014 §6:
 Mail and Player last). ewe Player (`ewe-player`, ewe-apps 0.8.1, Tauri + Solid, `<video>` in
 WebKit over GStreamer, a music library) becomes a native app on libewe beside ewe Files. The spike:
@@ -169,7 +176,9 @@ apps/player-native   ewe-player-next (package + binary), App::ID "ewe-player-nex
 ```
 main.rs          tiny-skia unless ICED_BACKEND is set; runtime::run::<Player>()
 runtime.rs       libewe's app runtime, app-side, with a TRANSPARENT main window and a clear
-                 background (libewe has no Settings::transparent: ask 1/2). --version JSON, one
+                 background (libewe has no Settings::transparent: ask 1/2); since 0.9.0 it serves
+                 iced's text clipboard from libewe's transfer worker and attaches / detaches the
+                 window to it (drops, as ewe::app::run does). --version JSON, one
                  instance (org.ewe.<id>, org.ewe.App1.Activate — libewe's own protocol), the live
                  theme, the shortcut map, a focus scope, window.json remembered, and a count of
                  the key presses the window heard (presses(): libewe's take_spent is
@@ -234,8 +243,9 @@ music/           the music view (the music slice, below): mod (Music, Msg, updat
 playlist/        mod.rs (Msg, the queue's rules: play / remove / reorder / In this folder / Add
                  files… appends; `beside()` = the column, or the page under 530), view.rs (the
                  `.pl-*` look, the drop hint), row.rs (`.pl-row`: hover / focus fill, the × shown
-                 only then, Enter / Delete / double click), drop.rs (drops from other apps: an
-                 app-side wl_data_device on the app's connection — libewe ask 7)
+                 only then, Enter / Delete / double click), drop.rs (drops from other apps:
+                 `ewe::transfer::drops()` mapped to the hint and what to play — since 0.9.0; never
+                 a data device of the app's own)
 start.rs         the start screen: hero, Recent videos (thumbnail, resume bar, "Continue at" /
                  timeAgo), Recent songs (8); recents read on a worker each time it shows
 pictures.rs      thumbnails (freedesktop cache, else ffmpegthumbnailer) and link pictures (curl) on
@@ -369,7 +379,7 @@ one list:
    Georgian layout F, M, J, L … do nothing (0.8.1's `comboKey` used the key's Latin letter).
 6. `Text` classes take a `Role(Rgba)` but no per-theme closure; a `Text::custom(Fn(&Theme))`
    would let a faded token follow a theme switch without a rebuilt view (minor).
-7. **Drops from other apps never reach a libewe window on Hyprland** (the panel slice; ewe
+7. **Done in 0.9.0 (libewe #12, #13).** **Drops from other apps never reached a libewe window on Hyprland** (the panel slice; ewe
    Files too): Hyprland 0.57.2 offers a drag (and the selection) to the client's FIRST
    `wl_data_device` — iced's text clipboard's (smithay-clipboard) — so libewe's transfer
    worker and the Player's app-side copy (`playlist/drop.rs`) never see an enter. Proof:
@@ -451,7 +461,8 @@ little higher", "the core's http_headers do not reach souphttpsrc").
   video view: the same), and the art URL stays with the song across updates.
 - Thumbnails are made by the app (the freedesktop cache, else ffmpegthumbnailer); a link's
   picture in the queue is fetched with curl (0.8.1: the page's `<img>`).
-- Drops from other apps work on wlroots compositors; on Hyprland not until libewe ask 7 lands.
+- Drops from other apps work on Hyprland and wlroots since 0.9.0 (libewe #12 and #13); a
+  link dragged out of a browser plays as in 0.8.1.
 - The mini window: Hyprland floats it (as 0.8.1); `set_level(AlwaysOnTop)` is not asked (it
   means nothing on Wayland).
 - A window that is not a Wayland surface (X11) plays the sound with "No picture: ewe Player

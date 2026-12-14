@@ -12,13 +12,11 @@ members = [
   "apps/files",
   "crates/player-core",
   "apps/player-native",
-  "apps/player/src-tauri",
-  "apps/viewer/src-tauri",
   "apps/viewer-native",
 ]
 
 [workspace.package]
-version = "0.8.1-beta"
+version = "0.9.0-beta"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/prj786/ewe-apps"
@@ -34,12 +32,6 @@ ewe-book = { path = "crates/book" }
 ewe-html = { path = "crates/html" }
 ewe-office = { path = "crates/office" }
 ewe-player-core = { path = "crates/player-core" }
-# `tauri build` refuses an npm @tauri-apps/api whose major.minor differs from the
-# tauri crate: the apps' package.json pins @tauri-apps/api to the minor Cargo.lock
-# resolves here (2.12 at the time of writing). Bump both together.
-tauri = { version = "2", features = [] }
-tauri-build = { version = "2", features = [] }
-tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -49,16 +41,16 @@ serde_json = "1"
 # way until iced ships the fixes. The rev is the one every libewe dependency here pins
 # (apps/files, apps/viewer-native, apps/player-native, crates/look).
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
 # softbuffer 0.4.8 with its Wayland buffers in ARGB8888 (libewe's third_party/softbuffer,
 # README.ewe.md there): ewe Player's window is see-through where the video sub-surface
 # below it shows. Opaque windows (ewe Files) are unchanged — every pixel's alpha is 255.
-softbuffer = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
+softbuffer = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
 # clipboard_wayland 0.2.2 with set_backend (libewe's third_party/clipboard_wayland,
 # README.ewe.md there): iced's text clipboard is served by libewe's transfer worker, so
 # an app has ONE wl_data_device — Hyprland offers drags and the selection to a client's
 # first data device only. libewe calls set_backend: without this line nothing builds.
-clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
 
 [profile.release]
 codegen-units = 1

@@ -424,7 +424,7 @@ fn the_import_reads_a_webkit_store_once() {
     std::fs::create_dir_all(old.join("localstorage")).unwrap();
     let store = old.join("localstorage/tauri_localhost_0.localstorage");
     std::fs::copy(fixture(), &store).unwrap();
-    let app = AppState::at(tmp.path().join("state/ewe-player-next"));
+    let app = AppState::at(tmp.path().join("state/ewe-player"));
     let (s, outcome) = load_in(&app, &old);
     assert_eq!(outcome, Outcome::Imported(store));
     assert!(s.video.panel, "0.8.1 had the panel open");

@@ -1,4 +1,4 @@
-//! ewe Player on libewe. `ewe-player-next --version` prints JSON; the launch flags and
+//! ewe Player on libewe. `ewe-player --version` prints JSON; the launch flags and
 //! the `--scene=` states are in `docs/PLAYER-LIBEWE.md` and `scripts/player-scenes.md`.
 
 fn main() -> ewe::iced::Result {

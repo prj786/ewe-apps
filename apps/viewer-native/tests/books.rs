@@ -14,8 +14,8 @@ use ewe::iced::keyboard::{Key, Modifiers, key::Named};
 use ewe::test;
 use ewe_book::engine::paginate;
 use ewe_book::{Flow, LinkTo, Look, OpenError, Paper, Place, Reader, Target, cfi, frame};
-use ewe_viewer_next::app::{Message, TabMsg, View, Viewer};
-use ewe_viewer_next::view::book::{self, BookView, Theme};
+use ewe_viewer::app::{Message, TabMsg, View, Viewer};
+use ewe_viewer::view::book::{self, BookView, Theme};
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 

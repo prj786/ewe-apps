@@ -22,7 +22,7 @@ while IFS='|' read -r _ scene args wait _; do
   done
   [ -n "${NEW:-}" ] && argv=("--shot=$scene" "${argv[@]}")
   for v in dark light; do
-    rm -rf "$home/.local/share/ewe-viewer" "$home/.local/state/ewe-viewer-next" "$home/.local/share/ewe-viewer-next"
+    rm -rf "$home/.local/share/ewe-viewer" "$home/.local/state/ewe-viewer"
     HOME="$home" SHOT_WAIT="${wait:-2.5}" "$here/shot.sh" "$bin" "$themes/theme-$v" "$out/$scene-$v.png" \
       ${argv[@]+"${argv[@]}"} > "$out/$scene-$v.mem" 2>&1 || echo "failed: $scene-$v"
   done

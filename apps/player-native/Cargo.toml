@@ -1,25 +1,25 @@
 [package]
-name = "ewe-player-next"
+name = "ewe-player"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "ewe Player — video and music on the ewe desktop, on libewe (the port: docs/PLAYER-LIBEWE.md)"
+description = "ewe Player — video and music on the ewe desktop, on libewe"
 
 [lib]
 name = "ewe_player_native"
 path = "src/lib.rs"
 
-# the binary = the app id = StartupWMClass; `ewe-player-next` until the switch
+# the binary = the app id = StartupWMClass = the MPRIS name
 [[bin]]
-name = "ewe-player-next"
+name = "ewe-player"
 path = "src/main.rs"
 
 [dependencies]
 # libewe main: the rev every libewe app of the workspace pins, with the root
 # [patch.crates-io] iced_tiny_skia, softbuffer (ARGB8888) and clipboard_wayland at the same rev
-libewe = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-player-core = { workspace = true }
 serde = { workspace = true }
@@ -48,7 +48,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rusqlite = "0.43"
 
 [dev-dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "e901d1b1ccc79a1b949a1a710fcfbec4a286bdb3", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70", features = ["test-utils"] }
 tempfile = "3"
 # tags (and an embedded cover) written into generated songs (the version the core uses)
 lofty = "0.22"

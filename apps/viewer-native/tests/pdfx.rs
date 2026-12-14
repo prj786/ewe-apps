@@ -12,9 +12,9 @@ use ewe::iced::mouse::ScrollDelta;
 use ewe::iced::{Size, Task};
 use ewe::test;
 use ewe_poppler::{Document, FieldKind, FieldValue, OpenError};
-use ewe_viewer_next::app::{Message, TabMsg, View, Viewer};
-use ewe_viewer_next::phone::{self, Phone};
-use ewe_viewer_next::view::pdf::{self, Mode, engine::Engine, forms, password::Secret, print};
+use ewe_viewer::app::{Message, TabMsg, View, Viewer};
+use ewe_viewer::phone::{self, Phone};
+use ewe_viewer::view::pdf::{self, Mode, engine::Engine, forms, password::Secret, print};
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 
@@ -867,9 +867,7 @@ fn the_picture_sends_the_one_on_the_stage() {
         &core(),
         Message::Tab(
             id,
-            Box::new(TabMsg::Image(ewe_viewer_next::view::image::Msg::SendTo(
-                pixel,
-            ))),
+            Box::new(TabMsg::Image(ewe_viewer::view::image::Msg::SendTo(pixel))),
         ),
     );
     let core = core();

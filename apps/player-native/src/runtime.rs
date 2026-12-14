@@ -344,7 +344,7 @@ pub mod single {
 
     pub const PATH: &str = "/org/ewe/App";
 
-    /// The bus name for an app id: `ewe-player-next` → `org.ewe.ewe_player_next`.
+    /// The bus name for an app id: `ewe-player` → `org.ewe.ewe_player`.
     pub fn bus_name(id: &str) -> String {
         let clean: String = id
             .chars()
@@ -429,10 +429,6 @@ pub mod single {
     mod tests {
         #[test]
         fn bus_names_are_valid() {
-            assert_eq!(
-                super::bus_name("ewe-player-next"),
-                "org.ewe.ewe_player_next"
-            );
             assert_eq!(super::bus_name("ewe-player"), "org.ewe.ewe_player");
         }
     }

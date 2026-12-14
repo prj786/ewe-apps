@@ -1,4 +1,4 @@
-//! ewe Viewer on libewe (`ewe-viewer-next` until the switch). `--version` prints
+//! ewe Viewer on libewe (`ewe-viewer`). `--version` prints
 //! JSON; the launch flags and the `--shot=` scenes: docs/VIEWER-LIBEWE.md.
 
 fn main() -> ewe::iced::Result {
@@ -9,5 +9,5 @@ fn main() -> ewe::iced::Result {
         // SAFETY: the first thing main does, before any thread exists.
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
     }
-    ewe::app::run::<ewe_viewer_next::Viewer>()
+    ewe::app::run::<ewe_viewer::Viewer>()
 }

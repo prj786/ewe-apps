@@ -10,11 +10,11 @@ use ewe::iced::keyboard::{Key, Modifiers, key::Named};
 use ewe::iced::mouse::ScrollDelta;
 use ewe::iced::{Point, Size, Task};
 use ewe::test;
+use ewe_viewer::app::{Ctx, Out};
+use ewe_viewer::settings::Settings;
+use ewe_viewer::view::Press;
+use ewe_viewer::view::comic::{self, Fit, Msg};
 use ewe_viewer_core::memory::Memory;
-use ewe_viewer_next::app::{Ctx, Out};
-use ewe_viewer_next::settings::Settings;
-use ewe_viewer_next::view::Press;
-use ewe_viewer_next::view::comic::{self, Fit, Msg};
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 

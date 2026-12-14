@@ -146,7 +146,7 @@ From the core (`crates/core`), used by all three:
   `avifdec`, then `magick`). EXIF is read from the original (kamadak-exif reads HEIF).
 - **Recent files** (`recent.rs`): parses `$XDG_DATA_HOME/recently-used.xbel`, bumps or adds the
   entry with this app in `bookmark:applications` (`exec="'ewe-viewer %u'"`), prunes entries older
-  than 30 days (GTK's default), writes atomically 0600. ewe Browser's Home and GTK dialogs read it.
+  than 30 days (GTK's default), writes atomically 0600. GTK dialogs read it (the retired ewe Browser's Home did).
 - **Mime + apps** (`mime.rs`): GIO on the caller's thread (GIO objects are not Send — each app
   keeps one GLib thread for them); `content_type` reads a file's first bytes only for a regular
   file (opening a FIFO never returns).
@@ -462,7 +462,7 @@ asks); the same contracts as 0.8.1 (its "contract inventory").
 - **argv**: files, folders, `.m3u`, `http(s)://` page or media links; `--enqueue` appends to the
   running instance instead of replacing; `--scene=<name>` / `--shot=<name>` /
   `--shot-width=` are the screenshot hooks (`scripts/player-scenes.md`). `ewe-player <page-url>`
-  is the public way to play a web page (ewe Browser's "Play in ewe Player", Shaun); a second
+  is the public way to play a web page (Shaun; the retired Electron ewe Browser's "Play in ewe Player"); a second
   launch forwards it to the running window. `$EWE_MUSIC_DIR` overrides the music root.
 - **State**: `$XDG_STATE_HOME/ewe-player/state.json` (0.8.1's `ewe.player.state` shape: mode,
   video prefs, music prefs, positions). At the first start 0.8.1's prefs and resume positions are
@@ -478,8 +478,8 @@ asks); the same contracts as 0.8.1 (its "contract inventory").
   loads nothing in 20 s is asked for again once. `EWE_PLAYER_YTDLP=<path>` runs another yt-dlp.
 - **Errors** (`failure.rs`): a page with no video, "needs yt-dlp", DRM, yt-dlp's own sentence,
   gst-libav only when it is missing (`EWE_PLAYER_LIBAV=0|1` forces the answer), else the codec
-  in words. Actions: Open with another app (`ewe-files-app --open-with`), Open in ewe Browser (`ewe-web`,
-  then `ewe-browser`, then xdg-open), Open in mpv (only when mpv is on PATH), Try again, Next.
+  in words. Actions: Open with another app (`ewe-files-app --open-with`), Open in ewe Web (`ewe-web`,
+  then xdg-open; 0.9.1), Open in mpv (only when mpv is on PATH), Try again, Next.
 - **Languages**: track menus say "English", "Русский · Commentary", "ქართული"; preferred audio
   and subtitle languages in the state; subtitles come on by themselves only when the sound is in
   another language (or unknown).

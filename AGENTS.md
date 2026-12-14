@@ -61,7 +61,8 @@ crates/player-core                  ewe-player-core: ewe Player's back end, no U
                                     re-exports it
 apps/player-native                  ewe Player on libewe, the port in progress (package + binary
                                     `ewe-player-next` until the switch): docs/PLAYER-LIBEWE.md (the
-                                    plan, the contract inventory, the architecture, the phase-2 split);
+                                    plan, the contract inventory, the merged architecture, the known
+                                    differences, the measurements, the phase-4 switch checklist);
                                     scripts/player-{fixture,shots,side,measure}.sh + player-scenes.md,
                                     scripts/test-player-mpris.sh (MPRIS on a private bus)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg

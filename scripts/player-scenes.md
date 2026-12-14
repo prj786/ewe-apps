@@ -42,7 +42,10 @@ yt-dlp (`$PLAYER_SHOTS/link-fixture/`) — nothing reaches the network.
 
 The port's own scenes (0.8.1 has no flag for them): `url` (the Open URL dialog), `app-menu`
 (the header's ⋯), `more` (the bar's ⋯), `fill` / `zoom` / `rotate` (the picture), `paused`,
-`drop` ("Drop to play" over the start screen).
+`drop` ("Drop to play" over the start screen), and the music view's `music-artists`,
+`music-artist`, `music-queue`, `music-playlists`, `music-search`, `music-menu`, `music-empty`
+(an empty `EWE_MUSIC_DIR`). `zoom` is garbled in pixman cage only (no linux-dmabuf: VA frames
+downloaded into shm with videocrop's crop meta) — shoot it on a GLES compositor to judge it.
 
 The start screen with resume marks needs positions keyed by absolute path, so it is shot in a
 home at a FIXED path (not `player-shots.sh`'s per-shot copies): a copy of the fixture with

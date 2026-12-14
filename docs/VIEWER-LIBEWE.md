@@ -114,44 +114,110 @@ Spreadsheets SheetJS, Code highlight.js/marked/DOMPurify — the port lists its 
 poppler, Blitz, calamine, …).
 
 
-## Architecture (phase 1, 2026-12-13)
+## Architecture (as merged, phase 3, 2026-12-14)
+
+Branch `int/viewer-phase2`: phase 1 (`feat/viewer-libewe` 4f41463) + `viewer/books` (bd6dc5c) +
+`viewer/office` (a326320) + `viewer/pdfx` (2b55415), then phase 3's integration. Nine crates
+and the app; nothing of the Tauri Viewer's page is in it.
 
 ```
-crates/poppler       ewe-poppler: poppler-glib + cairo through dlopen (ewe Files' path, its own copy
-                     until Files switches), a `Document` per thread (not Send): open with a password,
-                     page sizes, render at a scale and a turn, text + one rectangle per character,
-                     links (pages, URIs; areas flipped to top-left points), the outline, metadata;
-                     `find`, `run_rects` (one band per line), `char_at`
-crates/viewer-core   ewe-viewer-core: the Tauri Viewer's back end without Tauri — kinds (DocKind,
-                     icons, labels, the open dialog's filters), flags (`--key=value`, `--fill=`),
-                     memory (positions.json: the same file, merged, 500 kept), files (stat, folder
+crates/poppler       ewe-poppler: poppler-glib + cairo through dlopen, a `Document` per thread (not
+                     Send): open with a password (its bytes zeroed after), page sizes, render at a
+                     scale and a turn (`render_view`: without the fillable widgets), text + one
+                     rectangle per character, links, the outline, metadata; `find`, `run_rects`,
+                     `char_at`; forms.rs: AcroForm fields (read, set, save via poppler_document_save,
+                     the /DA size read from the file)
+crates/viewer-core   ewe-viewer-core: the Tauri Viewer's back end without Tauri — kinds, flags
+                     (`--key=value`, `--fill=`), memory (positions.json: the same file 0.8.1 writes,
+                     merged, 500 kept; a missing file starts a version-1 memory), files (stat, folder
                      pictures, image info, Trash, web links, wallpaper, wl-copy, recents), comics
-                     (moved); apps/viewer/src-tauri's commands are thin wrappers over it
-crates/look          ewe-look: Files' highlight, code view (+ a text size), Markdown, picture
-                     decoding — lifted as they were (Files keeps its copies until it switches)
+crates/look          ewe-look: highlight (highlight.js' colours), the code view (+ a text size),
+                     Markdown, picture decoding — shared with ewe Files (Files re-exports them)
+crates/html          ewe-html: the ONE HTML engine — Blitz =0.3.0-beta.7 (the only place it is
+                     pinned; `blitz_dom`, `blitz_html`, `parley_web` re-exported for DOM walkers),
+                     gate.rs (data: always, the caller's own scheme through a `Source` — a book's
+                     book:// —, everything else refused and listed), fonts.rs (the system scanned
+                     once per process + the app's faces: libewe's embedded Geist, added in
+                     Viewer::init), doc.rs (`load` XHTML/HTML with WebKit's sans-serif default and
+                     the resolve rounds, `paint` a rect at a scale into RGBA, ≤ 8192 px a side),
+                     lib.rs (`Engine`: one worker thread for Word documents — laid out once at
+                     scale 1, tiles painted newest-first and forgotten when out of view)
+crates/book          ewe-book: EPUB 2/3 + FB2 (book.rs, epub.rs with IDPF/Adobe font
+                     de-obfuscation, fb2.rs = foliate's converter), cfi.rs (EPUB CFIs: 0.8.1's
+                     places read and written), frame.rs (foliate's paginator geometry), engine.rs
+                     (`Reader`: a section through ewe_html::doc on the book's own thread, one tall
+                     column cut into pages between lines, links, anchors, CFI ↔ y), gate.rs (the
+                     book's Source for ewe-html's gate). Kindle books → OpenError::Kindle
+crates/office        ewe-office: docx.rs (DOCX → HTML pages), sheet.rs (xlsx/xlsm through calamine
+                     0.40 — streamed cells + style ids, formats by numfmt; .ods and .xls by our own
+                     readers, see "Spreadsheets"), numfmt.rs (SheetJS's SSF), csv.rs (csv.ts),
+                     xml.rs (bounded reads for .ods)
 apps/viewer-native   ewe-viewer-next (package, binary, App::ID); libewe 0fa4886
-  src/app.rs         Viewer: tabs (one View each), open (portal picker, drops, a second launch),
-                     the memory (debounced 800 ms, flushed on close/quit) and settings (app state),
-                     keys (raw key events: the Latin letter on the key, as `comboKey`), Out = what a
-                     view asks of the app (open, retitle, a path, close, toast, remember, settings,
-                     recent, open with)
-  src/view/mod.rs    the window: header (name ≥ 900 px, tab chips, +, ⋯), body, drag_area, tab
-                     menu (menu_at), About, toasts; `Press`
-  src/view/start.rs  the start screen; view/other.rs: the "cannot show this" page and the stand-in
-                     for the phase-2 kinds; view/toolbar.rs: `.view-toolbar`; view/format.rs
-  src/view/image.rs  pictures: a canvas stage (draw_image with rotation, pan, wheel zoom at the
-                     pointer, click = fit/100 %), decode at the stage's device size then full size
-                     when a zoom needs it, flips on pixels, info panel + EXIF, slideshow, Trash
-  src/view/text.rs   text/code/Markdown: the core's `text` (any encoding), ewe-look's code view
-                     (no wrap, gutter) or wrapped rich text (≤ 4000 lines), Markdown preview,
-                     encoding menu (menu_at under its button), size steps
-  src/view/pdf/      engine.rs: one engine per tab — a text worker (facts, text, links, find, copy)
-                     and two draw workers, newest-first, forgetting what left the view; mod.rs: the
-                     virtual strip (rows in view ± a screen between spacers in a scrollable), cache
-                     bounded by bytes (96 MB pages, 24 MB thumbnails), zoom/fits (pdf.js' 40/10 px
-                     paddings), modes, find, selection + copy, links, sidebar, night (pixels
-                     inverted + hue-turned on the worker), presentation, Save a copy, properties
+  src/app.rs         Viewer: tabs (one View each: Pdf, Image, Text, Book, Docx, Sheet, Comic, Other),
+                     open (portal picker, drops, a second launch), memory (debounced 800 ms,
+                     flushed on close/quit) and settings (app state), keys, phones (asked when a
+                     menu that offers them is near), `Out` = what a view asks of the app (open,
+                     retitle, close, toast, remember, settings, recent, open with, send to, ask
+                     phones); theme_changed → books on "auto" repaint
+  src/print.rs       the ONE way to a printer: the print portal (PreparePrint, Print by fd), the
+                     private 0600 copy removed when done, `refuse_all` for tests and --shot= scenes
+  src/phone.rs       `ewe-mobile --status` / `--send` (feat/send-to-phone's spec), timeouts, words
+  src/view/mod.rs    the window: header (40 px, name ≥ 900 px, tab chips, +, ⋯), body, drag_area,
+                     tab menu, `send_items` (Send to <phone> for every menu), About, toasts
+  src/view/toolbar.rs `.view-toolbar`: `bar` (with a title: 41 px with its line), `tools_bar` (the
+                     PDF's: 40), `height(titled)` for the views' stage sizes
+  src/view/{start,other,format,wheel}.rs  the start screen; the "cannot show this" page; words;
+                     the wheel as steps (pages: one per notch or swipe; zoom: one per 50 px)
+  src/view/image.rs  pictures (canvas stage, decode at the stage's size, info + EXIF, slideshow,
+                     Trash, ⋯ with Send to <phone>)
+  src/view/text.rs   text/code/Markdown (any encoding, ewe-look's code view, size steps)
+  src/view/pdf/      engine.rs (a text worker + two draw workers per tab), mod.rs (the virtual
+                     strip, zoom/fits, Ctrl+wheel, modes, find, selection, links, sidebar, night,
+                     presentation, Save a copy, properties), forms.rs (fields over the page,
+                     --fill=), password.rs (the locked-PDF dialog, `Secret`)
+  src/view/book/     mod.rs (BookView: paged/scrolled, contents, text size, page colours, places as
+                     CFIs, links, notes as a dialog), worker.rs (the tab's thread owning the Reader:
+                     layouts first, drawings newest-first)
+  src/view/office/   docx.rs (DocxView: pages, zoom, links, print), print.rs (a Word document's
+                     pages painted at 150 dpi into a PDF for crate::print), sheet.rs + grid.rs
+                     (SheetView and the virtual grid)
+  src/view/comic.rs  CBZ/CBR/CB7/CBT: pages decoded at the stage's size, ±6 kept, spreads, RTL
+  tests/             flows.rs (tabs, start, PDF, pictures, text, Ctrl+wheel), books.rs, office.rs,
+                     pdfx.rs (forms, password, print refused, phones), comics.rs
 ```
+
+How the slices' doubles became one (phase 3):
+
+| what | before | now |
+|---|---|---|
+| Blitz engine + gate | ewe-book's own (blitz pins, gate.rs, a FontContext per thread, a renderer per paint) and ewe-html's (pins, data:-only gate, add_faces) | ewe-html only: one pin, one `Gate` with a `Source`, one font set per process (Geist for books too), `doc::load`/`doc::paint`. Books keep their own thread per tab (parallel layout); Word documents share ewe-html's worker. Sharing ewe-html with ewe Mail (its spike's engine) across repos is a later step |
+| print | pdfx's portal module + office's copy of it (office's did not check `refuse_all`: a Word print in a scene reached for the session bus) | `crate::print`; office paints and hands it a private copy |
+| spreadsheets | ewe-office's hand-written OOXML reader | calamine 0.40 for xlsx/xlsm (see "Spreadsheets") |
+| ewe Files | its own code view, highlight, Markdown, picture decoding | re-exports ewe-look's. Its PDF service stays its own (bindings + its worker with eject holds and grid thumbnails): moving it onto ewe-poppler is a refactor of that worker — later |
+
+### Spreadsheets (phase 3)
+
+calamine 0.40 reads xlsx/xlsm: the workbook, shared strings and styles; each worksheet is streamed
+(`worksheet_cells_reader` + `next_cell_with_style_id`) and left after the 5001 rows shown; numfmt
+formats the values with SheetJS's built-in codes (calamine's table words some ids differently, e.g.
+14), a 1904 workbook's dates as such. Measured on a 100 000 × 8 workbook (shared strings, four
+formats): the same 5001-row grid as the hand-written reader, about the same time (~60 ms), half
+the peak memory (12 vs 22.6 MB). **Kept as our own**, because calamine cannot: `.ods` (calamine
+reads a cell's value, not the text LibreOffice wrote — SheetJS showed the text: "12.50 €", dates
+as written) and `.xls` (calamine 0.40 reads styles for xlsx only, so "26%" would be 0.256); CSV/TSV
+(csv.ts is the spec). cfb is calamine's 0.17 (0.14 stays only under Tauri).
+
+### Kindle books (MOBI, AZW3, KF8) — phase 3
+
+Tried the `mobi` crate (0.8.0, crates.io): it decodes PalmDoc/HUFF text records but reads
+`extra_record_data_flags` without ever stripping the records' trailing entries (every
+kindlegen/calibre book has them: stray bytes at every 4 KB record boundary), has no KF8 support
+(no skeleton/fragment assembly, no FDST, no resources: AZW3 cannot be read) and resolves neither
+`recindex` pictures nor `filepos` links. foliate-js' `mobi.js` (1238 lines) did all of that. With
+no calibre/kindlegen here and no network for real books, nothing real-shaped could be checked,
+so **Kindle books stay on the "cannot show this" page with Open with** (the books slice's
+behaviour, tested) — a regression from 0.8.1, which read them. The owner decides: a Rust port of
+foliate's mobi.js (verified on real books), or the gap.
 
 ## Phase 2: the split
 
@@ -178,7 +244,15 @@ NEW=1 scripts/viewer-shots.sh target/release/ewe-viewer-next $PWD/.fixtures/home
 ```
 
 The reference shots (phase 0) were made with the Tauri Viewer built from `5971cb2`
-(`tauri build --no-bundle`): 96 shots, `$S/ref/<scene>-<theme>.png` (+ `.mem`: RSS/PSS).
+(`tauri build --no-bundle`, kept as `.fixtures/bin/ewe-viewer-0.8.1`): 96 shots,
+`$S/ref/<scene>-<theme>.png` (+ `.mem`: RSS/PSS). Phase 3 added the slices' five extra scenes
+(the second table in `scripts/viewer-scenes.md`: a locked PDF, filled fields, the form at night
+and narrow, a spread's second page) and shot their 0.8.1 references the same way
+(`$S/int/ref-x/`, 5 s waits: 0.8.1 is slow to load on a busy box). Every port scene adds its
+recent files to the fixture home's `recently-used.xbel`, so shoot `start` on a fresh copy of
+`.fixtures/home`, or it shows more tiles than the reference. Phase 3's shots are the `fast`
+profile (looks, never numbers); side by side with a pixel-difference score:
+`$S/int-tools/side.py $S/int scripts/viewer-scenes.md` → `$S/int/side/` (two scenes a picture).
 
 ## Measured (phase 1, 2026-12-13 — release, headless cage, fixture home, medians of 5, back to back with the installed 0.8.1; load ~8 on 8 cores)
 
@@ -195,63 +269,155 @@ The port's `ready` mark is "the first page's pixels are in" (one frame before th
 0.8.1's `page:ready` is pdf.js' `pagerendered`. The port's window is up at 6 ms; the rest is
 the window's first frame, poppler's `dlopen`, the open and the draw (≈10 ms a text page).
 
-## Known differences from 0.8.1 (phase 1)
+## Measured (phase 3, 2026-12-14 — release `ewe-viewer-next` of 7432f1f, headless cage, fixture home, back to back with the installed 0.8.1 inside the cage; the box shared with other builds, the second half at `nice -n 15` — compare within a row only)
+
+| | port | 0.8.1 |
+|---|---|---|
+| launch → first page of `text300.pdf` (300 pages), marks | **248 ms** | 814 ms |
+| launch → first page of `scanned.pdf` (20 scanned A4 pages), marks | **319 ms** | 1455 ms |
+| launch → a 4000×3000 JPEG, marks | **216 ms** | 487 ms |
+| launch → `flock.epub`'s first page laid out, mark (0.8.1 has none) | 197 ms | — |
+| launch → `report.docx`'s first page, mark | 147 ms | — |
+| launch → `big.xlsx` (100 000 × 8, 4.5 MB) grid, mark | 312 ms | — |
+| settled frame of the document area (both measured the same way: frames grabbed in the cage every ~40 ms, the first that equals the last; medians of 3): text300 / scanned / EPUB / DOCX / big XLSX / picture | **249 / 296 / 184 / 184 / 367 / 326 ms** | 605 / 787 / 577 / 445 / 3858 / 752 ms |
+| PSS (after 5–6 s): text300 / scanned / EPUB / DOCX / big XLSX / picture | **70 / 59 / 49 / 45 / 36 / 41 MB** (one process) | 407 / 455 / 311 / 303 / 863 / 343 MB (app + WebKit's processes) |
+| release binary | 31.2 MB (stripped, LTO, opt-level s, panic = unwind; Blitz + Stylo, poppler by dlopen) | 11.2 MB (+ the system's WebKitGTK) |
+| release build of `ewe-viewer-next` | 332 s (most dependencies rebuilt, 3 jobs, `nice -n 10`; not a clean build) | — |
+
+Marks: the port's `ready` is "the first page's (picture's, grid's) pixels are in"; 0.8.1's
+`page:ready` is pdf.js' `pagerendered` / the picture's load — 0.8.1 marks nothing for books, Word
+or sheets, hence the settled-frame row for all six. The xlsx reader alone (calamine, 5001 rows
+of the 100 000): ~60 ms and 12 MB peak (the hand-written reader: ~70 ms, 22.6 MB). Phase 1's
+numbers (above) were 235 / 269 / 214 ms and 63 / 52 MB for the same PDFs and picture: phase 3's
+are within the noise of a busier box, with books, office and the security limits added.
+
+## Known differences from 0.8.1 (final, phase 3)
+
+Deduplicated across phase 1, the three slices and phase 3; each was seen side by side
+(`…/viewer-port/int/side/`, report `…/viewer-port/int/report.md`).
+
+**The window and every view**
 
 - **Open with** goes to ewe's own chooser through the portal (`ewe::desktop::open_with`), not
-  the in-window card (0.8.1's kit `OpenWith`; ewe Files draws it natively) — libewe ask 2.
-- The "cannot show this" page lists the apps without their icons and the "Default" mark.
-- Markdown: pictures are not drawn (their alt text shows) and `#heading` links do nothing.
-- Menus put the check on the right (libewe's menu), the kit drew a dot or a check on the left.
-- No "Drop to open" hint while a file is dragged over the window (the drop itself works).
-- The start screen's tiles show the kind's glyph, not thumbnails (0.8.1 showed the core's
-  picture thumbnails and pdf.js' first page; in the cage the refs show glyphs too).
-- Text: a size step resets the code view's scroll; the code view's place is not remembered
-  (Markdown's and wrapped text's are); wrapped text is laid out line by line up to 4000 lines,
-  longer files scroll their lines.
-- PDF: single-page mode turns pages with the keys and the arrows, not the wheel; selection
-  snaps to the nearest character (no double-click word); no pinch zoom (iced has no gestures).
-- The small settings live in app state; 0.8.1's (WebKit localStorage) start at their defaults once.
+  the in-window card; the "cannot show this" page lists the apps without their icons and the
+  "Default" mark (libewe ask 2).
+- Menus put the check on the right (ask 5). No "Drop to open" hint while a file is dragged over
+  the window (ask 1); drops from other apps fail on Hyprland (a libewe fix is in progress).
+- The start screen's tiles show the kind's glyph, not thumbnails (the cage's refs show glyphs too).
+- The small settings live in app state; 0.8.1's (WebKit localStorage) start at their defaults
+  once, unless the import below is done (Phase 4).
+- No pinch zoom (iced has no gestures, ask 6); Ctrl+wheel zooms (pictures, PDFs) as 0.8.1's.
+- The PDF bar: the page field's number sits left in a field with libewe's border (0.8.1: centred,
+  `border-subtle`; ask 11); groups and segments are a little tighter and the zoom label is medium.
+  The locked-PDF dialog sits ~16 px lower (libewe's dialog placement).
+- Figures in grids and counters are proportional (no `tnum`, ask 8).
 
-## libewe asks (phase 1)
+**PDF**
+
+- Selection snaps to the nearest character (no double-click word).
+- A box checked by `--fill` is drawn as pdf.js' thin cross on the field's tint (0.8.1 drew the
+  PDF's own ✓); read-only fields look like pdf.js' `[disabled]`.
+- **Print** sends the PDF itself through the print portal (0.8.1 drew every page at 150 dpi into
+  the web page); a Word document prints as a 150 dpi picture per sheet (0.8.1: WebKit printed text
+  as text). Neither has run against a real portal yet (none in the headless cage).
+- The Pages sidebar's thumbnails are a few px narrower.
+
+**Text, code, Markdown**
+
+- Markdown: pictures are not drawn (their alt text shows), `#heading` links do nothing, links are
+  not underlined (ask 3).
+- A size step resets the code view's scroll; the code view's place is not remembered (Markdown's
+  and wrapped text's are); wrapped text is laid out line by line up to 4000 lines.
+
+**Books**
+
+- **The book's own styles apply** (and FB2's converter style: centred titles, indented
+  paragraphs): 0.8.1's foliate setup never applied a book's stylesheet — the fixture's
+  `body{font-family:serif}` showed as sans there.
+- Pages are cut from one tall column between lines (a heading kept with what follows), not by CSS
+  columns; no drop caps, no hyphenation (Blitz has neither); notes open in a dialog.
+- **Kindle books (MOBI, AZW3, KF8) open the "cannot show this" page with Open with — a regression
+  from 0.8.1** ("Kindle books" above; the owner decides).
+
+**Word documents and spreadsheets**
+
+- No selection, copy or find in a Word document or the grid (0.8.1: `user-select: text`; the
+  Blitz document lives on a worker — selection is the mail spike's open item).
+- DOCX: a tab is a fixed 36 pt; a floating picture sits on its own line; EMF/WMF pictures, charts
+  and SmartArt are blank (as in docx-preview); conditional table formatting is not applied.
+- Number formats: conditions choose by sign only, fractions are the closest with the code's
+  denominator digits, English month/day names only; `.xlsb` is not read (0.8.1 neither listed it).
+- xlsx (calamine): a rich-text run with an edge space and no `xml:space="preserve"` is trimmed
+  (XML's rule; Excel always writes preserve).
+- The header row, scrolled, sits right under the letters (0.8.1's sticky `top` was 2 px short).
+
+**On purpose (the security review, phase 3)** — what a crafted file gets instead of a crash:
+a document, book part, SVG or office part nested deeper than 512 elements says "nested too
+deeply to show"; a comic page over 64 MB is "too large to show"; a Word document's pictures stop
+at 64 MB (the rest keep their place, blank); an xlsx whose shared strings, styles or workbook
+state over 64 MB is "too large to show"; an SVG never loads a file (`data:` pictures only).
+Markdown's relative links open local paths on a click, as 0.8.1's did (kept; INFO in the review).
+
+## libewe asks (deduplicated, phase 3)
 
 1. `drag_area`: a hover state for system drags (the "Drop to open" hint).
 2. An **Open with** card component (the design system's, as ewe Files draws it) for every app.
-3. `markdown`: pictures (relative paths resolved by the app) and heading anchors.
-4. A **page strip**: a virtual column with per-row heights that keeps its anchor through zoom
-   and resize, and a `scroll_to` that reports back through `on_scroll` (the spike's gotcha).
+3. `markdown`: pictures (relative paths resolved by the app), heading anchors, underlined links.
+4. A **page strip**: a virtual column with per-row heights that keeps its anchor through zoom and
+   resize, and a `scroll_to` that reports back through `on_scroll`.
 5. `menu`: the check or dot on the left, as the kit drew it (Settings asks the same).
 6. Touchpad pinch / gesture events (zoom in pictures and PDFs).
 7. A text view with wrapping and a reported scroll offset (ewe-look's code view has neither).
+8. Text **font features** (`tnum`) for tables and counters.
+9. A **virtual grid** (frozen rows and columns, both-way scroll, per-column widths, ellipsis,
+   measured row heights — `view/office/grid.rs` is the app-side one).
+10. A **print** call in `ewe::desktop` (the portal's PreparePrint + Print with an fd; the app's
+    `crate::print` is the model).
+11. `text_field`: text alignment (the PDF page field is centred in the kit).
+12. **The software renderer clips a canvas image to its layer only**, not to its frame's clip
+    (`iced_tiny_skia::Engine::draw_image` ignores the image's `clip_bounds`), and iced 0.14's
+    container clip starts no layer: a zoomed picture was painted over the window's chrome. The
+    app wraps its canvas in `view::layer` (a layer at the child's bounds); libewe should clip.
+13. `dialog`: the kit's vertical placement (higher than centred).
+14. Selection, copy and find in Blitz documents (with ewe Mail's body).
+15. Drops from other apps on Hyprland (a fix is in progress).
 
-## Phase 2: office (2026-12-14, branch `viewer/office`)
+## Security (phase 3: the review of 2b55415)
 
-```
-crates/html          ewe-html: the mail spike's Blitz engine (=0.3.0-beta.7, `floats`) grown into ONE worker
-                     thread for every document (a Blitz document is not Send; the font collection stays
-                     warm): `Engine::open(make)` builds the HTML on the worker and lays it out once at
-                     scale 1 → `Layout` (boxes of `tag.class`, links, `id` anchors, what the gate refused);
-                     `paint(key)` tiles (CSS rect + scale × 100) newest-first, a tile no longer `want`ed is
-                     answered None; `paint_now` (print); `render_once` (tests). The gate answers `data:`
-                     and nothing else. `add_faces(ewe::font::FILES)`: the system's Geist is a variable
-                     WOFF2 fontique cannot read — without it Blitz fell back to another sans
-crates/office        ewe-office: docx.rs (DOCX → HTML: a `<section class="docx">` per page at w:pgSz /
-                     w:pgMar, pages at section breaks, `w:br type=page` and pageBreakBefore — not at
-                     lastRenderedPageBreak, as docx-preview; paragraph props on `<p>`, run props on spans
-                     (so a 28 pt title keeps the page's 18 px strut, as WebKit laid it out), styles through
-                     basedOn + docDefaults + theme fonts, numbering counters, tables (grid, tcW, gridSpan,
-                     vMerge → rowspan, borders incl. insideH/V, shading, cell margins), pictures as data:
-                     URLs, hyperlinks + bookmarks, footnotes at the foot of the page that cites them,
-                     endnotes after the last page, headers/footers, fields as their results, deletions
-                     hidden); sheet.rs (xlsx/xlsm: workbook + rels + shared strings + styles, worksheets
-                     read in bounded memory by xml.rs; ods: content.xml with repeats, text:s; xls: BIFF8 /
-                     BIFF5 from the compound file via cfb — SST across CONTINUE, RK/MULRK, FORMULA+STRING,
-                     BOOLERR, FORMAT/XF; csv/tsv in any encoding through the core's text); numfmt.rs
-                     (SheetJS SSF: General exactly, sections, colours/conditions dropped, [$€-407], 0 # ?
-                     , % E+ fractions, dates/times/[h], 1900 leap bug, date1904); csv.rs (csv.ts + its
-                     vitest cases)
-view/office/         docx.rs (DocxView), sheet.rs (SheetView: workers read + measure), grid.rs (the grid
-                     widget), print.rs (DOCX print)
-```
+The Fable review found nothing that writes outside the app, runs anything or reaches the network;
+it found tiny crafted files that killed the whole app. Fixed on `int/viewer-phase2`, each with a
+regression test made from the review's probe (`…/viewer-review/probe`, re-run against the branch:
+every input answers; 50 000 BIFF and 50 000 /DA mutations, 0 panics):
+
+| finding | fix | commit |
+|---|---|---|
+| deep nesting → stack overflow (EPUB 800 `<div>`s, DOCX 10 000 `<w:sdt>`) | markup depth read before any parser (Blitz's parse recurses too), the DOM again before styling, roxmltree parts in office and books refused past 512; 64 MiB stacks for the HTML, book and PDF workers | 23ec2f6 |
+| `expect("the root count")` + `panic = abort`: a 1.1 KB xlsx killed the app | the counter survives stray end tags; xlsx is calamine now | 3c3a966 |
+| reader panics abort every tab | release `panic = "unwind"`; `crate::work::blocking` and every worker job under `catch_unwind`, answered as the error the view shows; the HTML worker respawned; ewe-look's decoder caught | 7f73333 |
+| quadratic rescan of cut markup (64 MB `<!--` = 190 s) | the scan resumes where it stopped (87 ms); kept text ≤ 32 MB; parts ≤ 64 MB | 3c3a966 |
+| comic pages and tool output unbounded, no timeout | pages through `take(64 MB)`; tools streamed with a limit and stopped past 30 s; unar in a private 0700 tempdir | 2ce73de |
+| spreadsheet/DOCX memory from small zips | stated part sizes checked before calamine; cells streamed (256 columns kept); DOCX parts ≤ 64 MB, inlined pictures ≤ 64 MB | db0bd21 |
+| usvg's default resolver reads local files (`<image href>`) | ewe-look resolves nothing but `data:`; SVG depth checked before usvg (it recurses: 20 000 `<g>`s overflowed); the HTML gate refuses deep markup answers (books, Word) | 6eda927 |
+| DOCX print spool | the one print path (0600 private copy, `XDG_RUNTIME_DIR` checked, refused in tests/scenes) | 7940d35 |
+| one HTML worker for every DOCX tab | jobs caught; respawned if its thread ends | 7f73333 |
+
+Follow-up (noted, not done): poppler's own C crashes are still in-process — a renderer subprocess
+would isolate them.
+
+## Slice notes (phase 2)
+
+**books** (`viewer/books`, 6155e4d…51a9f57): EPUB 2/3 and FB2 (foliate's converter), Blitz
+sections cut into pages, the place as an EPUB CFI (0.8.1 and the port read each other's places),
+foliate's paginator geometry (`frame.rs`), the tab's worker (layouts first, drawings newest-first,
+neighbours laid out when idle), contents, text size, page colours (auto follows the desktop),
+Pages/Scroll, links, notes as a dialog. Its own Blitz engine and gate went into ewe-html in phase 3.
+
+**PDF extras + comics** (`viewer/pdfx`, 360b2ad…1c1d7ca): forms over the page (text, choices,
+check boxes, radios; `--fill=`; Save a copy with the fields via `poppler_document_save`), locked
+PDFs (`Secret`, zeroed), Print through the portal, the wheel turning pages in single-page mode,
+Send to phone; comics (CBZ/CBR/CB7/CBT) decoded at the stage's size, spreads, right to left.
+
+**office** (`viewer/office`, d7ea5e6…f1edddc):
 
 - **DOCX** — the page as docx-preview drew it: pages on `surface-sunken`, `space-md` around and
   between (the gap scales with the zoom, the padding not: CSS `zoom` on `.dx-host`), paper with the
@@ -273,11 +439,6 @@ view/office/         docx.rs (DocxView), sheet.rs (SheetView: workers read + mea
   ellipsis (0.8.1 kept it: probe shot 2026-12-13), newlines folded in one-line mode, wrapped rows'
   heights measured on a worker. A CSV keeps the first 5001 rows' text and counts the rest
   (60 000 rows: 33 MB PSS).
-- **No crate was downloaded** (offline): calamine, csv and docx-rs are not in the local registry,
-  so the readers are ewe-office's own on crates already in the lock (zip, roxmltree, cfb,
-  encoding_rs, base64; flate2, zbus, futures-lite for print). The csv crate would also differ from
-  0.8.1 (it skips blank lines; a quote mid-field is text) — csv.ts is the spec and is ported as is.
-
 Shots (fast build, `NEW=1 scripts/viewer-shots.sh … docx sheet sheet-2 sheet-ods csv`, both themes,
 side by side with `ref/`): **docx, sheet, sheet-2, csv at parity** (the same column widths, row
 pitch 21 px, tab pills, header/row-number styles; the DOCX text lines up glyph for glyph once Geist
@@ -285,34 +446,92 @@ is registered); **sheet-ods**: the reference caught 0.8.1 still loading SheetJS 
 the port shows the table. PSS in the shots (fast build, indicative): DOCX 52 MB (0.8.1: 223 MB),
 a sheet 32 MB (226 MB), CSV 32 MB (212 MB).
 
-Known differences (office):
+## Phase 4: the switch — checklist
 
-- Figures in the grid are proportional: iced 0.14 text has no OpenType features
-  (`font-variant-numeric: tabular-nums`), so "7.75" is a hair narrower than 0.8.1's.
-- No selection or copy in the grid or in a Word document (0.8.1: `user-select: text`), no find in
-  a Word document (the Blitz document lives on the worker; selection is the spike's open item).
-- DOCX: a tab is a fixed 36 pt (docx-preview measured tab stops after layout); a floating picture
-  sits on its own line; EMF/WMF pictures, charts and SmartArt are blank (as in docx-preview);
-  conditional table formatting (first row, banding) is not applied.
-- DOCX print is a 150 dpi picture per sheet (0.8.1: WebKit printed text as text).
-- Number formats: conditions (`[>100]`) choose by sign only, fractions are the closest with the
-  code's denominator digits, English month/day names only (SSF's defaults); `.xlsb` is not read
-  (0.8.1 neither listed it).
-- The header row, scrolled, sits right under the letters (0.8.1's sticky `top` was 2 px short).
+The merged app is `ewe-viewer-next` beside the Tauri Viewer (ewe-apps 0.8.1). The switch makes
+it `ewe-viewer` in the same package, with the same contracts (the inventory above), in the
+release the owner names. In order (`ewe-settings/docs/SETTINGS-LIBEWE.md` "Phase 4" is the model):
 
-libewe asks (office): 8. text **font features** (`tnum`) for tables and counters; 9. a **virtual
-grid** (frozen rows and columns, both-way scroll, per-column widths, ellipsis, measured row
-heights — `table` lays out every row, `virtual_list` is one column; `view/office/grid.rs` is the
-app-side one); 10. a **print** call in `ewe::desktop` (the portal's PreparePrint + Print with an
-fd; the PDF-extras slice needs the same).
+**Before**
 
-Merge notes: `crates/html` exists here because DOCX needed it before the books slice — books should
-build on it (the gate will need a resolver for zip-served chapters/pictures; `add_faces` too).
-Shared files touched additively: the root `Cargo.toml` (members, workspace deps), `Cargo.lock`,
-`apps/viewer-native/Cargo.toml`, `app.rs` (`View::{Docx,Sheet}`, `TabMsg::{Docx,Sheet}`,
-`make_view` arms, update/key arms, Resized → `Docx`), `view/mod.rs` (`mod office`, view arms,
-two About rows), `settings.rs` (`sheet_header`, `docx_zoom`). Print's portal code duplicates what
-the PDF-extras slice writes — keep one.
+1. The owner's go. Tag the last commit with the Tauri Viewer **`viewer-tauri-final`** (the 0.8.1
+   references are shot from it; `.fixtures/bin/ewe-viewer-0.8.1` is that build).
+2. A real pass on a throwaway VM (`ewe-os/run-iso.sh`), never the dev box: every kind of file from
+   ewe Files (single instance → tabs, `%U` with spaces), xdg-open, the file picker's Open, Shaun's
+   `ewe-viewer <path>`; **Print** of a PDF, a filled form and a Word document through the real
+   portal; Send to phone with a real `ewe-mobile`; Open with; drops from Files (Hyprland, after the
+   libewe fix); a 0.8.1 `positions.json` read back (pages, zooms, book CFIs); Set as wallpaper
+   (`ewe-conf`), Copy picture, Trash. Fix what it finds on `viewer/vm-fixes`.
+3. **The owner's calls**: Kindle books (a Rust port of foliate's `mobi.js` verified on real books,
+   or the regression stays); 0.8.1's small settings (import once — next item — or defaults once);
+   the poppler renderer subprocess (now or later).
+
+**The names**
+
+- `apps/viewer-native/Cargo.toml`: package and `[[bin]]` `ewe-viewer-next` → **`ewe-viewer`**
+  (the lib `ewe_viewer_next` → `ewe_viewer`). The Tauri crate `apps/viewer/src-tauri` is also a
+  package named `ewe-viewer`: remove it in the same change (below). `app.rs` `App::ID` →
+  `"ewe-viewer"` — the Wayland app id = `StartupWMClass=ewe-viewer`, the single-instance bus name,
+  the journal tag (`journalctl -t ewe-viewer -p crit`) and the state folder. `App::NAME` stays
+  `ewe Viewer`.
+- **positions.json** is already the shared file (`$XDG_DATA_HOME/ewe-viewer/positions.json`,
+  version 1, the same keys; the port merges and keeps 500): nothing to migrate. The Tauri app's
+  WebKit files beside it (`localstorage/`, `CacheStorage/`, `hsts-storage.sqlite`, `mediakeys/`)
+  are left alone.
+- **The small settings** move with the id: `$XDG_STATE_HOME/ewe-viewer-next/settings.json` →
+  `$XDG_STATE_HOME/ewe-viewer/settings.json` (only dev boxes have the `-next` one). 0.8.1's are the
+  localStorage key `ewe-viewer-settings` (`pdfSide`, `pdfNight`, `imageInfo`, `slideSeconds`,
+  `imageChecker`, `mdMode`, `textWrap`, `textFont`, `bookFlow`, `bookTheme`, `bookFont`, `bookToc`,
+  `comicSpread`, `comicCoverAlone`, `comicRtl`, `comicFit`, `sheetHeader`, `docxZoom`) in
+  `$XDG_DATA_HOME/ewe-viewer/localstorage/tauri_localhost_0.localstorage` (WebKitGTK 4.1:
+  `ItemTable`, the value UTF-16LE). To import them once, do what ewe Player's port does
+  (`int/player-phase2` `apps/player-native/src/import.rs`: read-only rusqlite, `imported.json`,
+  the app's own file wins; `sqlite` in depends) — ideally one shared module for both apps.
+- `packaging/ewe-viewer.desktop`: unchanged but `Categories` loses `GTK;`; the 58 MimeTypes stay.
+- The scripts and this file's recipes: `target/*/ewe-viewer-next` → `ewe-viewer`.
+
+**The package** (`PKGBUILD`)
+
+- `build()`: `cargo build --release --locked -p ewe-files-app -p ewe-viewer` (plain cargo); the
+  viewer leaves the Tauri loop (ewe Player stays in it until its own switch, then pnpm/npm go).
+  Blitz + Stylo make the viewer the longest crate to build (release, LTO: see "Measured").
+- `depends`: nothing new — poppler-glib + cairo (dlopen, already listed for ewe Files), wayland,
+  libxkbcommon, libheif, libarchive (bsdtar) and 7zip (comics) are there; `sqlite` if the settings
+  are imported. Blitz, calamine and the readers are pure Rust; fonts come from fontconfig's files
+  plus libewe's embedded Geist. `webkit2gtk-4.1` and `gtk3` go when ewe Player has switched too.
+- `makedepends`: unchanged (`rust cargo`; `nodejs npm` until ewe Player leaves).
+- `release.yml`: nothing new in the container; `bash -n PKGBUILD`.
+
+**CI** (`.github/workflows/ci.yml`): fmt, clippy and `cargo test --workspace --locked` already
+cover the viewer (no display needed); add the token lint (`cargo ewe lint` in
+`apps/viewer-native`, libewe's devkit); the pnpm typecheck/lint/vitest entries for `apps/viewer`
+go with it (its `memory`, `csv`, `exif`, `flags` tests have Rust twins in ewe-viewer-core and
+ewe-office).
+
+**What goes, what stays**
+
+- Goes (after the tag): `apps/viewer/` (the Solid page, `src-tauri/`, the vendored foliate-js,
+  pdf.js' Vite plugin, `package.json`), its workspace members (`apps/viewer/src-tauri` in
+  Cargo.toml, `apps/viewer` in pnpm-workspace.yaml), the viewer-only parts of `packages/` if no
+  other app uses them (check `@ewe/shared` text.ts — ewe Player uses it).
+- Stays: `crates/{poppler,viewer-core,look,html,book,office}`, `apps/viewer-native` (it may move
+  to `apps/viewer` in the same change), `scripts/viewer-{fixtures.py,scenes.md,shots.sh}`.
+
+**What ewe and other apps need: nothing.** The same `/usr/bin/ewe-viewer`, `ewe-viewer.desktop`,
+app id, `--key=value` flags (the inventory), `--version` JSON, positions.json, recently-used.xbel
+entries. Check each caller on the VM: GIO defaults (`mimeapps.list`), ewe's `_mime` /
+`_mime_take` and `command -v ewe-viewer` (`phases/60`, `90`), `warmup.sh`, Shaun's `media.rs`
+argv, libewe's `ewe-desktop::mime` tests, a second launch.
+
+**Later**: ewe Files' PDF service onto ewe-poppler (a refactor of its worker), ewe-html shared
+with ewe Mail (its spike's engine) across repos.
+
+**Vault** (same change as the switch): `03-Components` (ewe Viewer native on libewe, numbers),
+`01-Overview/Roadmap and Status.md` + `Version Ledger.md`, the Decision Index (Kindle books,
+the settings import, `panic = "unwind"` for ewe-apps), `Troubleshooting Knowledge.md` +
+`03-Components/libewe.md` Build guard (canvas images unclipped by container clip; Blitz's and
+usvg's recursion on deep markup), `ewe-facts.json` (ewe-viewer's toolkit);
+`project-map/.vault/vault-check.sh` green.
 
 ## Status
 
@@ -321,7 +540,13 @@ the PDF-extras slice writes — keep one.
   the fixtures and 48 scenes (96 reference shots of 0.8.1), `ewe-poppler`, `ewe-viewer-core`,
   `ewe-look`, libewe 0fa4886 for every app, and `ewe-viewer-next` (tabs, start, drops, single
   instance, menus, pictures, text/code/Markdown, PDF on poppler); 3× faster to the first page,
-  a sixth to a ninth of the memory (above). Next: the phase-2 slices (above), then phase 3.
-- 2026-12-14: **phase 2, office** on `viewer/office`: ewe-html (Blitz worker), ewe-office (DOCX → HTML,
-  xlsx/ods/xls/csv, SSF formats), DocxView + print, SheetView + grid; 5 scenes shot, 4 at parity, the
-  fifth better than its reference ("Phase 2: office").
+  a sixth to a ninth of the memory.
+- 2026-12-14: **phase 2** slices: books (`viewer/books`), office (`viewer/office`), PDF extras +
+  comics (`viewer/pdfx`).
+- 2026-12-14: **phase 3** on `int/viewer-phase2` (`.wt/viewer-int`): merged (2b55415); one HTML
+  engine; xlsx on calamine; the memory fix; one print path; Send to phone in the picture's ⋯;
+  Ctrl+wheel; ewe Files on ewe-look; the security review's findings fixed; parity fixes (the
+  header and bars to the pixel, contents rows, find, page fit, page landings, presentation, a
+  zoomed picture's clip, the start screen's button); 53 scenes × 2 themes looked at side by side;
+  measured (2.3–10× faster to the first page, a sixth to a twenty-fourth of the memory). Next:
+  the lead's review, the owner's calls (Kindle books, the settings import), then Phase 4.

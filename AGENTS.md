@@ -56,13 +56,20 @@ crates/files-core                   ewe-files-core: ewe Files' back end, no UI t
                                     dbus; events through an `Emit` callback)
 apps/viewer-native                  ewe Viewer on libewe, being ported (package + binary + app id
                                     `ewe-viewer-next` until the switch): docs/VIEWER-LIBEWE.md (the plan,
-                                    the contract inventory, architecture, scenes, measurements)
+                                    the contract inventory, architecture, scenes, measurements, the
+                                    security review, the Phase 4 checklist). `src/work.rs`: every reader
+                                    job off the UI thread with its panic caught; `src/print.rs`: the one
+                                    way to the print portal; `src/view/layer.rs`: a child clipped in a
+                                    renderer layer (canvas images ignore a container's clip)
 crates/{poppler,viewer-core,look}   ewe-poppler (poppler-glib + cairo by dlopen, a document per thread),
                                     ewe-viewer-core (the Viewer's back end without Tauri), ewe-look
-                                    (highlight, code view, Markdown, pictures — lifted from Files)
-crates/{html,office}                ewe-html (Blitz on one worker thread: HTML laid out once, tiles painted
-                                    newest-first at any scale, a gate that answers `data:` only), ewe-office
-                                    (DOCX → HTML pages, xlsx/ods/xls/csv → text grids, SheetJS's number formats)
+                                    (highlight, code view, Markdown, pictures — ewe Files re-exports them)
+crates/{html,book,office}           ewe-html (the ONE Blitz engine, pinned there only: a gate answering
+                                    `data:` + the caller's scheme, refusing deep markup; one font set with
+                                    libewe's Geist; doc::load/paint; the Word worker), ewe-book (EPUB/FB2,
+                                    CFIs, pages cut between lines, on its own thread), ewe-office (DOCX →
+                                    HTML pages; xlsx/xlsm through calamine, .ods/.xls/csv by our readers;
+                                    SheetJS's number formats). Nothing parses past 512 nested elements
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
                                     + hicolor PNGs (scripts/gen-icons.sh)
 PKGBUILD, .github/workflows/{ci,release}.yml, VERSION, LICENSE (GPL-3.0-only)
@@ -134,9 +141,11 @@ handler![…])`): `--version` prints JSON and exits 0 (rule 5); `glib::set_prgna
   Wayland a pointer leave carries no position, GDK fills in the last one (inside the window) and
   WebKit kept `:hover` on the element there — a place or a tile stayed lit while the pointer was
   in the next window. The leave event's point is moved outside the view before WebKit reads it.
-- **A panic is said in the journal** (`crash.rs`, installed first thing in `run_with`): the
-  release profile aborts on a panic and a desktop app's stderr goes nowhere, so a panic was "the
-  window vanished". `journalctl -t ewe-files-app -p crit` (the binary's name) has the sentence.
+- **A panic is said in the journal** (`crash.rs`, installed first thing in `run_with`): a
+  desktop app's stderr goes nowhere, so a panic was "the window vanished". The release profile
+  unwinds (since the Viewer port's security review): a panic on a worker that catches its jobs
+  (ewe Viewer's `work.rs`, its workers, ewe-look's decoder) costs that job; on the UI thread it
+  still ends the app. `journalctl -t ewe-files-app -p crit` (the binary's name) has the sentence.
 - **Launch args** (`launch.rs`, `getLaunch()` / `onLaunch()`): tokens starting with `--` are
   `flags` (use `--key=value`; a flag's value is never a separate token), everything else is a
   path (`file://` URLs decoded, relative paths joined to `cwd`, other URLs dropped). `--demo`
@@ -723,6 +732,15 @@ WebProcess 150 + network 21 + glycin 7), music library idle ≈ 545 MB RSS / 234
 playing ≈ 266 MB PSS.
 
 ## Gotchas already hit
+
+- **A canvas image is not clipped by `container(..).clip(true)`** (libewe's software renderer,
+  iced 0.14): the container only narrows its child's viewport, a canvas draws without a layer,
+  and the renderer clips images to their layer — ewe Viewer's picture at 200 % covered the header
+  and toolbar. Wrap the canvas in a layer (`apps/viewer-native/src/view/layer.rs`).
+- **Parsers recurse on what nests**: Blitz's parse and resolve, usvg's converter, our own
+  converters. A few KB of zip hold 20 000 nested elements. Read the depth off the markup first
+  (`ewe_html::doc::markup_depth`, `ewe_look::picture::xml_depth`, the readers' `xml::parse`) and
+  run such work on a thread with a big stack (`ewe_html::doc::STACK`).
 
 ewe Files' own (libewe, iced) are in docs/FILES-LIBEWE.md ("Gotchas met in phase 1", "… in the
 review fixes"); what follows is mostly the Tauri / WebKit side.

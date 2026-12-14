@@ -599,14 +599,14 @@ impl PdfView {
         let rows = self.rows(scale);
         // pdf.js' scrollIntoView: a page's top (a link's spot on it) flush with
         // the stage's top — the first page, with no spot, at the very top (where
-        // 0.8.1 left a document it opened), except at page fit, where its shots
-        // have the first page flush too
+        // 0.8.1 left a continuous document it opened), except in single-page mode
+        // and at page fit, where its shots have the first page flush too
         let row_y = rows
             .iter()
             .find(|r| r.pages.contains(&page))
             .map_or(0.0, |r| r.y);
         let y = match top {
-            None if page == 0 && self.zoom != Zoom::PageFit => 0.0,
+            None if page == 0 && self.zoom != Zoom::PageFit && self.mode != Mode::Single => 0.0,
             None => row_y,
             Some(t) => row_y + t * PX * scale,
         };

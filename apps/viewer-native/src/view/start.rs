@@ -15,19 +15,23 @@ use crate::style;
 pub fn view(app: &Viewer) -> Element<'_, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
+    // `.start-hero`: the empty state, then `.empty-actions` under it (outside the
+    // empty state's own padding, `space-xs` down), as Start.tsx laid them out
     let hero = container(
-        empty_state("book-open", "Open a document")
-            .description(
-                "PDFs, books, comics, pictures, Markdown, text, Word documents and spreadsheets \
-                 open in tabs. Drop files here, or press Ctrl+O.",
-            )
-            .measure(s.panel_md)
-            .action(
-                ewe::widget::button("Open…")
-                    .primary()
-                    .icon("folder-open")
-                    .on_press(Message::Browse),
-            ),
+        column![
+            empty_state("book-open", "Open a document")
+                .description(
+                    "PDFs, books, comics, pictures, Markdown, text, Word documents and spreadsheets \
+                     open in tabs. Drop files here, or press Ctrl+O.",
+                )
+                .measure(s.panel_md),
+            ewe::widget::button("Open…")
+                .primary()
+                .icon("folder-open")
+                .on_press(Message::Browse),
+        ]
+        .spacing(s.space_xs)
+        .align_x(Alignment::Center),
     )
     .padding(Padding {
         top: s.space_xl,

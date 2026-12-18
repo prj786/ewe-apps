@@ -428,7 +428,7 @@ fn trash_env() -> TrashEnv {
 /// Whether the area holds the keyboard of window `win` now: a clash waits for
 /// its answer there, or a rename field is open (its keys stay in it).
 pub fn holds_keys(files: &Files, win: window::Id) -> bool {
-    files.ops.waiting_in(win).is_some() || renaming_live(files)
+    files.ops.waiting_in(win).is_some() || renaming_in(files, win)
 }
 
 /// `act`'s gate: `true` when the shortcut map must leave `action` alone — or
@@ -450,7 +450,7 @@ pub fn intercept(files: &mut Files, win: window::Id, action: Action) -> Option<T
     {
         return Some(Task::none());
     }
-    if renaming_live(files) {
+    if renaming_in(files, win) {
         return Some(match action {
             Action::Escape => cancel_rename(files, false),
             Action::Open => commit_renaming(files),
@@ -479,6 +479,17 @@ fn commit_renaming(files: &mut Files) -> Task<Message> {
 
 /// A rename whose row is still in its pane (one that is gone must not keep
 /// every key of the pane dead).
+/// A rename is live in window `win`: its pane is there (a rename in another
+/// window of the app leaves this one's keys alone).
+fn renaming_in(files: &Files, win: window::Id) -> bool {
+    renaming_live(files)
+        && files
+            .ops
+            .renaming
+            .as_ref()
+            .is_some_and(|r| crate::view::menus::window_of(files, r.pane).is_none_or(|w| w == win))
+}
+
 fn renaming_live(files: &Files) -> bool {
     files.ops.renaming.as_ref().is_some_and(|r| {
         files
@@ -1130,24 +1141,30 @@ fn confirm_delete(
     } else {
         tr!("files-delete-many-title", count = paths.len())
     };
-    files.dialog = Some(dialog_slot::Dialog::Ops(OpsDialog::Confirm(Confirm {
-        title,
-        description: tr!("files-cannot-undo"),
-        action: tr!("files-delete-forever"),
-        then: dialogs::Then::Delete(win, paths),
-    })));
+    files.show_dialog(
+        dialog_slot::Dialog::Ops(OpsDialog::Confirm(Confirm {
+            title,
+            description: tr!("files-cannot-undo"),
+            action: tr!("files-delete-forever"),
+            then: dialogs::Then::Delete(win, paths),
+        })),
+        win,
+    );
     task
 }
 
 /// Empty Trash… (`emptyTrash`).
 fn empty_trash(files: &mut Files, win: window::Id) -> Task<Message> {
     let count = files.ops.trash_count.unwrap_or(0);
-    files.dialog = Some(dialog_slot::Dialog::Ops(OpsDialog::Confirm(Confirm {
-        title: tr!("files-empty-trash-title"),
-        description: tr!("files-empty-trash-desc", count = count),
-        action: tr!("files-empty-trash"),
-        then: dialogs::Then::EmptyTrash(Some(win)),
-    })));
+    files.show_dialog(
+        dialog_slot::Dialog::Ops(OpsDialog::Confirm(Confirm {
+            title: tr!("files-empty-trash-title"),
+            description: tr!("files-empty-trash-desc", count = count),
+            action: tr!("files-empty-trash"),
+            then: dialogs::Then::EmptyTrash(Some(win)),
+        })),
+        Some(win),
+    );
     Task::none()
 }
 
@@ -1382,9 +1399,11 @@ fn rename(files: &mut Files, pane: PaneId) -> Task<Message> {
                 dir: r.dir,
             })
             .collect();
-        files.dialog = Some(dialog_slot::Dialog::Ops(OpsDialog::RenameMany(
-            RenameMany::new(pane, entries),
-        )));
+        let win = crate::view::menus::window_of(files, pane);
+        files.show_dialog(
+            dialog_slot::Dialog::Ops(OpsDialog::RenameMany(RenameMany::new(pane, entries))),
+            win,
+        );
         return Task::none();
     }
     let path = sel[0].path.clone();

@@ -219,9 +219,10 @@ fn all(files: &Files) -> Vec<Where> {
 /// Open the Install view of a card over the focused window.
 pub fn open_dialog(files: &mut Files, path: PathBuf) -> Task<Message> {
     leave(files);
-    files.dialog = Some(Dialog::Devices(DevicesDialog::Install(Box::new(
-        View::new(path.clone()),
-    ))));
+    files.show_dialog(
+        Dialog::Devices(DevicesDialog::Install(Box::new(View::new(path.clone())))),
+        None,
+    );
     load(Where::Dialog, path)
 }
 
@@ -805,5 +806,8 @@ pub fn escape(files: &Files, focused: Option<window::Id>) -> Option<Where> {
     {
         return Some(Where::Window(id));
     }
-    view_ref(files, Where::Dialog).map(|_| Where::Dialog)
+    // the dialog's view only from the window it is over
+    view_ref(files, Where::Dialog)
+        .filter(|_| files.key_window().is_some_and(|w| files.dialog_over(w)))
+        .map(|_| Where::Dialog)
 }

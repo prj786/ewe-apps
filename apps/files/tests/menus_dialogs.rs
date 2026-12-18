@@ -419,6 +419,55 @@ fn places_and_tabs_have_their_menus() {
     }
 }
 
+/// Two windows of the app: what is over one — a dialog, toasts — is drawn in
+/// that one only, and the other keeps its keys (0.9.1 drew a folder's
+/// Properties in every window at once).
+#[test]
+fn a_dialog_shows_over_the_window_it_was_opened_in_only() {
+    let _pin = test::dark();
+    let (mut app, mut core) = files();
+    let size = Size::new(1280.0, 720.0);
+    let first = core.window.expect("the main window");
+    let second = ewe::iced::window::Id::unique();
+    let pane = Pane::demo(PaneId(2), HOME, rows(), &app.prefs);
+    app = app.with_window(second, pane, size);
+    core.windows
+        .push(ewe::app::Window::new(second, ewe::app::MAIN, size));
+    let shows = |app: &Files, core: &ewe::app::Core, id, text: &str| {
+        test::simulator_sized(size, ewe_files::view::window(app, core, id)).has_text(text)
+    };
+    // Alt+Enter in the second window: Properties of its folder, there only
+    send(&mut app, &core, Message::WindowFocus(second, true));
+    send(
+        &mut app,
+        &core,
+        Message::Dialog(DMsg::PropertiesOf(PaneId(2))),
+    );
+    assert_eq!(app.dialog_window(), Some(second));
+    assert!(shows(&app, &core, second, "Permissions"));
+    assert!(
+        !shows(&app, &core, first, "Permissions"),
+        "the other window goes on without it"
+    );
+    // the keyboard goes to the first window: the dialog stays where it is,
+    // and the first window's shortcuts work (a new tab there)
+    send(&mut app, &core, Message::WindowFocus(first, true));
+    assert_eq!(app.dialog_window(), Some(second));
+    let tabs = app.windows[&first].tabs.len();
+    send(&mut app, &core, Message::Key(Action::NewTab));
+    assert_eq!(app.windows[&first].tabs.len(), tabs + 1);
+    assert_eq!(app.windows[&second].tabs.len(), 1);
+    // a toast is said in the window with the keyboard, not in both
+    app.toasts.push(ewe::widget::toast("Copied 3 items"));
+    assert!(shows(&app, &core, first, "Copied 3 items"));
+    assert!(!shows(&app, &core, second, "Copied 3 items"));
+    // the window it is over closes: it goes with it
+    core.windows.retain(|w| w.id != second);
+    let _ = app.window_closed(&core, ewe::app::Window::new(second, ewe::app::MAIN, size));
+    assert!(app.dialog.is_none());
+    assert_eq!(app.dialog_window(), None);
+}
+
 #[test]
 fn alt_enter_shows_the_properties_of_the_selection() {
     let (mut app, core) = files();

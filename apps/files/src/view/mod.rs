@@ -226,11 +226,18 @@ pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'
             .width(Length::Fill)
             .height(Length::Fill)
     ];
-    // the Install view of a card is a card of its own over the window
-    if let Some(install) = devices::overlay(files) {
+    // the Install view of a card is a card of its own over the window it was
+    // opened in (the one dialog slot's window), never over every window
+    if let Some(install) = devices::overlay(files, id) {
         ground = ground.push(install);
     }
-    let with_toasts = toaster(ground, &files.toasts, Message::Toast);
+    // toasts are said where the person is: the window with the keyboard, not
+    // every window of the app at once
+    let with_toasts: Element<'a, Message> = if files.key_window() == Some(id) {
+        toaster(ground, &files.toasts, Message::Toast)
+    } else {
+        ground.into()
+    };
     let _ = core;
     // a job of this window that waits on a name clash asks first
     menus::layer(
@@ -238,7 +245,7 @@ pub fn window<'a>(files: &'a Files, core: &'a Core, id: window::Id) -> Element<'
         id,
         modal(
             with_toasts,
-            ops::conflict(files, id).or_else(|| dialogs::view(files)),
+            ops::conflict(files, id).or_else(|| dialogs::view(files, id)),
         ),
     )
 }

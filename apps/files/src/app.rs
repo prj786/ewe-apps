@@ -364,6 +364,10 @@ pub struct Files {
     // ---- phase-2 state, one slot each --------------------------------------
     pub ops: ops::State,
     pub dialog: Option<dialogs::Dialog>,
+    /// The window the dialog is over: only that one draws it and gives it its
+    /// keys ([`Files::show_dialog`]; one set without a window goes over the
+    /// window with the keyboard, [`Files::dialog_window`]).
+    pub dialog_at: Option<window::Id>,
     pub menu: Option<menus::Open>,
     pub look: look::State,
     pub devices_state: devices_view::State,
@@ -398,6 +402,7 @@ impl Files {
             shot_size: (None, None),
             ops: ops::State::default(),
             dialog: None,
+            dialog_at: None,
             menu: None,
             look: look::State::default(),
             devices_state: devices_view::State::default(),
@@ -500,6 +505,59 @@ impl Files {
 
     pub fn win(&self, id: window::Id) -> Option<&Win> {
         self.windows.get(&id)
+    }
+
+    /// The window with the keyboard: the focused one, else the first one
+    /// opened, else any (what views and back-end answers ask: no `Core`).
+    pub fn key_window(&self) -> Option<window::Id> {
+        let open = |id: &window::Id| self.windows.contains_key(id);
+        self.focused
+            .filter(open)
+            .or(self.main.filter(open))
+            .or_else(|| self.windows.keys().next().copied())
+    }
+
+    /// Open dialog `d` over window `win` (the one with the keyboard when
+    /// `None`). There is one dialog slot: a dialog opened in another window
+    /// takes it there.
+    pub fn show_dialog(&mut self, d: dialogs::Dialog, win: Option<window::Id>) {
+        self.dialog_at = win
+            .filter(|id| self.windows.contains_key(id))
+            .or_else(|| self.key_window());
+        self.dialog = Some(d);
+    }
+
+    /// The window the open dialog is over (`None` while none is open).
+    pub fn dialog_window(&self) -> Option<window::Id> {
+        self.dialog.as_ref()?;
+        self.dialog_at
+            .filter(|id| self.windows.contains_key(id))
+            .or_else(|| self.key_window())
+    }
+
+    /// Whether the open dialog is over window `id`: only that one draws it,
+    /// and only that one's keys stop at it (the others go on as they are).
+    pub fn dialog_over(&self, id: window::Id) -> bool {
+        self.dialog_window() == Some(id)
+    }
+
+    /// Whether the open menu is window `id`'s.
+    pub fn menu_over(&self, id: window::Id) -> bool {
+        self.menu.as_ref().is_some_and(|m| m.window == id)
+    }
+
+    /// After every message: a dialog set without a window stays where it
+    /// opened (the window with the keyboard then), not wherever the keyboard
+    /// goes next; none open, no window kept.
+    fn settle_dialog(&mut self) {
+        if self.dialog.is_none() {
+            self.dialog_at = None;
+        } else if !self
+            .dialog_at
+            .is_some_and(|id| self.windows.contains_key(&id))
+        {
+            self.dialog_at = self.key_window();
+        }
     }
 
     /// The focused window, else the main one.
@@ -800,7 +858,8 @@ impl Files {
         let Some(win_id) = self.focused_window(core) else {
             return Task::none();
         };
-        if self.dialog.is_some() || self.menu.is_some() || self.look.viewing(win_id) {
+        // a dialog or a menu over ANOTHER window leaves this one's keys alone
+        if self.dialog_over(win_id) || self.menu_over(win_id) || self.look.viewing(win_id) {
             return Task::none();
         }
         if let Some(task) = ops::intercept(self, win_id, action) {
@@ -1259,15 +1318,15 @@ impl App for Files {
     }
 
     fn update(&mut self, core: &Core, message: Message) -> Task<Message> {
-        match message {
+        let task = match message {
             Message::Win(id, msg) => self.update_win(core, id, msg),
             Message::Pane(id, msg) => self.update_pane(id, msg),
             Message::Places(id, msg) => self.update_places(id, msg),
             Message::Key(action) => self.act(core, action),
             Message::TypeAhead(id, text) => match self.active_pane_of(id) {
                 Some(pane)
-                    if self.dialog.is_none()
-                        && self.menu.is_none()
+                    if !self.dialog_over(id)
+                        && !self.menu_over(id)
                         && !ops::holds_keys(self, id) =>
                 {
                     self.update_pane(pane, pane::Msg::TypeAhead(text))
@@ -1359,7 +1418,9 @@ impl App for Files {
             Message::Look(msg) => look::update(self, core, msg),
             Message::Dnd(msg) => dnd::update(self, msg),
             Message::Devices(msg) => devices_view::update(self, core, msg),
-        }
+        };
+        self.settle_dialog();
+        task
     }
 
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
@@ -1439,6 +1500,11 @@ impl App for Files {
                 }
             }
         }
+        if self.menu_over(window.id) {
+            self.menu = None;
+        }
+        // the dialog over it goes with it, unless someone waits on its answer
+        dialogs::window_closed(self, window.id);
         Task::none()
     }
 

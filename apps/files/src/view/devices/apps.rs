@@ -997,7 +997,7 @@ fn made(files: &mut Files, archive: PathBuf, known: String, r: Added) -> Task<Me
         });
         // never over a dialog the person is busy in
         if files.dialog.is_none() {
-            files.dialog = Some(Dialog::Devices(program));
+            files.show_dialog(Dialog::Devices(program), None);
         } else {
             files
                 .toasts

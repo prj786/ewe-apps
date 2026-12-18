@@ -127,7 +127,8 @@ model/
 view/
   mod.rs             Layout::of(files, win) — the tiers and column widths — and window(files,
                      core, id): top bar | places | panes | preview, the drawer and overlay layers,
-                     --shot-width/height, toaster, modal(dialogs::view)
+                     --shot-width/height, toaster (the window with the keyboard only),
+                     modal(dialogs::view(files, id)) (the dialog's own window only)
   tabbar.rs          the top bar: places button, tab chips + "+", search, split, preview, [ops],
                      new window (one ⋯ in a compact window)
   places.rs          the places panel: groups, rows, chips, the active row, devices, the plug
@@ -188,8 +189,17 @@ Panes are global (`files.panes: HashMap<PaneId, Pane>`), a window's tabs name th
 (`Win { tabs: Vec<Tab { panes: Vec<PaneId>, active }> , active: TabId }`). A pane id is unique
 in the process; the watch key and the list's widget id derive from it. `files.focused` is the
 window with the keyboard; `Files::act(action)` turns a shortcut into a `Win`/`Pane` message for it.
-A dialog or a menu being open (`files.dialog`, `files.menu`) makes `act` ignore the shortcut map,
-as the old `onKey` did.
+A dialog or a menu over the window with the keyboard (`files.dialog_over(win)`,
+`files.menu_over(win)`) makes `act` ignore the shortcut map, as the old `onKey` did; the app's
+other windows keep theirs. What is over one window belongs to that window only (0.9.2): the one
+dialog slot is drawn over `files.dialog_at` — the window it was opened in (a menu's item: the
+menu's window; Alt+Enter: the pane's; else the window with the keyboard,
+`Files::key_window`) — and the Install card with it; toasts show in the window with the
+keyboard; an inline rename holds the keys of its own window. A dialog opened in another window
+takes the slot there. Its window closing takes it along, except the devices' dialogs someone
+waits on (a server's password or question, an install, Make an app's program), which move to
+the window with the keyboard. 0.9.1 and before drew a dialog, the Install card and toasts in
+every window at once.
 
 ### How to…
 
@@ -212,8 +222,10 @@ as the old `onKey` did.
   is one tick at its end, never a clock.
 - **Add a dialog.** A variant in `view::dialogs::Dialog` (carry its state in the variant), its
   arm in `dialogs::view` (a libewe `dialog()` / `alert_dialog()`), its messages in
-  `dialogs::Msg` + `dialogs::update`. Open it with `Message::Dialog(dialogs::Msg::Open(Dialog::X))`.
-  `view/mod.rs` already wraps the window in `modal(base, dialogs::view(files))`. Words in the
+  `dialogs::Msg` + `dialogs::update`. Open it with `Message::Dialog(dialogs::Msg::Open(Dialog::X))`,
+  or from an area's own code with `files.show_dialog(d, Some(win))` — never by setting
+  `files.dialog` alone (it would not know its window). `view/mod.rs` already wraps each window
+  in `modal(base, dialogs::view(files, id))`, which is `None` in every window but the dialog's. Words in the
   catalogue, copied verbatim from `dialogs.tsx`.
 - **Add a menu.** A variant in `view::menus::MenuKind`, its arm in `menus::build` (libewe
   `menu().item(menu_item(..).icon(..).shortcut(..).on_press(..))`). Toolbar menus open with

@@ -209,8 +209,12 @@ pub fn connect_dialog(files: &Files) -> ewe::widget::Dialog<'_, Message> {
     mounts::connect_dialog(files)
 }
 
-/// The Install view over the window, when it is open (`view/mod.rs` layers it).
-pub fn overlay(files: &Files) -> Option<Element<'_, Message>> {
+/// The Install view over window `win`, when it is open there (`view/mod.rs`
+/// layers it): it is in the one dialog slot, so over that slot's window only.
+pub fn overlay(files: &Files, win: window::Id) -> Option<Element<'_, Message>> {
+    if !files.dialog_over(win) {
+        return None;
+    }
     install::overlay(files)
 }
 
@@ -259,7 +263,7 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
         Msg::Connect(_) => {
             files.devices_state.connect = Some(mounts::ConnectForm::default());
             install::leave(files);
-            files.dialog = Some(Dialog::Connect);
+            files.show_dialog(Dialog::Connect, None);
             Task::none()
         }
         Msg::Started(Ok(())) | Msg::Replied => Task::none(),
@@ -422,13 +426,13 @@ pub fn on_event(files: &mut Files, event: &Event) -> Task<Message> {
                 let (user, password) = files.devices_state.shot_answer.take().unwrap_or_default();
                 c.user = user;
                 c.password = password;
-                files.dialog = Some(Dialog::Devices(DevicesDialog::Credentials(c)));
+                files.show_dialog(Dialog::Devices(DevicesDialog::Credentials(c)), None);
                 mounts::reply_credentials(files, false)
             }
             Some(c) => {
                 install::leave(files);
                 let focus = c.needs_user && !c.anonymous_ok;
-                files.dialog = Some(Dialog::Devices(DevicesDialog::Credentials(c)));
+                files.show_dialog(Dialog::Devices(DevicesDialog::Credentials(c)), None);
                 if focus {
                     ewe::focus::to(mounts::user_field_id())
                 } else {
@@ -440,7 +444,7 @@ pub fn on_event(files: &mut Files, event: &Event) -> Task<Message> {
         "mount-question" => match Question::from_payload(p) {
             Some(q) => {
                 install::leave(files);
-                files.dialog = Some(Dialog::Devices(DevicesDialog::Question(q)));
+                files.show_dialog(Dialog::Devices(DevicesDialog::Question(q)), None);
                 Task::none()
             }
             None => Task::none(),
@@ -520,7 +524,10 @@ pub fn changed() -> Task<Message> {
 /// nothing else reaches the folder under it. `None`: not this area's key.
 pub fn act(files: &Files, action: crate::app::Action) -> Option<Task<Message>> {
     // Make an app's programs: ↑ ↓ choose (Enter is the dialog's primary button)
-    if let Some(Dialog::Devices(DevicesDialog::Program(p))) = files.dialog.as_ref()
+    // — in the window the dialog is over; another window's keys are its own
+    let over_key_window = files.key_window().is_some_and(|w| files.dialog_over(w));
+    if over_key_window
+        && let Some(Dialog::Devices(DevicesDialog::Program(p))) = files.dialog.as_ref()
         && let crate::app::Action::Move(step, _) = action
     {
         let i = match step {

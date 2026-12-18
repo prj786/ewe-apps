@@ -2,13 +2,16 @@
 //! per dialog of the old `dialogs.tsx` — Properties (+ permissions + live size,
 //! [`props`]), Open with ([`open_with`]), Compress, the archive's card, Extract
 //! to and Run ([`forms`]) — and the slots the other areas fill (Connect, the
-//! operations' and the devices' own). The window shows at most one:
-//! `files.dialog`, drawn with libewe's `modal` over the window.
+//! operations' and the devices' own). The app shows at most one:
+//! `files.dialog`, drawn with libewe's `modal` over ONE window — the one it
+//! was opened in (`files.dialog_at`, set by `Files::show_dialog`); the app's
+//! other windows go on without it.
 //!
 //! How to add one: a variant here (with its own state), its words in the
 //! catalogue, its `view` arm in [`view`], its messages in [`Msg`] and their
-//! handling in [`update`]. Keys inside a dialog stay with it: `app.rs` ignores
-//! the shortcut map while `files.dialog` is `Some`.
+//! handling in [`update`]. Open it with `files.show_dialog`, never by setting
+//! `files.dialog` alone. Keys inside a dialog stay with it: `app.rs` ignores
+//! the shortcut map of the window it is over.
 //!
 //! Opening a file routes here too ([`open_file`]): archives open their card,
 //! programs and AppImages the Run dialog, the rest the default app (and Open
@@ -190,27 +193,34 @@ fn leave(files: &mut Files) {
     }
 }
 
+/// Open `d` over window `win` (the one with the keyboard when `None`).
+fn open(files: &mut Files, mut d: Dialog, win: Option<window::Id>) -> Task<Message> {
+    leave(files);
+    let task = match &mut d {
+        // the old card took the focus itself: no ring on its first
+        // control (the sections) until the keyboard moves
+        Dialog::Properties(p) => Task::batch([props::start(p), ewe::focus::clear()]),
+        Dialog::OpenWith(ow) => open_with::start(&ow.paths),
+        Dialog::Archive(a) => forms::list(a.path.clone()),
+        Dialog::Run(r) => {
+            if r.pane.is_none() {
+                r.pane = files.focused.and_then(|w| files.active_pane_of(w));
+            }
+            Task::none()
+        }
+        _ => Task::none(),
+    };
+    files.menu = None;
+    files.show_dialog(d, win);
+    task
+}
+
 pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
     match msg {
-        Msg::Open(mut d) => {
-            leave(files);
-            let task = match &mut d {
-                // the old card took the focus itself: no ring on its first
-                // control (the sections) until the keyboard moves
-                Dialog::Properties(p) => Task::batch([props::start(p), ewe::focus::clear()]),
-                Dialog::OpenWith(ow) => open_with::start(&ow.paths),
-                Dialog::Archive(a) => forms::list(a.path.clone()),
-                Dialog::Run(r) => {
-                    if r.pane.is_none() {
-                        r.pane = files.focused.and_then(|w| files.active_pane_of(w));
-                    }
-                    Task::none()
-                }
-                _ => Task::none(),
-            };
-            files.menu = None;
-            files.dialog = Some(d);
-            task
+        // a menu's item opens it over the menu's window
+        Msg::Open(d) => {
+            let win = files.menu.as_ref().map(|m| m.window);
+            open(files, d, win)
         }
         Msg::Close => {
             leave(files);
@@ -225,7 +235,8 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
             if paths.is_empty() {
                 paths.push(p.path.clone());
             }
-            update(files, core, Msg::Open(Dialog::properties(paths)))
+            let win = crate::view::menus::window_of(files, pane);
+            open(files, Dialog::properties(paths), win)
         }
         Msg::Props(m) => props::update(files, m),
         Msg::OpenWith(m) => open_with::update(files, m),
@@ -238,6 +249,23 @@ pub fn update(files: &mut Files, core: &Core, msg: Msg) -> Task<Message> {
             update(files, core, Msg::Open(Dialog::open_with(vec![path])))
         }
     }
+}
+
+/// Window `win` closed with the dialog over it. A dialog someone waits on —
+/// the devices' (a server's password or question, an install eep runs, the
+/// program to make an app of) — moves to the window with the keyboard; the
+/// rest go with the window (what they kept running stops).
+pub fn window_closed(files: &mut Files, win: window::Id) {
+    if files.dialog.is_none() || files.dialog_at != Some(win) {
+        return;
+    }
+    if matches!(files.dialog, Some(Dialog::Devices(_))) {
+        files.dialog_at = files.key_window();
+        return;
+    }
+    leave(files);
+    files.dialog = None;
+    files.dialog_at = None;
 }
 
 /// The back end's events this area owns (`size-progress`).
@@ -435,8 +463,12 @@ pub fn shot(
     }
 }
 
-/// The open dialog's card, for `modal(base, dialogs::view(files))`.
-pub fn view(files: &Files) -> Option<DialogCard<'_, Message>> {
+/// The open dialog's card over window `win`, for
+/// `modal(base, dialogs::view(files, win))`: `None` in every other window.
+pub fn view(files: &Files, win: window::Id) -> Option<DialogCard<'_, Message>> {
+    if !files.dialog_over(win) {
+        return None;
+    }
     let d = files.dialog.as_ref()?;
     // the Install view draws itself (`devices::overlay`), it is no libewe dialog
     if let Dialog::Devices(dd) = d

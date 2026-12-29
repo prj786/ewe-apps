@@ -336,8 +336,8 @@ fn row_view<'a>(files: &'a Files, pane: &'a Pane, i: usize, cols: Columns) -> El
     crate::view::dnd::source(files, pane, i, r, c)
 }
 
-/// The row's 16px icon: a thumbnail when there is one, else the kind's glyph in
-/// its colour (`.fm-icon.kind-*`).
+/// The row's 16px icon: a thumbnail when there is one, else the icon theme's
+/// picture of the folder or the file's type, else the kind's glyph in its colour (`.fm-icon.kind-*`).
 pub fn row_icon<'a>(files: &'a Files, r: &Row) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
@@ -366,6 +366,9 @@ pub fn row_icon<'a>(files: &'a Files, r: &Row) -> Element<'a, Message> {
             .into();
         }
         return thumb.into();
+    }
+    if let Some(picture) = super::theme_picture(files, r, px) {
+        return picture;
     }
     let tone = if r.hidden {
         ewe::theme::Text::Muted

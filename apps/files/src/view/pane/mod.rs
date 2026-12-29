@@ -15,6 +15,8 @@ use super::Layout;
 use crate::app::{Files, Message};
 use crate::model::pane::Msg;
 use crate::model::{PaneId, View};
+use crate::services::icons;
+use crate::style;
 
 /// The toolbar's tiers by the pane's width (`tier()` in pane.tsx).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +52,29 @@ pub fn thumb_state(
     px: u32,
 ) -> Option<ewe::widget::ImageState> {
     ask_thumb(files, row, px, row.kind.wants_thumbnail())
+}
+
+/// The icon theme's picture of a row in a `side` × `side` box: a folder in the
+/// accent, a file in the colours of its type — half there when it was cut, a
+/// little back when it is hidden. `None` (no icon theme, or not drawn yet)
+/// means "draw the glyph".
+pub fn theme_picture<'a>(
+    files: &Files,
+    row: &crate::model::Row,
+    side: f32,
+) -> Option<Element<'a, Message>> {
+    let picture = icons::picture(row.theme_icon(), side, files.thumb_scale())?;
+    Some(
+        ewe::iced::widget::image(picture)
+            .width(side)
+            .height(side)
+            .content_fit(ewe::iced::ContentFit::Contain)
+            .opacity(style::picture_opacity(
+                files.ops.is_cut(&row.path),
+                row.hidden,
+            ))
+            .into(),
+    )
 }
 
 /// The grid's tiles: the same, and a PDF's first page too (0.7.0 drew it on

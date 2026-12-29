@@ -84,7 +84,7 @@ scripts/test-fm1.sh                      # ewe Files' org.freedesktop.FileManage
 scripts/test-player-mpris.sh             # ewe Player's MPRIS server, on a private bus
 cargo build --release -p ewe-files-app -p ewe-player -p ewe-viewer   # → target/release/<binary>
 cargo build --profile fast -p ewe-viewer # optimised, quick to link: shots and feel, never numbers
-target/release/ewe-viewer --version      # {"name":"ewe-viewer","ok":true,"product":"ewe Viewer","toolkit":"libewe 0.1.0-alpha.1","version":"0.9.2-beta"}
+target/release/ewe-viewer --version      # {"name":"ewe-viewer","ok":true,"product":"ewe Viewer","toolkit":"libewe 0.1.0-alpha.1","version":"0.10.0-beta"}
 ```
 
 The package (PKGBUILD) is plain cargo for all three, `--locked`. Measure start-up and memory
@@ -315,6 +315,10 @@ crates/files-core/src/  the back end, no UI toolkit; events leave through an `Em
   the look closes or a drive is about to be ejected), video and audio through GStreamer
   (`services/media.rs`: playbin → appsink frames; state changes and seeks on its own thread).
   Without poppler-glib a PDF says "This file cannot be shown here."
+- **Folders and files wear the icon theme** (`services/icons.rs`; on ewe Papirus in the scheme's
+  colours, `ewe-icons`): looked up and drawn on a worker, never in `view`; `FileKind::theme_icon`
+  names it, the line glyph (`FileKind`'s icon) stands in and stays where the theme has none. A new
+  file type is a row in that table. Unit tests draw glyphs, whatever theme the computer has.
 - **Drag and drop and the clipboard** (`view/dnd.rs`, `services/clipboard.rs`, libewe's Wayland
   data device): rows and tiles drag their selection; folders, crumbs, places (the Trash = move to
   Trash), mounted devices, tab chips and the pane itself take drops, from this window or any app.

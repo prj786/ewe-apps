@@ -384,9 +384,13 @@ fn hero<'a>(files: &'a Files, st: &Stat) -> Element<'a, Message> {
         .class(style::thumb_frame(t.shape.primary))
         .into(),
         _ => {
-            let glyph = if st.dir { "folder" } else { "file" };
-            let tone = style::kind_tone(row.kind, row.is_executable());
-            container(icon(glyph).px(s.icon_3xl).class(tone))
+            let picture = crate::view::pane::theme_picture(files, &row, s.icon_4xl);
+            let glyph = || {
+                let glyph = if st.dir { "folder" } else { "file" };
+                let tone = style::kind_tone(row.kind, row.is_executable());
+                icon(glyph).px(s.icon_3xl).class(tone).into()
+            };
+            container(picture.unwrap_or_else(glyph))
                 .center(Length::Fill)
                 .into()
         }

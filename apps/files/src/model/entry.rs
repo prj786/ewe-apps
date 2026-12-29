@@ -8,6 +8,7 @@ use ewe_files_core::fs::Entry;
 use ewe_files_core::trash::TrashEntry;
 
 use super::kind::{FileKind, Sort};
+use crate::services::icons::{self, Names};
 
 /// One row as the pane shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -137,6 +138,15 @@ impl Row {
     /// Executable, and not a package (`isExecutable` + the `exec` class).
     pub fn is_executable(&self) -> bool {
         !self.dir && self.mode & 0o111 != 0 && self.kind != FileKind::Package
+    }
+
+    /// The picture of the row in the icon theme; without one, [`Row::icon`].
+    pub fn theme_icon(&self) -> Names {
+        if self.dir {
+            Names(icons::folder(&self.path), "folder")
+        } else {
+            self.kind.theme_icon(&self.name, self.is_executable())
+        }
     }
 
     /// The icon the row draws (`terminal` for an executable of no known kind).

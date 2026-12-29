@@ -204,10 +204,16 @@ fn media_thumb(path: &Path, mtime_ms: i64) -> Option<(Handle, u32, u32)> {
 }
 
 fn app_icon(path: &Path) -> Option<AppIcon> {
+    // the preview draws it at 2 × icon-3xl: as sharp as a scale-2 screen shows that
+    let side = 4.0 * ewe::theme::tokens().size.icon_3xl;
+    // painted in the scheme's colours, as its tile is
+    if let Some(painted) = crate::services::icons::app_file(path)
+        .and_then(|f| crate::services::picture::svg::icon_file(&f, side as u32))
+    {
+        return Some(AppIcon::Raster(painted));
+    }
     let icon = ewe_app_core::eep::read_icon(path)?;
     if icon.mime.contains("svg") {
-        // the preview draws it at 2 × icon-3xl: as sharp as a scale-2 screen shows that
-        let side = 4.0 * ewe::theme::tokens().size.icon_3xl;
         crate::services::picture::svg::rasterize(&icon.bytes, false, |_| side)
             .map(|p| AppIcon::Raster(p.handle))
     } else {
@@ -240,7 +246,7 @@ pub fn make(row: Row) -> Task<Peek> {
     }
     ewe::desktop::blocking(move || {
         let path = &row.path;
-        let stage = if row.app.as_ref().is_some_and(|a| a.icon) {
+        let stage = if row.app.is_some() {
             app_icon(path).map_or(Stage::Glyph, Stage::AppIcon)
         } else {
             match row.kind {

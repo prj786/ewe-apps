@@ -146,7 +146,14 @@ fn tile<'a>(files: &'a Files, pane: &'a Pane, i: usize, zoom: f32) -> Element<'a
     crate::view::dnd::source(files, pane, i, r, c)
 }
 
-/// The tile's picture box: a thumbnail filling it, else the kind's glyph.
+/// How big the icon theme's picture is in a tile: as tall as its picture box
+/// (the drawings carry their own margin).
+pub fn picture_side(zoom: f32) -> f32 {
+    (zoom * ICON_BOX_H).round()
+}
+
+/// The tile's picture box: a thumbnail filling it, else the icon theme's
+/// picture of the folder or the file's type, else the kind's glyph.
 fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let (w, h) = ((zoom * ICON_BOX_W).round(), (zoom * ICON_BOX_H).round());
@@ -191,6 +198,9 @@ fn tile_icon<'a>(files: &'a Files, r: &Row, zoom: f32) -> Element<'a, Message> {
             .into();
         }
         return thumb.into();
+    }
+    if let Some(picture) = super::theme_picture(files, r, picture_side(zoom)) {
+        return container(picture).center_x(w).center_y(h).into();
     }
     let tone = if r.hidden {
         ewe::theme::Text::Muted

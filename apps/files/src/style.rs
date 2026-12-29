@@ -414,6 +414,15 @@ pub fn faded(class: theme::Text) -> theme::Text {
 /// `.fm-row.cut { opacity: 0.5 }`.
 const CUT_OPACITY: f32 = 0.5;
 
+/// A hidden row's picture stands back, as its name does (`text-muted`).
+const HIDDEN_OPACITY: f32 = 0.6;
+
+/// How solid a row's picture from the icon theme is drawn.
+pub fn picture_opacity(cut: bool, hidden: bool) -> f32 {
+    let cut = if cut { CUT_OPACITY } else { 1.0 };
+    if hidden { cut * HIDDEN_OPACITY } else { cut }
+}
+
 /// Half a veil of the window's ground over a cut row's thumbnail (an image has
 /// no opacity of its own).
 pub fn cut_veil() -> Container<'static> {

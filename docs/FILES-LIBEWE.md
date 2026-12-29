@@ -144,6 +144,10 @@ view/
 services/
   glib.rs            the GLib thread: MainContext + MainLoop; call(f) -> Task<T>, spawn(f)
   events.rs          the event bus: emitter() (an Emit for the back end), emit(), subscription()
+  icons.rs           the icon theme's pictures of folders and files: picture(names, side, scale) for
+                     a view (asks a worker for what is missing, another size or the line glyph
+                     meanwhile), warm(rows) with every listing, forget() on a new icon theme;
+                     app_file(card): the painted icon of an app
   watch.rs           folder watches keyed by PaneId ("pane/<n>"), through files-core::watch
   thumbs.rs          Thumbs::show(Want) from row builders (device px, the row's mtime+size) →
                      want() → subscription() batches → Thumbs::wanted/loaded: pictures decoded
@@ -601,3 +605,15 @@ the one case to solve on its own (above). `ICED_BACKEND=wgpu` stays available.
   gone; (3) Properties of an app's card shows the app as its tile does — its own icon
   (`devices::tile_icon`) and its name ("GIMP", not "GIMP.eep") — test
   `an_apps_properties_are_the_apps_not_its_card_files`.
+- 2026-12-29: **folders and files wear the icon theme** (0.10.0-beta, with ewe 0.58; decision 107):
+  the grid, the list, the preview and Properties show the theme's own icon — on ewe Papirus
+  painted in the scheme's colours by `ewe-icons` — instead of a line glyph. `FileKind::theme_icon`
+  names it (a table by extension: `text-x-rust`, `application-pdf`, …, then the kind's own), the
+  person's folders come from `user-dirs.dirs`, an app's card takes what the dock shows for that app
+  (`~/.config/quickshell/icon-theme.json`). `view` never looks a file up: `services/icons.rs` does
+  on a worker, and a listing brings its pictures along, so the first frame has them. A new scheme
+  or accent (libewe's `App::icons_changed`) repaints a running window. No such icon, or no icon
+  theme: the line glyph, as before. Places, tabs, crumbs, menus and buttons keep their glyphs.
+  Thumbnails still win. Start-up (30 files, medians of 9, back to back with 0.9.2): painted 134
+  and 125 ms vs 133 and 127. Needs a libewe with `icons_changed` and the `raster.rs` fix (a
+  picture drawn bigger than it is left stray pixels beside its tile).

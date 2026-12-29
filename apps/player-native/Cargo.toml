@@ -19,7 +19,7 @@ path = "src/main.rs"
 [dependencies]
 # libewe main: the rev every libewe app of the workspace pins, with the root
 # [patch.crates-io] iced_tiny_skia, softbuffer (ARGB8888) and clipboard_wayland at the same rev
-libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-player-core = { workspace = true }
 serde = { workspace = true }
@@ -48,7 +48,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rusqlite = "0.43"
 
 [dev-dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7", features = ["test-utils"] }
 tempfile = "3"
 # tags (and an embedded cover) written into generated songs (the version the core uses)
 lofty = "0.22"

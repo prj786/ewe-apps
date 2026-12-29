@@ -26,8 +26,8 @@ use ewe::widget::toast;
 use ewe_app_core::eep::Activity;
 
 pub use apps::{
-    AppState, Tools, app_state, apps_dir, in_apps, is_app_archive, kind_label, panes_inside,
-    place_chip, row_icon, status, tile_icon, tile_label,
+    AppState, Tools, app_state, apps_dir, forget_icons, in_apps, is_app_archive, kind_label,
+    panes_inside, place_chip, row_icon, status, tile_icon, tile_label,
 };
 pub use install::{
     Card as InstallCard, INSTALL_SIZE, INSTALL_TITLE, ViewMsg as InstallMsg, Where as InstallAt,

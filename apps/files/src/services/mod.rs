@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod devices;
 pub mod events;
 pub mod glib;
+pub mod icons;
 pub mod launch;
 /// Look (phase 2d): video and audio through GStreamer.
 pub mod media;

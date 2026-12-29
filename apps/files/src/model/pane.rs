@@ -345,12 +345,17 @@ impl Pane {
             );
             fs::list(&path, hidden)
                 .map_err(|e| fs::error_message(&e))
-                .map(|l| Listed {
-                    path: PathBuf::from(l.path),
-                    parent: l.parent.map(PathBuf::from),
-                    rows: l.entries.into_iter().map(Row::from_entry).collect(),
-                    writable: l.writable,
-                    free: l.free,
+                .map(|l| {
+                    let rows: Vec<Row> = l.entries.into_iter().map(Row::from_entry).collect();
+                    // the first frame has its folders and file types in it
+                    crate::services::icons::warm(&rows);
+                    Listed {
+                        path: PathBuf::from(l.path),
+                        parent: l.parent.map(PathBuf::from),
+                        rows,
+                        writable: l.writable,
+                        free: l.free,
+                    }
                 })
         })
         .map(move |r| Message::Pane(id, Msg::Listed(seq, r)))
@@ -389,7 +394,12 @@ impl Pane {
             crate::services::watch::set(self.id, None);
             return self.trash_task();
         }
-        let hidden = prefs.hidden || self.prefs(prefs).hidden;
+        let vp = self.prefs(prefs);
+        crate::services::icons::expect(match vp.view {
+            View::Grid => crate::view::pane::grid::picture_side(vp.zoom as f32),
+            View::List => ewe::theme::tokens().size.icon_md,
+        });
+        let hidden = prefs.hidden || vp.hidden;
         self.list_task(path, hidden, home.to_path_buf())
     }
 

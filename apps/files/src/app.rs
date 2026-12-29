@@ -1508,6 +1508,15 @@ impl App for Files {
         Task::none()
     }
 
+    /// Another scheme or accent has its own icons: every picture made from the
+    /// last ones is made again (libewe looks the files up anew).
+    fn icons_changed(&mut self, _core: &Core) -> Task<Message> {
+        crate::services::icons::forget();
+        devices_view::forget_icons(self);
+        self.look.peeks = Default::default();
+        Task::none()
+    }
+
     fn shortcuts(&self) -> Shortcuts<Message> {
         use ewe::selection::Step;
         let k = |keys: &str, a: Action| Shortcut::new(keys, Message::Key(a));

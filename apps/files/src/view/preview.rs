@@ -61,13 +61,13 @@ fn stage<'a>(files: &'a Files, r: &Row, width: f32, max_h: f32) -> Element<'a, M
     // the content's height, for `min-height: 160px` (iced has no min-height)
     let mut content_h = s.icon_3xl + 2.0 * s.space_lg;
     let glyph = || -> Element<'a, Message> {
-        container(
+        let picture = crate::view::pane::theme_picture(files, r, s.icon_3xl).unwrap_or_else(|| {
             icon(r.icon())
                 .px(s.icon_3xl)
-                .class(style::kind_tone(r.kind, r.is_executable())),
-        )
-        .padding(s.space_lg)
-        .into()
+                .class(style::kind_tone(r.kind, r.is_executable()))
+                .into()
+        });
+        container(picture).padding(s.space_lg).into()
     };
     let content: Element<'a, Message> = match files.look.peeks.get(r) {
         None => {

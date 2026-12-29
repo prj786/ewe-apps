@@ -17,7 +17,7 @@ name = "ewe-viewer"
 path = "src/main.rs"
 
 [dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7" }
 ewe-app-core = { workspace = true, default-features = false }
 ewe-viewer-core = { workspace = true }
 ewe-poppler = { workspace = true }
@@ -42,7 +42,7 @@ futures-lite = "2"
 flate2 = "1"
 
 [dev-dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "6fbf2a1b9c5cd41a64c672beba7c8671b3427e70", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7", features = ["test-utils"] }
 tempfile = "3"
 # the tests write their documents: EPUBs, Word/Excel files and CBZs (zip), an old .xls (cfb), an
 # FB2 in windows-1251 (encoding_rs), an RC4-locked PDF by hand (md-5); the books gate is asked

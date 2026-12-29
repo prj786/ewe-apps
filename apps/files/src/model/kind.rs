@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::services::icons::Names;
+
 /// What a file is, by its extension (folders and eep cards aside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum FileKind {
@@ -81,6 +83,89 @@ impl FileKind {
             App => "app-window",
             Other => "file",
         }
+    }
+
+    /// The icon theme's names for a file of this kind: the one of its own type
+    /// (`main.rs` → Rust's), then the kind's. Folders: `icons::folder`.
+    pub fn theme_icon(self, name: &str, executable: bool) -> Names {
+        use FileKind::*;
+        let ext = extension_of(name);
+        let kind = match self {
+            Folder => "folder",
+            Image => "image-x-generic",
+            Video => "video-x-generic",
+            Audio => "audio-x-generic",
+            Pdf => "application-pdf",
+            Text => "text-x-generic",
+            Code => "text-x-script",
+            Archive => "package-x-generic",
+            Document => "x-office-document",
+            Sheet => "x-office-spreadsheet",
+            Slides => "x-office-presentation",
+            Font => "font-x-generic",
+            Disk => "application-x-cd-image",
+            Executable | App => "application-x-executable",
+            Package => "package-x-generic",
+            Other if executable => "application-x-executable",
+            Other => "text-x-generic",
+        };
+        let own = match ext.as_str() {
+            "jpg" | "jpeg" => "image-jpeg",
+            "gif" => "image-gif",
+            "svg" => "image-svg+xml",
+            "xcf" => "image-x-xcf",
+            "md" | "markdown" => "text-markdown",
+            "csv" | "tsv" => "text-csv",
+            "log" => "text-x-log",
+            "toml" => "application-toml",
+            "yaml" | "yml" => "application-yaml",
+            "srt" | "vtt" => "application-x-subrip",
+            "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" => "application-javascript",
+            "json" => "application-json",
+            "html" | "htm" => "text-html",
+            "css" | "scss" | "less" => "text-css",
+            "py" => "text-x-python",
+            "rb" => "text-x-ruby",
+            "go" => "text-x-go",
+            "rs" => "text-rust",
+            "c" => "text-x-csrc",
+            "h" => "text-x-chdr",
+            "cpp" | "cc" => "text-x-c++src",
+            "hpp" => "text-x-c++hdr",
+            "java" => "text-x-java",
+            "kt" => "text-x-kotlin",
+            "lua" => "text-x-lua",
+            "qml" => "text-x-qml",
+            "php" => "application-x-php",
+            "sql" => "application-sql",
+            "xml" => "application-xml",
+            "vue" => "text-x-vue",
+            "nix" => "text-x-nix",
+            "dart" => "text-x-dart",
+            "zig" => "text-x-zig",
+            "deb" => "application-vnd.debian.binary-package",
+            "rpm" => "application-x-rpm",
+            "apk" => "application-vnd.android.package-archive",
+            "jar" => "application-x-java-archive",
+            "epub" => "application-epub+zip",
+            "rtf" => "application-rtf",
+            "qcow2" => "application-x-qemu-disk",
+            "vdi" => "application-x-virtualbox-vdi",
+            "vmdk" => "application-x-virtualbox-vmdk",
+            "exe" | "msi" => "application-x-ms-dos-executable",
+            "appimage" => "application-vnd.appimage",
+            "flatpak" | "flatpakref" => "application-vnd.flatpak",
+            // no extension the table knows: a few names say what they are
+            _ if self == Other => match name.split('.').next().unwrap_or(name) {
+                "Makefile" | "makefile" | "GNUmakefile" => "text-x-makefile",
+                "PKGBUILD" => "text-x-pkgbuild",
+                "README" => "text-x-readme",
+                "LICENSE" | "LICENCE" | "COPYING" => "text-x-copying",
+                _ => kind,
+            },
+            _ => kind,
+        };
+        Names(own, kind)
     }
 
     /// The Fluent id of the kind's word for the Type column (`KIND_LABEL`).
@@ -204,5 +289,19 @@ mod tests {
         assert_eq!(FileKind::of_name(".bashrc"), FileKind::Other);
         assert_eq!(FileKind::of_name("tail."), FileKind::Other);
         assert_eq!(extension_of("a.tar.gz"), "gz");
+    }
+
+    #[test]
+    fn a_file_wears_its_types_icon_then_its_kinds() {
+        let of = |name: &str, exec| FileKind::of_name(name).theme_icon(name, exec);
+        assert_eq!(of("main.rs", false), Names("text-rust", "text-x-script"));
+        assert_eq!(
+            of("a.tar.gz", false),
+            Names("package-x-generic", "package-x-generic")
+        );
+        assert_eq!(of("Makefile", false).0, "text-x-makefile");
+        assert_eq!(of("README", false).0, "text-x-readme");
+        assert_eq!(of("tool", true).0, "application-x-executable");
+        assert_eq!(of("tool", false).0, "text-x-generic");
     }
 }

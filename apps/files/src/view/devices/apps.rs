@@ -391,11 +391,29 @@ pub fn status(files: &Files, pane: &Pane) -> Option<String> {
 // Icons
 // ---------------------------------------------------------------------------
 
-/// The icon a card embeds, decoded at [`ICON_SIDE`] with its grey copy; `None`
-/// for a card without one (or one that cannot be read). Off the UI thread.
+/// The app's icon at [`ICON_SIDE`] with its grey copy: the one painted in the
+/// scheme's colours — the dock's and the launcher's — else the one its card
+/// embeds; `None` for a card without one (or one that cannot be read). Off the
+/// UI thread.
 pub fn decode_icon(path: &Path) -> Option<IconPair> {
+    let painted = crate::services::icons::app_file(path)
+        .and_then(|f| std::fs::read(f).ok())
+        .and_then(|svg| rasterize_svg(&svg));
+    let (w, h, rgba) = match painted {
+        Some(pixels) => pixels,
+        None => embedded_icon(path)?,
+    };
+    let gray = grayscale(&rgba);
+    Some(IconPair {
+        normal: Handle::from_rgba(w, h, rgba),
+        gray: Handle::from_rgba(w, h, gray),
+    })
+}
+
+/// The pixels of the icon a card embeds.
+fn embedded_icon(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
     let icon = ewe_app_core::eep::read_icon(path)?;
-    let (w, h, rgba) = if icon.mime == "image/svg+xml" {
+    Some(if icon.mime == "image/svg+xml" {
         rasterize_svg(&icon.bytes)?
     } else {
         let img = image::load_from_memory_with_format(&icon.bytes, image::ImageFormat::Png).ok()?;
@@ -406,11 +424,6 @@ pub fn decode_icon(path: &Path) -> Option<IconPair> {
         };
         let rgba = img.to_rgba8();
         (rgba.width(), rgba.height(), rgba.into_raw())
-    };
-    let gray = grayscale(&rgba);
-    Some(IconPair {
-        normal: Handle::from_rgba(w, h, rgba),
-        gray: Handle::from_rgba(w, h, gray),
     })
 }
 
@@ -450,12 +463,10 @@ fn grayscale(rgba: &[u8]) -> Vec<u8> {
 }
 
 /// The decoded icon of a row's card, asking for it when it is not there yet (or
-/// the card changed since). `None` while loading and for a card without one.
+/// the card changed since). `None` while loading and for an app without one (a
+/// card that embeds none may still have a painted one).
 fn icon_of<'a>(files: &'a Files, row: &Row) -> Option<&'a IconPair> {
     let app = row.app.as_ref()?;
-    if !app.icon {
-        return None;
-    }
     let stamp = (row.mtime, app.bundle);
     match files
         .devices_state
@@ -469,6 +480,12 @@ fn icon_of<'a>(files: &'a Files, row: &Row) -> Option<&'a IconPair> {
             None
         }
     }
+}
+
+/// The icon theme changed: every app's icon is looked up again when it is next
+/// drawn.
+pub fn forget_icons(files: &mut Files) {
+    files.devices_state.apps.icons.clear();
 }
 
 /// Icons kept before the ones no pane shows are let go.

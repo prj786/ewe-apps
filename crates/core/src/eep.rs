@@ -72,6 +72,7 @@ struct Raw {
     source: Option<String>,
     from: Option<String>,
     out: Option<String>,
+    entry: Option<String>,
     icon_type: Option<String>,
     icon_data: Option<String>,
 }
@@ -207,6 +208,13 @@ fn read_text(path: &Path) -> Option<String> {
 /// The decoded icon of the card at `path` (a card file, or an app's folder).
 pub fn read_icon(path: &Path) -> Option<Icon> {
     parse_icon(&read_text(&card_file(path, BUNDLE_OWNER)?)?)
+}
+
+/// The launcher entry an app's card names (`gimp.desktop`: a found app, an app
+/// from Arch's repositories); `None` for the others.
+pub fn entry_of(path: &Path) -> Option<String> {
+    let entry = text(raw(&read_text(&card_file(path, BUNDLE_OWNER)?)?)?.entry);
+    (!entry.is_empty() && !entry.contains('/')).then_some(entry)
 }
 
 /// Where the card of `path` is: `path` itself for a card file (`<Name>.eep`), and

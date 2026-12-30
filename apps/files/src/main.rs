@@ -1,4 +1,4 @@
-//! ewe Files on libewe. `ewe-files-app --version` prints JSON; see
+//! Files on libewe. `ewe-files-app --version` prints JSON; see
 //! `docs/FILES-LIBEWE.md` for the launch flags and the `--shot=` scenes.
 
 fn main() -> ewe::iced::Result {

@@ -13,7 +13,7 @@
 //! Nothing here blocks the UI thread: every file is read, decoded, drawn or
 //! played on a worker, and its answer comes back as a message.
 
-// the code view, the syntax colours and Markdown are ewe-look's (shared with ewe
+// the code view, the syntax colours and Markdown are ewe-look's (shared with
 // Viewer, lifted from here); the paths inside Files stay `view::look::{code,…}`
 pub use ewe_look::{code, highlight, md};
 pub mod keys;

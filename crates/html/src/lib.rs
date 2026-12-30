@@ -1,7 +1,7 @@
 //! HTML documents drawn on the CPU: Blitz (Stylo styles, Taffy lays out,
 //! Parley shapes text) painting through anyrender_vello_cpu into RGBA tiles —
-//! the engine of ewe Mail's spike (`spike/html-body`, docs/SPIKE-HTML.md),
-//! ewe Viewer's ONE HTML engine: Word documents through [`Engine`], books
+//! the engine of Mail's spike (`spike/html-body`, docs/SPIKE-HTML.md),
+//! Viewer's ONE HTML engine: Word documents through [`Engine`], books
 //! (`ewe-book`) through [`doc`] on their own threads. The Blitz crates are
 //! pinned here and nowhere else (`=0.3.0-beta.7`); a user that walks the DOM
 //! takes them from this crate's re-exports.

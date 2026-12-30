@@ -6,10 +6,10 @@ license.workspace = true
 repository.workspace = true
 # Blitz 0.3.0-beta.7 needs 1.96 (ewe-mail's spike/html-body, docs/SPIKE-HTML.md)
 rust-version = "1.96"
-description = "ewe Viewer's one HTML engine: Blitz (Stylo + Taffy + Parley + vello_cpu) on the CPU behind a gate that refuses the network, one font set per process; Word documents on a worker, books on their own threads"
+description = "Viewer's one HTML engine: Blitz (Stylo + Taffy + Parley + vello_cpu) on the CPU behind a gate that refuses the network, one font set per process; Word documents on a worker, books on their own threads"
 
 [dependencies]
-# ewe Mail's spike (`spike/html-body`, docs/SPIKE-HTML.md): Blitz without its shell
+# Mail's spike (`spike/html-body`, docs/SPIKE-HTML.md): Blitz without its shell
 # (no winit/wgpu of its own), pinned exactly — it is a beta and moves fast. This is
 # the ONE place the Blitz crates are named; ewe-book takes them through the
 # re-exports. `floats` is off upstream by default; documents and books need it.

@@ -1,4 +1,4 @@
-//! ewe Viewer on libewe: documents and pictures in tabs. The map is
+//! Viewer on libewe: documents and pictures in tabs. The map is
 //! docs/VIEWER-LIBEWE.md ("Architecture"); in short:
 //!
 //! - [`app`]: the [`Viewer`] (tabs, the start screen, opening, drops, the app

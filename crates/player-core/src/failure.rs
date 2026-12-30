@@ -131,7 +131,7 @@ fn link_failure(facts: &FailureFacts<'_>, link: &ResolvedLink) -> PlayFailure {
         Some("no-ytdlp") => f(
             "This is a web page, not a video file".into(),
             format!(
-                "ewe Player gets the video out of a page with yt-dlp, which is not installed. {YTDLP_ADVICE}"
+                "Player gets the video out of a page with yt-dlp, which is not installed. {YTDLP_ADVICE}"
             ),
             FailureKind::NeedsYtdlp,
             &[Browser],
@@ -144,7 +144,7 @@ fn link_failure(facts: &FailureFacts<'_>, link: &ResolvedLink) -> PlayFailure {
         ),
         Some("unplayable") => f(
             format!("Cannot play {}", facts.name),
-            format!("{site} sends this video in a form ewe Player cannot stream."),
+            format!("{site} sends this video in a form Player cannot stream."),
             FailureKind::Unplayable,
             &[Mpv, Browser],
         ),
@@ -158,7 +158,7 @@ fn link_failure(facts: &FailureFacts<'_>, link: &ResolvedLink) -> PlayFailure {
         ),
         _ => f(
             "This is a web page, not a video file".into(),
-            "ewe Player found no video on it that it can play.".into(),
+            "Player found no video on it that it can play.".into(),
             FailureKind::Page,
             &[Browser],
         ),
@@ -250,7 +250,7 @@ pub fn decode_failure_message(facts: &FailureFacts<'_>) -> PlayFailure {
     if facts.remote {
         return PlayFailure {
             title,
-            detail: "The address did not answer with a video or sound ewe Player can play.".into(),
+            detail: "The address did not answer with a video or sound Player can play.".into(),
             kind: FailureKind::Unknown,
             actions: elsewhere,
         };

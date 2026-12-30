@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway HOME for ewe Player's shots, tests and measurements (both the Tauri
+# A throwaway HOME for Player's shots, tests and measurements (both the Tauri
 # 0.8.1 and the libewe port): a small music library, test videos with subtitles
 # (sidecars in several encodings + one embedded) and two audio tracks, a broken
 # file, a playlist, and recently-used.xbel entries for the start screen.
@@ -109,7 +109,7 @@ Sunrise Timelapse.mp4
 #EXTINF:20,Ocean Waves
 Ocean Waves.webm
 EOF
-# the start screen's recents: ewe Player's own entries in recently-used.xbel
+# the start screen's recents: Player's own entries in recently-used.xbel
 uri() { python3 -I -c 'import sys,urllib.parse;print("file://"+urllib.parse.quote(sys.argv[1]))' "$1"; }
 {
   echo '<?xml version="1.0" encoding="UTF-8"?>'
@@ -118,7 +118,7 @@ uri() { python3 -I -c 'import sys,urllib.parse;print("file://"+urllib.parse.quot
   for f in "$home/Videos/Sunrise Timelapse.mp4" "$home/Videos/Two Languages.mkv" "$home/Videos/Ocean Waves.webm" \
     "$home/Music/The Quiet Hours/Night Drive/01 Night Drive.mp3"; do
     i=$((i + 1)); t="2026-12-1${i}T10:00:00.000000Z"
-    echo "  <bookmark href=\"$(uri "$f")\" added=\"$t\" modified=\"$t\" visited=\"$t\"><info><metadata owner=\"http://freedesktop.org\"><bookmark:applications><bookmark:application name=\"ewe Player\" exec=\"&apos;ewe-player %u&apos;\" modified=\"$t\" count=\"1\"/></bookmark:applications></metadata></info></bookmark>"
+    echo "  <bookmark href=\"$(uri "$f")\" added=\"$t\" modified=\"$t\" visited=\"$t\"><info><metadata owner=\"http://freedesktop.org\"><bookmark:applications><bookmark:application name=\"Player\" exec=\"&apos;ewe-player %u&apos;\" modified=\"$t\" count=\"1\"/></bookmark:applications></metadata></info></bookmark>"
   done
   echo '</xbel>'
 } > "$home/.local/share/recently-used.xbel"

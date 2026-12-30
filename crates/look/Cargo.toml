@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Looking at files on libewe: syntax colours, the code view, Markdown, pictures decoded on a worker (ewe Files, ewe Viewer)"
+description = "Looking at files on libewe: syntax colours, the code view, Markdown, pictures decoded on a worker (Files, Viewer)"
 
 [dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7" }
+libewe = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
 ewe-app-core = { workspace = true, default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 resvg = "0.45"
@@ -17,5 +17,5 @@ flate2 = "1"
 unicode-segmentation = "1"
 
 [dev-dependencies]
-libewe = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7", features = ["test-utils"] }
+libewe = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3", features = ["test-utils"] }
 tempfile = "3"

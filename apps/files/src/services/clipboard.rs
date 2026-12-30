@@ -3,7 +3,7 @@
 //!
 //! The transport is libewe's `ewe::transfer`: the seat's selection offering
 //! `x-special/gnome-copied-files` (`copy` / `cut` + URIs), `text/uri-list` and
-//! plain text, so Nautilus, Nemo, the old ewe Files and `wl-paste` read what we
+//! plain text, so Nautilus, Nemo, the old Files and `wl-paste` read what we
 //! copy, and we paste what they copy (a GNOME `cut` list pastes as a move).
 //!
 //! Where there is no Wayland data device (X11, a test, the worker gone) the

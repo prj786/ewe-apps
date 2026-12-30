@@ -412,7 +412,7 @@ pub fn connect(uri: &str, emit: Emit) -> Result<(), String> {
     .contains(&scheme)
     {
         return Err(format!(
-            "{scheme}:// is not a kind of server ewe Files can connect to"
+            "{scheme}:// is not a kind of server Files can connect to"
         ));
     }
     let file = gio::File::for_uri(trimmed);

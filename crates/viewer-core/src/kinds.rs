@@ -1,4 +1,4 @@
-//! What ewe Viewer does with a file, decided by its name (`lib/kinds.ts`).
+//! What Viewer does with a file, decided by its name (`lib/kinds.ts`).
 
 use std::path::Path;
 
@@ -104,7 +104,7 @@ pub fn open_filters() -> Vec<(&'static str, Vec<&'static str>)> {
             .collect::<Vec<_>>()
     };
     vec![
-        ("Everything ewe Viewer opens", all),
+        ("Everything Viewer opens", all),
         ("PDF", vec!["pdf"]),
         (
             "Books and comics",

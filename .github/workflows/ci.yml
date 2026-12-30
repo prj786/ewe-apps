@@ -9,9 +9,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     # Arch, as the package and the machines the apps run on. All three apps are on
-    # libewe: they link GStreamer (base, and bad's libgstwayland for ewe Player's
-    # waylandsink), SQLite (ewe Player's one-time import), GLib/GIO and fontconfig
-    # (ewe Viewer's HTML engine); Wayland's client library through wayland-sys. The
+    # libewe: they link GStreamer (base, and bad's libgstwayland for Player's
+    # waylandsink), SQLite (Player's one-time import), GLib/GIO and fontconfig
+    # (Viewer's HTML engine); Wayland's client library through wayland-sys. The
     # tests open PDFs through poppler-glib + cairo (dlopen), play GStreamer's test
     # sources (videotestsrc, fakesink), lay books and documents out in the fonts
     # installed here and read comics with bsdtar / 7z. No display, no session bus
@@ -65,11 +65,11 @@ jobs:
 
       # a throwaway session bus: looking for phones must not start kdeconnectd,
       # and a stand-in daemon goes through list → Connect → Disconnect
-      - name: Paired phones in ewe Files
+      - name: Paired phones in Files
         run: su builder -c 'scripts/test-phones.sh'
 
-      # ewe Player's MPRIS server on a private bus (org.mpris.MediaPlayer2.<name>)
-      - name: MPRIS in ewe Player
+      # Player's MPRIS server on a private bus (org.mpris.MediaPlayer2.<name>)
+      - name: MPRIS in Player
         run: su builder -c 'scripts/test-player-mpris.sh'
 
       - name: Shell syntax

@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 # Blitz 0.3.0-beta.7 needs 1.96 (ewe-mail's spike/html-body, docs/SPIKE-HTML.md)
 rust-version = "1.96"
-description = "ewe Viewer's books without a UI toolkit: EPUB and FB2 read from the file, chapters laid out into pages by Blitz on a worker thread, painted into RGBA tiles, the network refused"
+description = "Viewer's books without a UI toolkit: EPUB and FB2 read from the file, chapters laid out into pages by Blitz on a worker thread, painted into RGBA tiles, the network refused"
 
 [dependencies]
 # The HTML engine (docs/VIEWER-LIBEWE.md, decision "books, DOCX, Markdown"): Blitz

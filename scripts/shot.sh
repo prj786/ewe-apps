@@ -14,14 +14,14 @@
 # SHOT_KEEP=1 leaves the app running (for curl against the media server) until
 # the file $OUT.done appears — see AGENTS.md. EWE_APPS_MEDIA_SERVER_FILE=<path> makes
 # the app write its media server's {port, token} there (for curl). EWE_MUSIC_DIR,
-# GST_PLUGIN_PATH, GST_PLUGIN_SYSTEM_PATH, GST_REGISTRY and GST_DEBUG pass through (ewe
+# GST_PLUGIN_PATH, GST_PLUGIN_SYSTEM_PATH, GST_REGISTRY and GST_DEBUG pass through (
 # Player: a private music root, an extracted gst-libav or a plugin dir without it, decoder
 # traces in <out>.log), and EWE_PLAYER_YTDLP / EWE_PLAYER_LIBAV (a yt-dlp that is not
 # installed, an answer for "is gst-libav there"). LOCPATH too: a locale built with
 # `localedef -i ru_RU -f UTF-8 <dir>/ru_RU.UTF-8` makes LANG=ru_RU.UTF-8 real for WebKit
 # (navigator.language) without generating it system-wide. GST_PLUGIN_FEATURE_RANK (e.g. every
 # audio sink at NONE: GStreamer falls back to a fake sink, nothing is heard), EWE_PLAYER_AUDIO
-# (the libewe ewe Player's sound: `fake`), ICED_BACKEND and EWE_APPS_TRACE pass through too.
+# (the libewe Player's sound: `fake`), ICED_BACKEND and EWE_APPS_TRACE pass through too.
 set -euo pipefail
 bin=$1; theme=$2; out=$3; shift 3
 [ -x "$bin" ] || { echo "no binary $bin" >&2; exit 1; }

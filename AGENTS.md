@@ -1,9 +1,9 @@
 # ewe apps — map for agents
 
-Three first-party apps of the ewe desktop in one repo and one Arch package: **ewe Files**
-(`ewe-files-app`), **ewe Player** (`ewe-player`), **ewe Viewer** (`ewe-viewer`). All three are
-native Rust apps on **libewe** (ewe's iced toolkit): ewe Files since 0.8.0
-(`docs/FILES-LIBEWE.md`), ewe Viewer and ewe Player since 0.9.0 (`docs/VIEWER-LIBEWE.md`,
+Three first-party apps of the ewe desktop in one repo and one Arch package: **Files**
+(`ewe-files-app`), **Player** (`ewe-player`), **Viewer** (`ewe-viewer`). All three are
+native Rust apps on **libewe** (ewe's iced toolkit): Files since 0.8.0
+(`docs/FILES-LIBEWE.md`), Viewer and Player since 0.9.0 (`docs/VIEWER-LIBEWE.md`,
 `docs/PLAYER-LIBEWE.md`: the ports, their architecture, known differences and measurements).
 The Tauri 2 + WebKitGTK versions they replaced (Solid + TypeScript pages, the `@ewe/ui` kit,
 the loopback media server) are at the tag **`tauri-final`** — the reference the ports were
@@ -19,7 +19,7 @@ Cargo.toml                          cargo workspace (resolver 3): crates/*, apps
                                     by `rev` in every crate that uses it (apps/files, apps/viewer-native,
                                     apps/player-native, crates/look — main and dev lines), and the
                                     root `[patch.crates-io]` takes libewe's patched iced_tiny_skia,
-                                    softbuffer (ARGB8888: ewe Player's see-through window) and
+                                    softbuffer (ARGB8888: Player's see-through window) and
                                     clipboard_wayland (one data device per app) at the SAME rev
 crates/core      ewe-app-core       what the apps share without a UI toolkit: theme (read + notify
                                     watch), thumbs (freedesktop cache), text (any encoding → UTF-8: BOM,
@@ -29,34 +29,34 @@ crates/core      ewe-app-core       what the apps share without a UI toolkit: th
                                     ExifInfo), eep (eep app cards: name + embedded icon, cached per
                                     path+mtime), launch (argv), xdg, crash (a panic → one line in the
                                     journal), trace (start-up marks)
-crates/files-core                   ewe-files-core: ewe Files' back end, no UI toolkit (fs, ops, trash,
+crates/files-core                   ewe-files-core: Files' back end, no UI toolkit (fs, ops, trash,
                                     archive, search, places, props, watch, apps, misc, devices, phones,
                                     dbus; events through an `Emit` callback)
-apps/files                          ewe Files (package + binary `ewe-files-app`): src/ (app, model,
-                                    view, services), i18n/{en,ka}, tests/; see "ewe Files" below and
+apps/files                          Files (package + binary `ewe-files-app`): src/ (app, model,
+                                    view, services), i18n/{en,ka}, tests/; see "Files" below and
                                     docs/FILES-LIBEWE.md (architecture, module map, how to add a call /
                                     dialog / menu, shots, measurements)
 crates/{poppler,viewer-core,look}   ewe-poppler (poppler-glib + cairo by dlopen, a document per thread),
                                     ewe-viewer-core (the Viewer's back end: kinds, flags, positions.json,
                                     files, comics), ewe-look (highlight, code view, Markdown, pictures —
-                                    ewe Files re-exports them)
+                                    Files re-exports them)
 crates/{html,book,office}           ewe-html (the ONE Blitz engine, pinned there only: a gate answering
                                     `data:` + the caller's scheme, refusing deep markup; one font set with
                                     libewe's Geist; doc::load/paint; the Word worker), ewe-book (EPUB/FB2,
                                     CFIs, pages cut between lines, on its own thread), ewe-office (DOCX →
                                     HTML pages; xlsx/xlsm through calamine, .ods/.xls/csv by our readers;
                                     SheetJS's number formats). Nothing parses past 512 nested elements
-apps/viewer-native                  ewe Viewer (package + binary + app id `ewe-viewer`, lib `ewe_viewer`):
-                                    see "ewe Viewer" below and docs/VIEWER-LIBEWE.md. `src/work.rs`: every
+apps/viewer-native                  Viewer (package + binary + app id `ewe-viewer`, lib `ewe_viewer`):
+                                    see "Viewer" below and docs/VIEWER-LIBEWE.md. `src/work.rs`: every
                                     reader job off the UI thread with its panic caught; `src/print.rs`: the
                                     one way to the print portal; `src/view/layer.rs`: a child clipped in a
                                     renderer layer (canvas images ignore a container's clip)
-crates/player-core                  ewe-player-core: ewe Player's back end, no UI toolkit (library, subs,
+crates/player-core                  ewe-player-core: Player's back end, no UI toolkit (library, subs,
                                     playlist, folder, probe, shots, recents, userdirs, support, links,
                                     inhibit, MPRIS with a callback, proc) + the page's rules ported from
                                     0.8.1's TypeScript (media, languages, failure, encodings)
-apps/player-native                  ewe Player (package + binary + app id `ewe-player`, lib
-                                    `ewe_player_native`): see "ewe Player" below and docs/PLAYER-LIBEWE.md;
+apps/player-native                  Player (package + binary + app id `ewe-player`, lib
+                                    `ewe_player_native`): see "Player" below and docs/PLAYER-LIBEWE.md;
                                     scripts/player-{fixture,shots,side,measure}.sh + player-scenes.md,
                                     scripts/test-player-mpris.sh (MPRIS on a private bus)
 packaging/                          *.desktop (MimeType lists, StartupWMClass = binary), icons/*.svg
@@ -79,12 +79,12 @@ cargo test --workspace --locked          # run it with a scratch HOME (and no WA
 cargo ewe lint apps/files/src            # libewe's token lint (cargo-ewe from libewe at the pinned rev),
 cargo ewe lint apps/viewer-native/src    # for each app: no raw colours, sizes or durations
 cargo ewe lint apps/player-native/src
-scripts/test-phones.sh                   # ewe Files' paired phones against a stand-in kdeconnectd, on a private bus
-scripts/test-fm1.sh                      # ewe Files' org.freedesktop.FileManager1, on a private bus
-scripts/test-player-mpris.sh             # ewe Player's MPRIS server, on a private bus
+scripts/test-phones.sh                   # Files' paired phones against a stand-in kdeconnectd, on a private bus
+scripts/test-fm1.sh                      # Files' org.freedesktop.FileManager1, on a private bus
+scripts/test-player-mpris.sh             # Player's MPRIS server, on a private bus
 cargo build --release -p ewe-files-app -p ewe-player -p ewe-viewer   # → target/release/<binary>
 cargo build --profile fast -p ewe-viewer # optimised, quick to link: shots and feel, never numbers
-target/release/ewe-viewer --version      # {"name":"ewe-viewer","ok":true,"product":"ewe Viewer","toolkit":"libewe 0.1.0-alpha.1","version":"0.10.0-beta"}
+target/release/ewe-viewer --version      # {"name":"ewe-viewer","ok":true,"product":"Viewer","toolkit":"libewe 0.1.0-alpha.1","version":"0.11.0-beta"}
 ```
 
 The package (PKGBUILD) is plain cargo for all three, `--locked`. Measure start-up and memory
@@ -102,7 +102,7 @@ a release and prove the build with the network-fetched libewe.
 
 ## How the pieces talk
 
-Every app runs on libewe's runtime (`ewe::app::run`; ewe Player on an app-side copy of it,
+Every app runs on libewe's runtime (`ewe::app::run`; Player on an app-side copy of it,
 `apps/player-native/src/runtime.rs`, for its transparent window) and gets the same contracts:
 
 - **`--version`** prints JSON and exits 0 (rule 5): `{"name","ok","product","toolkit","version"}`.
@@ -120,17 +120,17 @@ Every app runs on libewe's runtime (`ewe::app::run`; ewe Player on an app-side c
   Hyprland offers a drag and the selection to a client's FIRST data device only. Never make a
   data device of an app's own. A runtime of an app's own calls
   `ewe::transfer::serve_text_clipboard()` before iced starts and `transfer::attach` / `detach`
-  per window (ewe Player's does). A `text/uri-list` without files (a link out of a browser)
+  per window (Player's does). A `text/uri-list` without files (a link out of a browser)
   arrives as its links in `Payload.text`.
 - **The release profile unwinds** (`panic = "unwind"`, since the Viewer port's security review):
-  a panic on a worker that catches its jobs (ewe Viewer's `work.rs`, its workers, ewe-look's
+  a panic on a worker that catches its jobs (Viewer's `work.rs`, its workers, ewe-look's
   decoder) costs that job; on the UI thread it still ends the app.
 
 From the core (`crates/core`), used by all three:
 
 - **Launch args** (`launch.rs`): tokens starting with `--` are flags (`--key=value`; a flag's
   value is never a separate token), everything else is a path (`file://` URLs decoded, relative
-  paths joined to `cwd`, other URLs dropped — ewe Player keeps `http(s)` links).
+  paths joined to `cwd`, other URLs dropped — Player keeps `http(s)` links).
 - **Text in any encoding** (`text.rs`): a BOM (UTF-8/16) wins, then valid UTF-8, then BOM-less
   UTF-16 (NULs in every other byte), else Firefox's `chardetng` guesses with a hint — the
   language tag in the file name (`Movie.ru.srt` → `ru`) or the system locale
@@ -150,9 +150,9 @@ From the core (`crates/core`), used by all three:
 - **Mime + apps** (`mime.rs`): GIO on the caller's thread (GIO objects are not Send — each app
   keeps one GLib thread for them); `content_type` reads a file's first bytes only for a regular
   file (opening a FIFO never returns).
-- **Open with**: ewe Files draws the design system's card itself (`view/dialogs/open_with.rs`,
+- **Open with**: Files draws the design system's card itself (`view/dialogs/open_with.rs`,
   "File picker → Open with", the same card as the shell's `AppChooser.qml`), also for
-  `ewe-files-app --open-with=<path>`, which ewe Player's "Open with another app" runs; ewe
+  `ewe-files-app --open-with=<path>`, which Player's "Open with another app" runs;
   Viewer asks ewe's chooser through libewe (`ewe::desktop::open_with`).
 - **Shortcut keys** compare the key's Latin letter (the letter printed on the key), never the
   layout's character: under Caps Lock or on the Georgian layout Ctrl+C must still be Ctrl+C.
@@ -163,24 +163,24 @@ From the core (`crates/core`), used by all three:
 
 `scripts/perf.sh <binary> <theme-dir|-> [args…]` launches the app in headless cage with
 `EWE_APPS_TRACE=1` and prints the marks as ms since the launch (`PERF_RUNS`, default 5, then the
-median): `main`, `window`, then the app's own — ewe Files `listed` and `painted` (the first
-folder is in, and drawn), ewe Viewer `ready` (the first page's, picture's or grid's pixels are
-in), ewe Player `first-frame` (`PERF_MARK=first-frame`). Without the variable a mark costs
+median): `main`, `window`, then the app's own — Files `listed` and `painted` (the first
+folder is in, and drawn), Viewer `ready` (the first page's, picture's or grid's pixels are
+in), Player `first-frame` (`PERF_MARK=first-frame`). Without the variable a mark costs
 nothing. Run it with `HOME=<fixture>`; compare builds on the same box, back to back.
 
 Measured against the Tauri builds they replaced (release, headless cage, fixture home, back to
 back; the full tables are in each app's doc):
 
-- ewe Files 0.8 (2026-12-06): a painted folder in **250 ms** (0.7.0: 872 ms), 28 MB PSS (0.7.0:
+- Files 0.8 (2026-12-06): a painted folder in **250 ms** (0.7.0: 872 ms), 28 MB PSS (0.7.0:
   316 MB).
-- ewe Viewer (2026-12-14): the first page of a 300-page PDF in **248 ms** (0.8.1: 814 ms), a
+- Viewer (2026-12-14): the first page of a 300-page PDF in **248 ms** (0.8.1: 814 ms), a
   scanned PDF 319 ms (1455), a 4000×3000 JPEG 216 ms (487); 36–70 MB PSS in one process where
   0.8.1 took 303–863 MB with WebKit's processes.
-- ewe Player (2026-12-14): 1080p60 H.264 at ~5 % of a core and 81 MB PSS (0.8.1: ~21 %, 326 MB),
+- Player (2026-12-14): 1080p60 H.264 at ~5 % of a core and 81 MB PSS (0.8.1: ~21 %, 326 MB),
   4K HEVC ~4 % / 79 MB (0.8.1: ~10 %, 335 MB), the music library idle at 0 % and 38 MB (0.8.1:
   267 MB); first frame of a 720p clip 455 ms.
 
-## ewe Viewer (`apps/viewer-native`, binary `ewe-viewer`)
+## Viewer (`apps/viewer-native`, binary `ewe-viewer`)
 
 Zathura's and imv's replacement, and the reader for books, Word documents and spreadsheets.
 Since 0.9.0 on libewe: no web view, every reader off the UI thread. **`docs/VIEWER-LIBEWE.md`
@@ -220,7 +220,7 @@ tests/              flows.rs, books.rs, office.rs, pdfx.rs, comics.rs (the windo
   it cannot be shown. Comics: zip in-process, CBR/CB7 via bsdtar → 7z → unar (a private folder,
   stopped past a limit and 30 s); a comic page over 64 MB is "too large to show".
 
-## ewe Files (`apps/files`, binary `ewe-files-app`)
+## Files (`apps/files`, binary `ewe-files-app`)
 
 Nemo and Engrampa's replacement. Since 0.8.0 a native Rust app on libewe (iced 0.14, drawn by the
 tiny-skia software renderer unless `ICED_BACKEND` says otherwise): no web view, no IPC, and
@@ -425,7 +425,7 @@ crates/files-core/src/  the back end, no UI toolkit; events leave through an `Em
 
 ### Phones (0.5.0)
 
-A phone paired over KDE Connect (ewe Mobile, the Phone plugin) is a row under Devices:
+A phone paired over KDE Connect (Mobile, the Phone plugin) is a row under Devices:
 `Connect` while it is in reach, dimmed with no chip while it is away (a click says so), an eject
 button while its storage is mounted. Inside it the crumbs and the tab read "Pixel › DCIM", not
 `/run/user/1000/<id>/storage/emulated/0/DCIM` — every mounted device is a crumb root
@@ -454,7 +454,7 @@ inside it Home.
   (states only, mounts nothing); `live_mount` connects and disconnects the phone in reach and
   prints counts (2026-11-26, a Pixel: one folder, 15 entries, unmounted clean).
 
-## ewe Player (`apps/player-native`, binary `ewe-player`)
+## Player (`apps/player-native`, binary `ewe-player`)
 
 mpv's replacement as the video app, and the music app. Since 0.9.0 on libewe: the video is
 GStreamer's (playbin3 → waylandsink on a sub-surface below a transparent window: the frames go
@@ -466,7 +466,7 @@ asks); the same contracts as 0.8.1 (its "contract inventory").
 - **argv**: files, folders, `.m3u`, `http(s)://` page or media links; `--enqueue` appends to the
   running instance instead of replacing; `--scene=<name>` / `--shot=<name>` /
   `--shot-width=` are the screenshot hooks (`scripts/player-scenes.md`). `ewe-player <page-url>`
-  is the public way to play a web page (Shaun; the retired Electron ewe Browser's "Play in ewe Player"); a second
+  is the public way to play a web page (Shaun; the retired Electron ewe Browser's "Play in Player"); a second
   launch forwards it to the running window. `$EWE_MUSIC_DIR` overrides the music root.
 - **State**: `$XDG_STATE_HOME/ewe-player/state.json` (0.8.1's `ewe.player.state` shape: mode,
   video prefs, music prefs, positions). At the first start 0.8.1's prefs and resume positions are
@@ -482,7 +482,7 @@ asks); the same contracts as 0.8.1 (its "contract inventory").
   loads nothing in 20 s is asked for again once. `EWE_PLAYER_YTDLP=<path>` runs another yt-dlp.
 - **Errors** (`failure.rs`): a page with no video, "needs yt-dlp", DRM, yt-dlp's own sentence,
   gst-libav only when it is missing (`EWE_PLAYER_LIBAV=0|1` forces the answer), else the codec
-  in words. Actions: Open with another app (`ewe-files-app --open-with`), Open in ewe Web (`ewe-web`,
+  in words. Actions: Open with another app (`ewe-files-app --open-with`), Open in Web (`ewe-web`,
   then xdg-open; 0.9.1), Open in mpv (only when mpv is on PATH), Try again, Next.
 - **Languages**: track menus say "English", "Русский · Commentary", "ქართული"; preferred audio
   and subtitle languages in the state; subtitles come on by themselves only when the sound is in
@@ -530,17 +530,17 @@ asks); the same contracts as 0.8.1 (its "contract inventory").
   to: an app-side runtime must call `transfer::attach` per window.
 - **A canvas image is not clipped by `container(..).clip(true)`** (libewe's software renderer,
   iced 0.14): the container only narrows its child's viewport, a canvas draws without a layer,
-  and the renderer clips images to their layer — ewe Viewer's picture at 200 % covered the header
+  and the renderer clips images to their layer — Viewer's picture at 200 % covered the header
   and toolbar. Wrap the canvas in a layer (`apps/viewer-native/src/view/layer.rs`).
 - **Parsers recurse on what nests**: Blitz's parse and resolve, usvg's converter, our own
   converters. A few KB of zip hold 20 000 nested elements. Read the depth off the markup first
   (`ewe_html::doc::markup_depth`, `ewe_look::picture::xml_depth`, the readers' `xml::parse`) and
   run such work on a thread with a big stack (`ewe_html::doc::STACK`).
 - **waylandsink's area position is the host surface's pending state**: commit the host after
-  every render rectangle (ewe Player's letterbox sat 40 px high until it did). Hyprland rounds
+  every render rectangle (Player's letterbox sat 40 px high until it did). Hyprland rounds
   every surface of a window, the video's sub-surface too — the host is as big as the window.
 
-ewe Files' own (libewe, iced) are in docs/FILES-LIBEWE.md ("Gotchas met in phase 1", "… in the
+Files' own (libewe, iced) are in docs/FILES-LIBEWE.md ("Gotchas met in phase 1", "… in the
 review fixes"); the ports' in VIEWER-LIBEWE.md and PLAYER-LIBEWE.md. The Tauri / WebKit ones
 (CORS on the media server, WebKit's media buffer, foliate, pdf.js, Solid's `<For>`) live with
 the code at the tag `tauri-final`.

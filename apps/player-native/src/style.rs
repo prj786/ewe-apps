@@ -1,4 +1,4 @@
-//! The looks of ewe Player that no design-system card has, as `app.css` / `video.css`
+//! The looks of Player that no design-system card has, as `app.css` / `video.css`
 //! (0.8.1) wrote them, from tokens only: the header, the black stage, the bar's dark
 //! gradient and its white buttons, the round play button, the chip, the OSD, the big
 //! play button, the resume pill, the subtitle cue. `color-mix(in srgb, X p%,

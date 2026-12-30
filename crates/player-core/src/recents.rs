@@ -1,4 +1,4 @@
-//! What ewe Player opened before, from `recently-used.xbel` (the core writes it through
+//! What Player opened before, from `recently-used.xbel` (the core writes it through
 //! `add_recent`; this reads back our own entries for the start screen).
 
 use std::path::Path;
@@ -17,11 +17,16 @@ pub struct RecentItem {
 
 pub const MAX_ITEMS: usize = 40;
 
+/// Entries from before 2026-12-30 carry the app's old name, "ewe Player".
+fn is_ours(name: &str, app_name: &str) -> bool {
+    name.strip_prefix("ewe ").unwrap_or(name) == app_name
+}
+
 /// Our bookmarks, newest first, only those whose file still exists.
 pub fn list(xbel_text: &str, app_name: &str, exists: impl Fn(&Path) -> bool) -> Vec<RecentItem> {
     let mut items: Vec<RecentItem> = ewe_app_core::recent::parse(xbel_text)
         .into_iter()
-        .filter(|b| b.applications.iter().any(|a| a.name == app_name))
+        .filter(|b| b.applications.iter().any(|a| is_ours(&a.name, app_name)))
         .filter_map(|b| {
             let rest = b.href.strip_prefix("file://")?;
             let rest = rest.strip_prefix("localhost").unwrap_or(rest);
@@ -66,17 +71,17 @@ mod tests {
     <info><metadata owner="http://freedesktop.org"><mime:mime-type type="video/mp4"/><bookmark:applications><bookmark:application name="ewe Player" exec="&apos;ewe-player %u&apos;" modified="2026-11-01T10:00:00.000000Z" count="1"/></bookmark:applications></metadata></info>
   </bookmark>
   <bookmark href="file:///v/New%20Clip.mkv" added="2026-11-02T10:00:00.000000Z" modified="2026-11-02T10:00:00.000000Z" visited="2026-11-02T10:00:00.000000Z">
-    <info><metadata owner="http://freedesktop.org"><bookmark:applications><bookmark:application name="ewe Player" exec="&apos;ewe-player %u&apos;" modified="2026-11-02T10:00:00.000000Z" count="2"/></bookmark:applications></metadata></info>
+    <info><metadata owner="http://freedesktop.org"><bookmark:applications><bookmark:application name="Player" exec="&apos;ewe-player %u&apos;" modified="2026-11-02T10:00:00.000000Z" count="2"/></bookmark:applications></metadata></info>
   </bookmark>
   <bookmark href="file:///d/doc.pdf" added="2026-11-03T10:00:00.000000Z" modified="2026-11-03T10:00:00.000000Z" visited="2026-11-03T10:00:00.000000Z">
-    <info><metadata owner="http://freedesktop.org"><bookmark:applications><bookmark:application name="ewe Viewer" exec="&apos;ewe-viewer %u&apos;" modified="2026-11-03T10:00:00.000000Z" count="1"/></bookmark:applications></metadata></info>
+    <info><metadata owner="http://freedesktop.org"><bookmark:applications><bookmark:application name="Viewer" exec="&apos;ewe-viewer %u&apos;" modified="2026-11-03T10:00:00.000000Z" count="1"/></bookmark:applications></metadata></info>
   </bookmark>
   <bookmark href="file:///v/Gone.mp4" added="2026-11-04T10:00:00.000000Z" modified="2026-11-04T10:00:00.000000Z" visited="2026-11-04T10:00:00.000000Z">
-    <info><metadata owner="http://freedesktop.org"><bookmark:applications><bookmark:application name="ewe Player" exec="&apos;ewe-player %u&apos;" modified="2026-11-04T10:00:00.000000Z" count="1"/></bookmark:applications></metadata></info>
+    <info><metadata owner="http://freedesktop.org"><bookmark:applications><bookmark:application name="Player" exec="&apos;ewe-player %u&apos;" modified="2026-11-04T10:00:00.000000Z" count="1"/></bookmark:applications></metadata></info>
   </bookmark>
 </xbel>
 "#;
-        let got = list(xbel, "ewe Player", |p| !p.ends_with("Gone.mp4"));
+        let got = list(xbel, "Player", |p| !p.ends_with("Gone.mp4"));
         let names: Vec<&str> = got.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, vec!["New Clip.mkv", "Old Clip.mp4"]);
         assert_eq!(got[1].mime.as_deref(), Some("video/mp4"));

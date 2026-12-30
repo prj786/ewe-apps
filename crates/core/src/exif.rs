@@ -1,4 +1,4 @@
-//! EXIF for the picture info panels (ewe Viewer, ewe Files' properties): the few tags
+//! EXIF for the picture info panels (Viewer, Files' properties): the few tags
 //! people look for, read with kamadak-exif from JPEG, TIFF, HEIF, PNG and WebP.
 //! Values come back plain (`exposure` as "1/250", `f_number` as 1.8) and the webview
 //! turns them into words.

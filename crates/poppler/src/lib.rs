@@ -1,5 +1,5 @@
 //! PDF documents through poppler-glib, drawn by cairo — the one PDF engine of
-//! ewe's apps (ewe Viewer's pages, ewe Files' quick look and thumbnails).
+//! ewe's apps (Viewer's pages, Files' quick look and thumbnails).
 //!
 //! **No link-time dependency.** `libpoppler-glib.so.8`, `libcairo.so.2`,
 //! `libgobject-2.0` and `libglib-2.0` are opened with `dlopen` the first time a

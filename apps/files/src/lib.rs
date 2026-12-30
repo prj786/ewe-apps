@@ -1,4 +1,4 @@
-//! ewe Files on libewe (`docs/FILES-LIBEWE.md`). The back end is `ewe-files-core`;
+//! Files on libewe (`docs/FILES-LIBEWE.md`). The back end is `ewe-files-core`;
 //! this crate is the window: tabs, places, panes, keys, prefs, thumbnails.
 //!
 //! - [`app`]: the [`Files`] app — its [`Message`] tree, `update`, `view`,
@@ -9,7 +9,7 @@
 //!   operations panel.
 //! - [`services`]: the GLib thread, the event bus from the back end, folder
 //!   watches, thumbnails, launch arguments.
-//! - [`style`]: the few looks of ewe Files that no design-system card has
+//! - [`style`]: the few looks of Files that no design-system card has
 //!   (place rows, tab chips, crumbs), built from tokens only.
 
 pub mod app;

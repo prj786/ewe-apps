@@ -1,4 +1,4 @@
-//! ewe Player on libewe (`docs/PLAYER-LIBEWE.md`): the window of ewe Player 0.8.1 drawn
+//! Player on libewe (`docs/PLAYER-LIBEWE.md`): the window of Player 0.8.1 drawn
 //! by libewe, the video by GStreamer on a sub-surface below it. The back end is
 //! `ewe-player-core`.
 //!

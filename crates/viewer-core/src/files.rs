@@ -1,4 +1,4 @@
-//! The file calls ewe Viewer's views make (`commands.rs` of the Tauri Viewer,
+//! The file calls Viewer's views make (`commands.rs` of the Tauri Viewer,
 //! without Tauri): stat, the pictures beside a picture, a picture's info, the
 //! Trash, web links, the wallpaper, the clipboard, saving bytes, the recent
 //! documents, the app's JSON stores. Every function blocks: run it on a worker.

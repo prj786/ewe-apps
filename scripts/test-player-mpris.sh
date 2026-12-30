@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ewe Player's MPRIS server (org.mpris.MediaPlayer2.<name>) end to end on a PRIVATE
+# Player's MPRIS server (org.mpris.MediaPlayer2.<name>) end to end on a PRIVATE
 # session bus: dbus-run-session starts its own bus, so neither the test player nor
 # playerctl ever sees the person's session (their real players, the live shell).
 set -euo pipefail

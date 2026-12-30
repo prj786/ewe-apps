@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "ewe Player's back end, no UI toolkit: the music library, subtitles, M3U playlists, MPRIS, the idle inhibit, ffprobe/ffmpeg helpers, web links through yt-dlp, and the player's pure rules (queue, speeds, languages, failure words)"
+description = "Player's back end, no UI toolkit: the music library, subtitles, M3U playlists, MPRIS, the idle inhibit, ffprobe/ffmpeg helpers, web links through yt-dlp, and the player's pure rules (queue, speeds, languages, failure words)"
 
 [lib]
 name = "ewe_player_core"

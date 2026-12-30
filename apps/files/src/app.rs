@@ -333,7 +333,7 @@ pub enum Message {
     Dnd(dnd::Msg),
 }
 
-/// ewe Files.
+/// Files.
 pub struct Files {
     pub prefs: Prefs,
     pub home: PathBuf,
@@ -1250,7 +1250,7 @@ impl Files {
 impl App for Files {
     type Message = Message;
     const ID: &'static str = "ewe-files-app";
-    const NAME: &'static str = "ewe Files";
+    const NAME: &'static str = "Files";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     fn settings() -> Settings {

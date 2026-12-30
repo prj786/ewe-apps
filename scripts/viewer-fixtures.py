@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ewe Viewer's test documents, generated (never anybody's own files).
+"""Viewer's test documents, generated (never anybody's own files).
 
     scripts/viewer-fixtures.py OUTDIR [--big]
 
@@ -73,7 +73,7 @@ def guide(path, pages=12):
     page (to page 5), an external one, the word "shepherd" on pages 2, 5 and 9."""
     s = cairo.PDFSurface(path, *A4)
     s.set_metadata(cairo.PDFMetadata.TITLE, "The shepherd's guide")
-    s.set_metadata(cairo.PDFMetadata.AUTHOR, "ewe Viewer fixtures")
+    s.set_metadata(cairo.PDFMetadata.AUTHOR, "Viewer fixtures")
     s.set_metadata(cairo.PDFMetadata.SUBJECT, "A test document")
     s.set_metadata(cairo.PDFMetadata.KEYWORDS, "sheep, wool, test")
     s.set_metadata(cairo.PDFMetadata.CREATOR, "viewer-fixtures.py")
@@ -322,7 +322,7 @@ def epub(path, chapters=6):
         '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
         'unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
         '<dc:identifier id="id">urn:uuid:ewe-viewer-fixture-book</dc:identifier><dc:title>The Flock</dc:title>'
-        '<dc:creator>ewe Viewer fixtures</dc:creator><dc:language>en</dc:language>'
+        '<dc:creator>Viewer fixtures</dc:creator><dc:language>en</dc:language>'
         '<meta property="dcterms:modified">2026-12-13T00:00:00Z</meta></metadata><manifest>'
         '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
         '<item id="css" href="style.css" media-type="text/css"/><item id="img" href="sheep.png" media-type="image/png"/>'
@@ -547,7 +547,7 @@ def odt(path):
 
 README = """# The flock
 
-A small **Markdown** file for ewe Viewer: headings, a list, a table, code, a
+A small **Markdown** file for Viewer: headings, a list, a table, code, a
 picture and links. See [the numbers](#the-numbers) or [the guide](guide.pdf).
 
 ![A sheep in a field](Pictures/sheep.png)
@@ -717,7 +717,7 @@ def xbel(home, paths):
         out.append(
             f'  <bookmark href="file://{quote(p)}" added="{t}" modified="{t}" visited="{t}">'
             f'<info><metadata owner="http://freedesktop.org"><mime:mime-type type="{mime}"/>'
-            '<bookmark:applications><bookmark:application name="ewe Viewer" exec="&apos;ewe-viewer %u&apos;" '
+            '<bookmark:applications><bookmark:application name="Viewer" exec="&apos;ewe-viewer %u&apos;" '
             f'modified="{t}" count="1"/></bookmark:applications></metadata></info></bookmark>'
         )
     out.append("</xbel>")

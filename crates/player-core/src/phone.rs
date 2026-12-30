@@ -1,6 +1,6 @@
 //! "Send to <phone>" (the unmerged Tauri branch `feat/send-to-phone`, f979da3; a copy of
-//! ewe Files' `services/phone.rs`, which has no toolkit in it either):
-//! the phones ewe Mobile can reach, and sending files to one, through the
+//! Files' `services/phone.rs`, which has no toolkit in it either):
+//! the phones Mobile can reach, and sending files to one, through the
 //! `ewe-mobile` CLI (`--status`, `--send`; one JSON line, exit 0). Run as argv,
 //! never through a shell, with a time limit, always off the UI thread.
 //!
@@ -108,7 +108,7 @@ pub fn parse_status(json: &str) -> Vec<Phone> {
 /// `ewe-mobile --send …` → what to tell the person.
 pub fn parse_send(json: &str) -> SendOutcome {
     let Ok(v) = serde_json::from_str::<Value>(json) else {
-        return SendOutcome::failure("ewe Mobile gave no answer");
+        return SendOutcome::failure("Mobile gave no answer");
     };
     let text = |key: &str| v.get(key).and_then(Value::as_str).map(|s| one_line(s, 200));
     if v.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -177,7 +177,7 @@ fn run(tool: &Path, args: &[String], limit: Duration) -> Result<String, String> 
     reader.join().map_err(|_| "no output".to_string())
 }
 
-/// The phones in reach now (`ewe-mobile --status`); none without ewe Mobile.
+/// The phones in reach now (`ewe-mobile --status`); none without Mobile.
 /// Blocks up to a few seconds: call it in a `blocking` task.
 pub fn status() -> Vec<Phone> {
     on_path()
@@ -196,7 +196,7 @@ pub fn send(device: &str, paths: &[PathBuf]) -> SendOutcome {
         return SendOutcome::failure("Nothing to send");
     }
     let Some(tool) = on_path() else {
-        return SendOutcome::failure("ewe Mobile is not installed");
+        return SendOutcome::failure("Mobile is not installed");
     };
     let mut args = vec!["--send".to_string()];
     args.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));

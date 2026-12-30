@@ -144,7 +144,7 @@ async fn apply(
                     PATH,
                     Some(DEST),
                     "Inhibit",
-                    &("ewe Player", "Playing a video"),
+                    &("Player", "Playing a video"),
                 )
                 .await
                 .map_err(|e| e.to_string())?;

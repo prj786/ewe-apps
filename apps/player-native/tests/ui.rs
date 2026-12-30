@@ -1,4 +1,4 @@
-//! ewe Player's window under `ewe::test` (no screen, no GStreamer, no bus): what the
+//! Player's window under `ewe::test` (no screen, no GStreamer, no bus): what the
 //! start screen and the video view show, what their controls ask, the rules the video
 //! player keeps (volume, subtitles and audio tracks by language, tiers, the error page),
 //! and opening targets (folders, playlists, links) — 0.8.1's behaviour.
@@ -53,7 +53,7 @@ fn the_start_screen_offers_what_0_8_1_did() {
     let core = test::core::<Player>();
     let mut ui = test::dark().app(&p, &core);
     for words in [
-        "ewe Player",
+        "Player",
         "Video",
         "Music",
         "Open a video or a song, or drop one here.",

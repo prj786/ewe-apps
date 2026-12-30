@@ -1,4 +1,4 @@
-# ewe Files — every word on screen, as the 0.7.0 page said it.
+# Files — every word on screen, as the 0.7.0 page said it.
 
 ## The top bar
 files-show-places = Show places
@@ -29,7 +29,7 @@ files-set-up = Set up
 files-connect = Connect
 files-connect-server = Connect to a server…
 files-connect-title = Connect to a server
-files-place-setup = Sign in to your ewe account in ewe Sync
+files-place-setup = Sign in to your ewe account in Sync
 files-home = Home
 files-file-system = File system
 files-trash = Trash
@@ -336,9 +336,9 @@ files-send-to-phone = Send to phone
 
 ## What the menus say back
 files-wallpaper-set = Wallpaper set
-files-sync-opening = Opening ewe Sync…
-files-sync-could-not-open = Could not open ewe Sync
-files-sync-missing = ewe Sync is not installed
+files-sync-opening = Opening Sync…
+files-sync-could-not-open = Could not open Sync
+files-sync-missing = Sync is not installed
 files-your-phone = your phone
 files-sending-to = Sending to { $name }…
 files-sent-one = Sent to { $name }
@@ -446,7 +446,7 @@ files-disconnected = Disconnected
 files-safe-to-remove = Safe to remove
 files-could-not = Could not do that
 files-not-in-reach = { $name } isn’t in reach. Unlock it and check that it is on the same Wi-Fi.
-files-connect-in-sync = Connect { $name } in ewe Sync first
+files-connect-in-sync = Connect { $name } in Sync first
 files-eject-button = Eject
 files-unmount = Unmount
 files-connect-desc = Type the address. You will be asked for a password if the server needs one.

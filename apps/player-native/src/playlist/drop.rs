@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_uri_list_gives_paths_and_links_text_gives_links_and_paths() {
-        let list = b"# from ewe Files\r\nfile:///v/Sunrise%20Timelapse.mp4\r\nfile:///v/Clips\r\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\r\nfile:///v/Sunrise%20Timelapse.mp4\r\nsmb://nas/film.mkv\r\n";
+        let list = b"# from Files\r\nfile:///v/Sunrise%20Timelapse.mp4\r\nfile:///v/Clips\r\nhttps://www.youtube.com/watch?v=aqz-KE-bpKQ\r\nfile:///v/Sunrise%20Timelapse.mp4\r\nsmb://nas/film.mkv\r\n";
         let (paths, urls) = parse(formats::URI_LIST, list);
         assert_eq!(paths, vec!["/v/Sunrise Timelapse.mp4", "/v/Clips"]);
         assert_eq!(urls, vec!["https://www.youtube.com/watch?v=aqz-KE-bpKQ"]);
@@ -170,7 +170,7 @@ mod tests {
             },
             action: Action::Copy,
         };
-        // files from ewe Files
+        // files from Files
         assert_eq!(
             event(drop(&["/v/Sunrise Timelapse.mp4", "/v/Clips"], None)),
             Some(Event::Dropped {

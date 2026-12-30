@@ -1,4 +1,4 @@
-//! ewe Viewer's flows under ewe::test: the start screen, tabs and their keys,
+//! Viewer's flows under ewe::test: the start screen, tabs and their keys,
 //! the launch flags reaching each view, the PDF view's paging, zoom, find and
 //! memory — with no task run (the simulator never runs them).
 
@@ -92,7 +92,7 @@ fn the_header_names_the_tabs_and_the_window_title_follows() {
         vec!["/tmp/notes.md".into(), "/tmp/photo.jpg".into()],
         Vec::new(),
     );
-    assert_eq!(ewe::app::App::title(&app), "notes.md — ewe Viewer");
+    assert_eq!(ewe::app::App::title(&app), "notes.md — Viewer");
     let core = core();
     let mut ui = pin.app(&app, &core);
     assert!(ui.has_text("notes.md"));

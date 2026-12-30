@@ -1,4 +1,4 @@
-//! `org.mpris.MediaPlayer2.<name>` on the session bus (`ewe-player` for ewe Player). The
+//! `org.mpris.MediaPlayer2.<name>` on the session bus (`ewe-player` for Player). The
 //! app owns playback; it pushes its state here ([`Mpris::update`]) and every method call
 //! from the bus (the dock's now-playing, media keys, playerctl) goes back to it through
 //! the `on_command` callback given to [`Mpris::start`] — `raise` and `quit` included.
@@ -14,7 +14,7 @@ use mpris_server::{
 };
 use serde::{Deserialize, Serialize};
 
-/// The bus name's last part for ewe Player: `org.mpris.MediaPlayer2.ewe-player`.
+/// The bus name's last part for Player: `org.mpris.MediaPlayer2.ewe-player`.
 pub const BUS_SUFFIX: &str = "ewe-player";
 
 /// What the app does with a method call from the bus.
@@ -330,7 +330,7 @@ pub struct Mpris {
 
 impl Mpris {
     /// Start on the crate's runtime; the name `org.mpris.MediaPlayer2.<bus_suffix>`
-    /// appears on the bus a moment later. `identity` is what players show ("ewe
+    /// appears on the bus a moment later. `identity` is what players show ("
     /// Player"), `desktop_entry` the `.desktop` file's name without the suffix.
     pub fn start(
         bus_suffix: &str,
@@ -558,7 +558,7 @@ mod tests {
         let tx = std::sync::Mutex::new(tx);
         let m = Mpris::start(
             "ewe-player-test",
-            "ewe Player",
+            "Player",
             "ewe-player-test",
             Arc::new(move |c| {
                 let _ = tx.lock().unwrap().send(c);

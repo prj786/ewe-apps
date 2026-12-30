@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Paired phones in ewe Files, against a stand-in for KDE Connect's daemon.
+# Paired phones in Files, against a stand-in for KDE Connect's daemon.
 #
 # On a private session bus (dbus-run-session — never the real one):
-#   1. nobody owns org.kde.kdeconnect: ewe Files finds no phones, and looking
+#   1. nobody owns org.kde.kdeconnect: Files finds no phones, and looking
 #      must NOT start kdeconnectd (the bus would start it for any method call
 #      to its name — a file manager that did that would put a new device on
 #      the network just by opening);

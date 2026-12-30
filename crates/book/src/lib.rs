@@ -1,4 +1,4 @@
-//! ewe Viewer's books without a UI toolkit (docs/VIEWER-LIBEWE.md, the books
+//! Viewer's books without a UI toolkit (docs/VIEWER-LIBEWE.md, the books
 //! slice): EPUB and FB2 opened from the file ([`book`], [`epub`], [`fb2`]),
 //! their sections laid out by Blitz into pages on the caller's thread
 //! ([`engine::Reader`]: a worker's, Blitz documents are not `Send`), every

@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "ewe Viewer's back end without a UI toolkit: kinds, launch flags, the page memory, files, comics"
+description = "Viewer's back end without a UI toolkit: kinds, launch flags, the page memory, files, comics"
 
 [dependencies]
 ewe-app-core = { workspace = true, default-features = false }

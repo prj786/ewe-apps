@@ -552,7 +552,7 @@ fn ask_ytdlp(bin: &Path, url: &str) -> Result<Value, (&'static str, String)> {
     serde_json::from_slice(&out.stdout).map_err(|_| {
         (
             "error",
-            "yt-dlp gave an answer ewe Player cannot read.".to_string(),
+            "yt-dlp gave an answer Player cannot read.".to_string(),
         )
     })
 }
@@ -588,14 +588,14 @@ pub fn resolve(url: &str) -> ResolvedLink {
 }
 
 /// Run a program detached from the player (its exit is reaped on a thread, never waited for).
-/// The browser for "Open in ewe Web": `ewe-web` (ewe's browser since decision 88, the
+/// The browser for "Open in Web": `ewe-web` (ewe's browser since decision 88, the
 /// only one since ewe 0.57.1 retired the Electron `ewe-browser`), else `xdg-open` (the
 /// default browser).
 pub fn browser_command(find: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
     find("ewe-web").unwrap_or_else(|| "xdg-open".into())
 }
 
-/// The page in ewe Web (or the default browser when ewe Web is not there).
+/// The page in Web (or the default browser when Web is not there).
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !is_web(url) {
         return Err("not a web address".into());

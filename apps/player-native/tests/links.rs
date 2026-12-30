@@ -1,4 +1,4 @@
-//! Web links in ewe Player on libewe: 0.8.1's `links.test.ts` and the failure cases of
+//! Web links in Player on libewe: 0.8.1's `links.test.ts` and the failure cases of
 //! `player.test.ts` (`codecWords`, `decodeFailureMessage`) ported as they were, then the
 //! link flows of `VideoPlayer.tsx` through the window — resolved when current ("Getting
 //! the video…"), `pick()`'s order through yt-dlp's answers, playlist pages → queue
@@ -311,7 +311,7 @@ fn says_what_it_can_when_nothing_is_known() {
             ..facts()
         })
         .detail,
-        "The address did not answer with a video or sound ewe Player can play."
+        "The address did not answer with a video or sound Player can play."
     );
 }
 
@@ -697,8 +697,8 @@ fn without_yt_dlp_a_page_says_so() {
         &p,
         &[
             "This is a web page, not a video file",
-            "ewe Player gets the video out of a page with yt-dlp, which is not installed. Install it with Komble or `sudo pacman -S yt-dlp`.",
-            "Open in ewe Web",
+            "Player gets the video out of a page with yt-dlp, which is not installed. Install it with Komble or `sudo pacman -S yt-dlp`.",
+            "Open in Web",
         ],
     );
     hides(&p, &["Getting the video…", "Try again", "Open in mpv"]);
@@ -859,7 +859,7 @@ fn a_stream_that_fails_is_asked_for_again_once() {
             "Cannot play Big Buck Bunny",
             "The connection broke while it was loading.",
             "Try again",
-            "Open in ewe Web",
+            "Open in Web",
         ],
     );
 }
@@ -883,7 +883,7 @@ fn a_media_link_that_fails_is_not_asked_about() {
     );
     // mpv is not on PATH here: only the browser
     assert_eq!(f.actions, vec![FailureAction::Mpv, FailureAction::Browser]);
-    shows(&p, &["Open in ewe Web"]);
+    shows(&p, &["Open in Web"]);
     hides(&p, &["Open in mpv", "Open with another app"]);
 }
 
@@ -901,7 +901,7 @@ fn try_again_asks_afresh_and_drops_the_ask_it_replaces() {
             "Could not get the video",
             "Private video. Sign in if you've been granted access to this video.",
             "Try again",
-            "Open in ewe Web",
+            "Open in Web",
         ],
     );
     // the button says Retry; Retry asks afresh
@@ -1027,7 +1027,7 @@ fn the_error_pages_of_links_and_their_buttons() {
         &[
             "This video is locked",
             "vimeo.com protects it with DRM, so it plays only on the site itself.",
-            "Open in ewe Web",
+            "Open in Web",
         ],
     );
     hides(&p, &["Try again", "Getting the video…"]);
@@ -1040,7 +1040,7 @@ fn the_error_pages_of_links_and_their_buttons() {
         &p,
         &[
             "This is a web page, not a video file",
-            "ewe Player found no video on it that it can play.",
+            "Player found no video on it that it can play.",
         ],
     );
 
@@ -1053,8 +1053,8 @@ fn the_error_pages_of_links_and_their_buttons() {
         &p,
         &[
             "Cannot play A talk",
-            &format!("{host} sends this video in a form ewe Player cannot stream."),
-            "Open in ewe Web",
+            &format!("{host} sends this video in a form Player cannot stream."),
+            "Open in Web",
             "Next",
         ],
     );
@@ -1068,7 +1068,7 @@ fn the_error_pages_of_links_and_their_buttons() {
     let core = test::core::<Player>();
     let mut ui = test::dark().app(&p, &core);
     ui.click_text("Open in mpv");
-    ui.click_text("Open in ewe Web");
+    ui.click_text("Open in Web");
     let asked: Vec<FailureAction> = ui
         .messages()
         .into_iter()

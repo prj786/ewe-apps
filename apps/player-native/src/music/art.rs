@@ -7,7 +7,7 @@
 //! **Who asks.** Lists and grids build only what is in view; a view that draws a cover
 //! calls [`Covers::show`], which asks for what is missing through [`want`] (a channel:
 //! views cannot send messages); [`subscription`] brings the wants back in batches and
-//! [`Covers::wanted`] starts the decodes it has not started yet (ewe Files' thumbnails
+//! [`Covers::wanted`] starts the decodes it has not started yet (Files' thumbnails
 //! work the same way). **What stays**: what the latest frame drew, and up to
 //! [`BUDGET`] bytes of the rest; the longest undrawn goes first.
 //!

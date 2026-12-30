@@ -174,7 +174,7 @@ pub fn generate(root: &Path, path: &Path, size: u32, mtime: i64) -> Option<Vec<u
     Some(bytes)
 }
 
-/// Store a thumbnail made elsewhere (ewe Files draws a PDF's first page itself)
+/// Store a thumbnail made elsewhere (Files draws a PDF's first page itself)
 /// in the spec folder for `size`, with the spec's text chunks; `img` is at most
 /// that folder's size on its long side. Whether it was written.
 pub fn store(root: &Path, path: &Path, size: u32, img: &image::RgbaImage, mtime: i64) -> bool {

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ewe Files
+Name=Files
 GenericName=File Manager
 Comment=Browse your files, folders, drives and archives
 Exec=ewe-files-app %U

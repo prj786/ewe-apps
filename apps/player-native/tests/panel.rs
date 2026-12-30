@@ -393,7 +393,7 @@ fn a_drag_over_the_window_says_drop_to_play_and_the_drop_opens_it() {
     let mut s = sized(1280.0, 720.0);
     send(&mut s, Message::Drop(Event::Hover(true)));
     let mut ui = test::dark().app(&s, &core);
-    assert!(ui.has_text("Drop to play") && ui.has_text("ewe Player"));
+    assert!(ui.has_text("Drop to play") && ui.has_text("Player"));
     drop(ui);
     // the drop: the hint goes; what it carries opens (on a worker: `open_targets`)
     send(

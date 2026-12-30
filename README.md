@@ -2,14 +2,14 @@
 
 Three apps for the ewe desktop, in one repo and one Arch package (`ewe-apps`):
 
-- **ewe Files** (`ewe-files-app`) — your files, folders, drives and archives.
-- **ewe Player** (`ewe-player`) — videos and music.
-- **ewe Viewer** (`ewe-viewer`) — PDFs, books, pictures, text, Word documents and spreadsheets.
+- **Files** (`ewe-files-app`) — your files, folders, drives and archives.
+- **Player** (`ewe-player`) — videos and music.
+- **Viewer** (`ewe-viewer`) — PDFs, books, pictures, text, Word documents and spreadsheets.
 
 They follow the ewe theme (scheme, accent, text size, reduce motion) live, and
 nothing stays running when the window is closed. All three are native Rust apps
-on [libewe](https://github.com/prj786/libewe), ewe's toolkit: ewe Files since
-0.8.0, ewe Player and ewe Viewer since 0.9.0 (the Tauri versions they replaced
+on [libewe](https://github.com/prj786/libewe), ewe's toolkit: Files since
+0.8.0, Player and Viewer since 0.9.0 (the Tauri versions they replaced
 are at the tag `tauri-final`).
 
 ## Build

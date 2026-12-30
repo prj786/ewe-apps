@@ -1,4 +1,4 @@
-//! ewe Files' menus and dialogs under `ewe::test` (phase 2b): right presses on
+//! Files' menus and dialogs under `ewe::test` (phase 2b): right presses on
 //! rows, the background, places and tabs; the Menu key and Shift+F10; the
 //! Properties, Open with, Compress and archive cards and their keys; the launch
 //! flags. No task runs: answers the back end would give are fed as messages.
@@ -607,7 +607,7 @@ fn open_with_moves_with_the_arrows_and_opens_with_enter() {
         &core,
         ow(open_with::Msg::Apps(vec![
             app_row("engrampa.desktop", "Engrampa Archive Manager", true),
-            app_row("ewe-files-app.desktop", "ewe Files", false),
+            app_row("ewe-files-app.desktop", "Files", false),
         ])),
     );
     let pin = test::dark();
@@ -617,7 +617,7 @@ fn open_with_moves_with_the_arrows_and_opens_with_enter() {
         "Choose an app for “Reports.zip”.",
         "Engrampa Archive Manager",
         "Default",
-        "ewe Files",
+        "Files",
         "Other apps…",
         "Always use this app for Zip archive files",
         "Cancel",
@@ -636,7 +636,7 @@ fn open_with_moves_with_the_arrows_and_opens_with_enter() {
     let Some(Dialog::OpenWith(state)) = &app.dialog else {
         panic!()
     };
-    assert_eq!(state.chosen().map(|a| a.name.as_str()), Some("ewe Files"));
+    assert_eq!(state.chosen().map(|a| a.name.as_str()), Some("Files"));
     let pin = test::dark();
     let mut ui = pin.app(&app, &core);
     ui.press(N::Enter);

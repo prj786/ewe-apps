@@ -119,7 +119,7 @@ fn header(app: &Viewer) -> Element<'_, Message> {
     .spacing(s.space_s)
     .align_y(Alignment::Center);
     if root.width >= NAME_FROM {
-        name = name.push(styled(Type::BodyStrong, "ewe Viewer").size(s.font_md));
+        name = name.push(styled(Type::BodyStrong, "Viewer").size(s.font_md));
     }
     // `.tabs`: every tab, then + at the end
     let mut strip = row![].spacing(s.space_xxs).align_y(Alignment::Center);
@@ -259,7 +259,7 @@ fn app_menu(app: &Viewer) -> ewe::widget::Menu<'_, Message> {
     )
     .divider()
     .item(
-        menu_item("About ewe Viewer")
+        menu_item("About Viewer")
             .icon("info")
             .on_press(Message::About(true)),
     )
@@ -290,7 +290,7 @@ fn tab_menu(app: &Viewer, id: crate::app::TabId) -> ewe::widget::Menu<'_, Messag
 }
 
 fn about(core: &Core) -> ewe::widget::Dialog<'_, Message> {
-    dialog("ewe Viewer")
+    dialog("Viewer")
         .description(format!(
             "Version {} · the document and picture viewer of the ewe desktop.",
             core.version

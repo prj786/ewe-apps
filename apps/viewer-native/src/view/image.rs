@@ -717,8 +717,8 @@ impl ImageView {
                     "This phone picture could not be converted: libheif (heif-dec) may be missing."
                         .to_string()
                 }
-                Some((_, d)) => format!("ewe Viewer cannot decode this {d}."),
-                None => "ewe Viewer cannot decode this picture.".to_string(),
+                Some((_, d)) => format!("Viewer cannot decode this {d}."),
+                None => "Viewer cannot decode this picture.".to_string(),
             };
             container(
                 ewe::widget::empty_state("image", "This picture cannot be shown here")
@@ -791,7 +791,7 @@ impl ImageView {
         let page = column![bar, body.height(Length::Fill)];
         let dialog = self.confirm_trash.then(|| {
             alert_dialog(format!("Move {} to the Trash?", name_of(&self.current)))
-                .description("You can bring it back from the Trash in ewe Files.")
+                .description("You can bring it back from the Trash in Files.")
                 .secondary_action("Cancel", Msg::AskTrash(false))
                 .primary_action("Move to Trash", Msg::Trash)
                 .on_close(Msg::AskTrash(false))

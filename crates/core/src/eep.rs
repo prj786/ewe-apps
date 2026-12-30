@@ -2,7 +2,7 @@
 //! the contract: `eep/docs/CARD.md`). Two kinds are named so: a small TOML file
 //! (`application/x-eep`) — a found app's, an app from the Nix cache, or one somebody
 //! dropped there to have it installed — and an installed app's FOLDER, root's, with
-//! its card inside (`card.toml`) next to the app's own files. ewe Files shows either as
+//! its card inside (`card.toml`) next to the app's own files. Files shows either as
 //! its app — the card's `name`, no `.eep`, and the icon embedded in it — wherever it
 //! sits, and never opens such a folder as a folder. Read only: nothing here ever
 //! writes a card (eep does).

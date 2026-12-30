@@ -1,6 +1,6 @@
-# ewe Viewer — screenshot scenes
+# Viewer — screenshot scenes
 
-Every view and flag state of ewe Viewer, for the reference shots of 0.8.1 (Tauri) and the
+Every view and flag state of Viewer, for the reference shots of 0.8.1 (Tauri) and the
 libewe port's `--shot=` scenes. `scripts/viewer-shots.sh` reads the table below: a scene's
 arguments are given to the app as they are, a word without `--` is a file under the fixture
 home's `Documents/` (`scripts/viewer-fixtures.py`). The headless cage is 1280×720;

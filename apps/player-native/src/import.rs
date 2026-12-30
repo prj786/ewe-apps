@@ -1,4 +1,4 @@
-//! 0.8.1's prefs and resume positions, brought over ONCE. ewe Player 0.8.1 kept
+//! 0.8.1's prefs and resume positions, brought over ONCE. Player 0.8.1 kept
 //! `ewe.player.state` (the mode, the video prefs with the preferred audio and subtitle
 //! languages, the music prefs, every resume position) in WebKit's localStorage; the port
 //! keeps the same JSON in its own state folder ([`crate::state`]). At the first start
@@ -50,7 +50,7 @@ pub fn load(app_id: &str) -> PlayerState {
     match &outcome {
         Outcome::Imported(from) => {
             eprintln!(
-                "ewe-player: imported ewe Player 0.8.1's prefs and resume positions from {}",
+                "ewe-player: imported Player 0.8.1's prefs and resume positions from {}",
                 from.display()
             );
         }

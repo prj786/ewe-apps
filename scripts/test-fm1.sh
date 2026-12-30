@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# org.freedesktop.FileManager1 in ewe Files (the libewe app), on a private bus.
+# org.freedesktop.FileManager1 in Files (the libewe app), on a private bus.
 #
 # Under dbus-run-session — never the real session bus:
-#   1. another file manager holds the name: ewe Files does not take it;
-#   2. the name is free: ewe Files claims it, and ShowItems / ShowFolders /
+#   1. another file manager holds the name: Files does not take it;
+#   2. the name is free: Files claims it, and ShowItems / ShowFolders /
 #      ShowItemProperties reach the app with their file URIs decoded.
 # The code under test is apps/files/src/services/devices.rs and
 # crates/files-core/src/dbus.rs.

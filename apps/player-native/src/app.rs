@@ -1,4 +1,4 @@
-//! ewe Player, the app: `App.tsx` (0.8.1) as libewe's `App` — the header with the
+//! Player, the app: `App.tsx` (0.8.1) as libewe's `App` — the header with the
 //! Video / Music switch, opening files / folders / playlists / links (argv, a second
 //! launch, Ctrl+O, Ctrl+L, MPRIS `OpenUri`), the window (fullscreen, the mini window),
 //! MPRIS and the idle inhibit, the prefs file, the toasts, the `--scene=` states.
@@ -497,7 +497,7 @@ impl Player {
                 .into_text()
                 .class(style::ink(tk.color.accent_text)),
             // in a narrow window the name ends in an ellipsis, then only the mark is left
-            ewe::widget::ellipsis::ellipsis("ewe Player")
+            ewe::widget::ellipsis::ellipsis("Player")
                 .size(s.font_md)
                 .line_height(style::px(s.line_md))
                 .font(style::weight(ewe::iced::font::Weight::Semibold)),
@@ -605,7 +605,7 @@ impl Player {
                     .on_press(Message::Rescan),
             )
             .item(
-                menu_item("About ewe Player")
+                menu_item("About Player")
                     .icon("info")
                     .on_press(Message::About),
             )
@@ -807,7 +807,7 @@ pub(crate) fn media_filter() -> ewe::dialog::FileFilter {
 impl App for Player {
     type Message = Message;
     const ID: &'static str = ID;
-    const NAME: &'static str = "ewe Player";
+    const NAME: &'static str = "Player";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     fn settings() -> ewe::app::Settings {
@@ -844,7 +844,7 @@ impl App for Player {
         }
         p.pending.push(launch);
         // MPRIS: the name appears a moment later; method calls come back as messages
-        p.mpris = Some(crate::services::mpris::start(ID, "ewe Player"));
+        p.mpris = Some(crate::services::mpris::start(ID, "Player"));
         // the prefs file; 0.8.1's localStorage brought over once when there is none
         let read = ewe::desktop::blocking(|| (crate::import::load(ID), places()))
             .map(|(s, pl)| Message::Started(Box::new(s), pl));
@@ -1006,7 +1006,7 @@ impl App for Player {
             Message::About => {
                 self.app_menu = false;
                 self.toast(format!(
-                    "ewe Player {} — GStreamer, on libewe",
+                    "Player {} — GStreamer, on libewe",
                     env!("CARGO_PKG_VERSION")
                 ));
                 Task::none()
@@ -1164,7 +1164,7 @@ impl App for Player {
 
     fn title(&self) -> String {
         if self.mini {
-            "ewe Player — Mini".into()
+            "Player — Mini".into()
         } else if let Some(t) = (self.page() == Page::Music)
             .then(|| self.music.current())
             .flatten()
@@ -1176,7 +1176,7 @@ impl App for Player {
                 format!("{} · {}", t.title, t.artist)
             }
         } else {
-            "ewe Player".into()
+            "Player".into()
         }
     }
 

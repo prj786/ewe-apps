@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ewe Viewer
+Name=Viewer
 GenericName=Document Viewer
 Comment=Read PDFs, books, pictures, text and spreadsheets
 Exec=ewe-viewer %U

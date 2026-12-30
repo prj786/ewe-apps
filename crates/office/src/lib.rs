@@ -1,4 +1,4 @@
-//! ewe Viewer's office documents without a UI toolkit (docs/VIEWER-LIBEWE.md,
+//! Viewer's office documents without a UI toolkit (docs/VIEWER-LIBEWE.md,
 //! phase 2 "office"): plain data in, plain data out, all of it run on workers.
 //!
 //! - [`docx`]: a Word document as HTML pages for the HTML engine (`ewe-html`).

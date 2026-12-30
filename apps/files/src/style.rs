@@ -1,4 +1,4 @@
-//! The few looks of ewe Files no design-system card has, as `files.css` wrote
+//! The few looks of Files no design-system card has, as `files.css` wrote
 //! them, from tokens only: place rows, tab chips, crumbs, the view switch, column
 //! headers, the sunken fields. Each is a `Button::custom` / `Container::custom`
 //! closure over the theme's colours and shapes.

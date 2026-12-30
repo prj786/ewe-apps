@@ -336,7 +336,7 @@ mod tests {
             &xbel,
             Path::new("/home/me/new file.mkv"),
             Some("video/x-matroska"),
-            "ewe Player",
+            "Player",
             "ewe-player",
             now,
         )
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(n.added, "2026-11-19T15:00:00.000000Z");
         assert_eq!(n.mime.as_deref(), Some("video/x-matroska"));
         assert_eq!(n.applications.len(), 1);
-        assert_eq!(n.applications[0].name, "ewe Player");
+        assert_eq!(n.applications[0].name, "Player");
         assert_eq!(n.applications[0].exec, "'ewe-player %u'");
 
         // opening the png again bumps it, keeps imv and adds us
@@ -359,7 +359,7 @@ mod tests {
             &xbel,
             Path::new("/home/me/a b.png"),
             None,
-            "ewe Viewer",
+            "Viewer",
             "ewe-viewer",
             later,
         )
@@ -373,13 +373,13 @@ mod tests {
         assert_eq!(p.mime.as_deref(), Some("image/png"));
         assert_eq!(p.title.as_deref(), Some("a b"));
         assert_eq!(p.applications.len(), 2);
-        assert_eq!(p.applications[1].name, "ewe Viewer");
+        assert_eq!(p.applications[1].name, "Viewer");
         // a third open by the same app counts up
         add(
             &xbel,
             Path::new("/home/me/a b.png"),
             None,
-            "ewe Viewer",
+            "Viewer",
             "ewe-viewer",
             later,
         )
@@ -403,7 +403,7 @@ mod tests {
             &fresh,
             Path::new("/x/y.txt"),
             Some("text/plain"),
-            "ewe Viewer",
+            "Viewer",
             "ewe-viewer",
             now,
         )

@@ -1,6 +1,6 @@
 //! What the computer has, asked once (`tools` in the old core): the menus and
 //! dialogs offer only what can run — Set as wallpaper (ewe-conf), Get apps… and
-//! Install with Komble (komble), `.7z` (7z), Make an app (eep ≥ 0.6), the ewe
+//! Install with Komble (komble), `.7z` (7z), Make an app (eep ≥ 0.6), the
 //! Sync items — and the New file templates.
 
 use std::path::Path;

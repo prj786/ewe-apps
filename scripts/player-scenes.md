@@ -1,8 +1,8 @@
-# ewe Player scenes (screenshots)
+# Player scenes (screenshots)
 
 `scripts/player-shots.sh <binary> <out-dir> [scene…]` shoots these, dark and light, each
 with a fresh copy of the fixture home (`scripts/player-fixture.sh`), in headless cage
-(1280 × 720) with every audio sink ranked out. Both ewe Player 0.8.1 (Tauri, the
+(1280 × 720) with every audio sink ranked out. Both Player 0.8.1 (Tauri, the
 reference, built from the tag `tauri-final`: `--scene=`) and the libewe `ewe-player` (`--scene=` or `--shot=`)
 take the same flags; `--shot-width=W` narrows the root inside the 1280 px output.
 `<name>-<theme>.png` in the out dir; the reference set of 2026-12-13 is in the port's

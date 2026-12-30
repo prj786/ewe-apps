@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "PDF documents through poppler-glib + cairo, opened with dlopen (ewe Viewer, ewe Files)"
+description = "PDF documents through poppler-glib + cairo, opened with dlopen (Viewer, Files)"
 
 [dependencies]
 # poppler-glib and cairo are opened with dlopen the first time a PDF is read: no

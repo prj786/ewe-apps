@@ -1,4 +1,4 @@
-//! ewe-app-core — what ewe Files, ewe Player and ewe Viewer share on the Rust side, with
+//! ewe-app-core — what Files, Player and Viewer share on the Rust side, with
 //! no UI toolkit (each app is on libewe).
 //!
 //! - [`theme`]: reads `$XDG_CONFIG_HOME/quickshell/theme-tokens.json` (v3) and watches

@@ -433,7 +433,7 @@ impl Player {
                     &xbel,
                     std::path::Path::new(&path),
                     None,
-                    "ewe Player",
+                    "Player",
                     app,
                     chrono::Utc::now(),
                 );
@@ -1572,8 +1572,8 @@ impl Player {
         };
         match action {
             FailureAction::OpenWith => {
-                // ewe Files' Open with card (0.8.1 opened the type's default app, which
-                // is usually ewe Player itself)
+                // Files' Open with card (0.8.1 opened the type's default app, which
+                // is usually Player itself)
                 let path = it.path.clone();
                 ewe::desktop::blocking(move || {
                     // reaped on a thread: no zombie per click
@@ -1729,10 +1729,10 @@ pub fn audio_label(t: &StreamInfo, i: usize) -> String {
 /// The notice when the window gives the video no surface of its own (it plays to a fake
 /// sink: the sound only).
 pub const NO_HOST: &str =
-    "No picture: ewe Player could not make a surface for the video. Playing the sound only.";
+    "No picture: Player could not make a surface for the video. Playing the sound only.";
 /// …and when the window is not on Wayland at all (waylandsink needs a Wayland surface).
 pub const NOT_WAYLAND: &str =
-    "No picture: ewe Player shows videos in a Wayland session only. Playing the sound only.";
+    "No picture: Player shows videos in a Wayland session only. Playing the sound only.";
 
 /// `EWE_PLAYER_DEBUG=1`: every session event in the log.
 pub fn debug() -> bool {

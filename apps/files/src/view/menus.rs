@@ -105,7 +105,7 @@ pub enum Msg {
     Wallpaper(PathBuf),
     /// Copy path (a folder's background): the text to the clipboard.
     CopyText(String),
-    /// Keep in your account… / Sync settings… (ewe Sync).
+    /// Keep in your account… / Sync settings… (Sync).
     SyncKeep(PathBuf),
     SyncSettings,
     /// Send to <phone>.
@@ -217,7 +217,7 @@ fn open(
         keyboard,
     });
     if ask_phones {
-        // who is in reach now (none without ewe Mobile): the menu shows the
+        // who is in reach now (none without Mobile): the menu shows the
         // last answer and takes the new one when it comes
         ewe::desktop::blocking(phone::status).map(|p| Message::Menu(Msg::Phones(p)))
     } else {
@@ -592,7 +592,7 @@ pub fn is_app_archive(name: &str) -> bool {
     .any(|ext| lower.len() > ext.len() && lower.ends_with(ext))
 }
 
-/// What ewe Sync offers for a folder (`syncAction`): its settings inside a
+/// What Sync offers for a folder (`syncAction`): its settings inside a
 /// synced folder, "Keep in your account…" for a folder of home that holds none.
 fn sync_item<'a>(files: &'a Files, path: &Path) -> Option<MenuItem<'a, Message>> {
     if !files.menu_state.tools.ewe_sync {

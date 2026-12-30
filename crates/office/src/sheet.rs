@@ -121,7 +121,7 @@ pub fn read(path: &Path) -> Result<Vec<Sheet>, String> {
 }
 
 fn not_a_workbook() -> String {
-    "This file is not a spreadsheet ewe Viewer can read.".into()
+    "This file is not a spreadsheet Viewer can read.".into()
 }
 
 /// A CSV / TSV (`.tsv` = tabs; else the delimiter is guessed): its sheet,

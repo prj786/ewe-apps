@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ewe Player's screenshots, both themes, every scene of scripts/player-scenes.md — for the
+# Player's screenshots, both themes, every scene of scripts/player-scenes.md — for the
 # Tauri 0.8.1 (the reference) and the libewe port alike: both take the same flags.
 #
 #   scripts/player-shots.sh <binary> <out-dir> [scene…]     # no scene = all of them

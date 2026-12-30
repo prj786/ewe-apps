@@ -1,4 +1,4 @@
-# ewe Files — ქართული. ყველა სტრიქონი ელოდება მშობლიურ გადამოწმებას.
+# Files — ქართული. ყველა სტრიქონი ელოდება მშობლიურ გადამოწმებას.
 # TODO: native review
 
 ## The top bar
@@ -30,7 +30,7 @@ files-set-up = მოწყობა
 files-connect = დაკავშირება
 files-connect-server = სერვერთან დაკავშირება…
 files-connect-title = სერვერთან დაკავშირება
-files-place-setup = შედით თქვენს ewe ანგარიშში ewe Sync-ში
+files-place-setup = შედით თქვენს ewe ანგარიშში Sync-ში
 files-home = სახლი
 files-file-system = ფაილური სისტემა
 files-trash = ნაგავი
@@ -339,9 +339,9 @@ files-send-to-phone = ტელეფონზე გაგზავნა
 ## What the menus say back
 # TODO: native review
 files-wallpaper-set = ფონი დაყენდა
-files-sync-opening = ewe Sync იხსნება…
-files-sync-could-not-open = ewe Sync ვერ გაიხსნა
-files-sync-missing = ewe Sync დაყენებული არ არის
+files-sync-opening = Sync იხსნება…
+files-sync-could-not-open = Sync ვერ გაიხსნა
+files-sync-missing = Sync დაყენებული არ არის
 files-your-phone = თქვენი ტელეფონი
 files-sending-to = იგზავნება: { $name }…
 files-sent-one = გაიგზავნა: { $name }
@@ -441,7 +441,7 @@ files-disconnected = გათიშულია
 files-safe-to-remove = შეგიძლიათ ამოიღოთ
 files-could-not = ეს ვერ მოხერხდა
 files-not-in-reach = { $name } ახლოს არ არის. განბლოკეთ და შეამოწმეთ, იმავე Wi-Fi-ზეა თუ არა.
-files-connect-in-sync = ჯერ დააკავშირეთ { $name } ewe Sync-ში
+files-connect-in-sync = ჯერ დააკავშირეთ { $name } Sync-ში
 files-eject-button = გამოღება
 files-unmount = გათიშვა
 files-connect-desc = აკრიფეთ მისამართი. თუ სერვერს პაროლი სჭირდება, გკითხავთ.

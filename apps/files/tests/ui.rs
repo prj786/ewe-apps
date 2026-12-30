@@ -1,4 +1,4 @@
-//! ewe Files under `ewe::test`: the window with a listed folder, clicks and keys,
+//! Files under `ewe::test`: the window with a listed folder, clicks and keys,
 //! and what `update` does. No task runs, so nothing is read or written anywhere.
 
 use std::path::PathBuf;

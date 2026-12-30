@@ -1,4 +1,4 @@
-//! ewe Player's back end, no UI toolkit (`docs/PLAYER-LIBEWE.md`): what the Tauri
+//! Player's back end, no UI toolkit (`docs/PLAYER-LIBEWE.md`): what the Tauri
 //! Player's `src-tauri` had (moved here as it was) and the page's pure rules
 //! (`@ewe/shared` `player.ts`, `languages.ts`, `links.ts`), ported to Rust for the
 //! libewe app (the Tauri Player is at the tag `tauri-final`).

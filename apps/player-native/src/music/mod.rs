@@ -1319,7 +1319,7 @@ impl Player {
                 &xbel,
                 std::path::Path::new(&path),
                 None,
-                "ewe Player",
+                "Player",
                 app,
                 chrono::Utc::now(),
             );

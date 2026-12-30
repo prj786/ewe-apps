@@ -106,7 +106,7 @@ impl OtherView {
                 .into();
         };
         let mut col = column![empty_state("file-question-mark", name).description(format!(
-            "{} · {}. ewe Viewer cannot show this kind of file itself.",
+            "{} · {}. Viewer cannot show this kind of file itself.",
             mime.description,
             super::format::bytes(*size)
         ))]

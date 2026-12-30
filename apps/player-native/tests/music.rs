@@ -1,4 +1,4 @@
-//! ewe Player's music side: the engine against real GStreamer (a fake sink: nothing is
+//! Player's music side: the engine against real GStreamer (a fake sink: nothing is
 //! heard), the scan of a generated library (tags, covers beside the songs and in them,
 //! the index Shaun reads, the incremental rescan), the views and their rules (sort,
 //! search, the pages, the narrow tiers), the queue and the gapless plan, playlists
@@ -968,7 +968,7 @@ fn music_mpris_on_a_private_bus() {
     let mut p = player();
     p.mpris = Some(ewe_player_native::services::mpris::start(
         "ewe-player",
-        "ewe Player",
+        "Player",
     ));
     let up = Instant::now();
     while !p.mpris.as_ref().unwrap().is_up() && up.elapsed() < Duration::from_secs(5) {

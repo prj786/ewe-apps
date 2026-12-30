@@ -1,7 +1,7 @@
 //! Paired phones, as devices.
 //!
 //! KDE Connect mounts a phone's storage with sshfs under `$XDG_RUNTIME_DIR`,
-//! where GIO's volume monitor does not look — so the phone that ewe Mobile and
+//! where GIO's volume monitor does not look — so the phone that Mobile and
 //! the Phone plugin know never showed in this window. This module asks KDE
 //! Connect's daemon who is paired, whether it is in reach and whether its
 //! storage is mounted, and hands them to the device rows beside GIO's; Connect
@@ -348,7 +348,7 @@ async fn follow(conn: &Connection, emit: &Emit) -> zbus::Result<()> {
         .path_namespace(ROOT)?
         .build();
     let mut signals = zbus::MessageStream::for_match_rule(rule, conn, Some(64)).await?;
-    // the daemon starting or stopping (it is started by ewe Mobile, the Phone
+    // the daemon starting or stopping (it is started by Mobile, the Phone
     // plugin, the session — never by this window)
     let dbus = zbus::fdo::DBusProxy::new(conn).await?;
     let mut owners = dbus
@@ -389,7 +389,7 @@ pub async fn mount(conn: &Connection, device: &str) -> Result<String, String> {
     }
     let to = owner(conn)
         .await
-        .ok_or("The phone link isn’t running. Open ewe Mobile.")?;
+        .ok_or("The phone link isn’t running. Open Mobile.")?;
     let path = format!("{ROOT}/devices/{device}");
     let p = props(conn, &to, &path).await.ok_or("That phone is gone")?;
     let name = tidy(

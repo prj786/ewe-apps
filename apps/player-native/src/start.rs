@@ -1,4 +1,4 @@
-//! The start screen (`StartScreen.tsx` + `app.css` `.st-*`): the hero — "ewe Player",
+//! The start screen (`StartScreen.tsx` + `app.css` `.st-*`): the hero — "Player",
 //! "Open a video or a song, or drop one here." and Open files… / Open folder… / Open
 //! URL… / Music — then "Recent videos" (tiles: the freedesktop thumbnail, a resume bar
 //! and "Continue at 12:34" for a file left part-way, else when it was opened) and
@@ -89,7 +89,7 @@ fn read_recents() -> impl ewe::iced::futures::Stream<Item = Vec<RecentItem>> {
             // the disk is read on a thread of our own, never on the UI thread
             let (tx, rx) = tokio::sync::oneshot::channel();
             std::thread::spawn(move || {
-                let _ = tx.send(ewe_player_core::recents::read("ewe Player"));
+                let _ = tx.send(ewe_player_core::recents::read("Player"));
             });
             if let Ok(v) = rx.await {
                 let _ = out.send(v).await;
@@ -165,7 +165,7 @@ pub fn view(p: &Player) -> Element<'_, Message> {
     ]
     .spacing(s.space_s);
     let hero = column![
-        empty_state("play", "ewe Player")
+        empty_state("play", "Player")
             .description("Open a video or a song, or drop one here.")
             // `.st-hero .empty { padding: 0 }`
             .padding_y(0.0, 0.0),

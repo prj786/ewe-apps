@@ -1,4 +1,4 @@
-//! ewe-files-core — ewe Files' back end, with no UI toolkit in it. ewe Files
+//! ewe-files-core — Files' back end, with no UI toolkit in it. Files
 //! (`apps/files`, on libewe) builds on it.
 //!
 //! - [`fs`] — listing (lstat per row, writable, free), `~` expansion, unique names,

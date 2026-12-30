@@ -194,7 +194,7 @@ struct Metrics {
 }
 
 impl CodeView<'_> {
-    /// The text at `px` (ewe Viewer's size steps), lines 1.55 apart as `.tv-code` has them.
+    /// The text at `px` (Viewer's size steps), lines 1.55 apart as `.tv-code` has them.
     pub fn size(mut self, px: f32) -> Self {
         self.size = Some(px);
         self

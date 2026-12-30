@@ -1,4 +1,4 @@
-//! The looks of ewe Viewer no design-system card has, as `app.css` and the kit
+//! The looks of Viewer no design-system card has, as `app.css` and the kit
 //! wrote them, from tokens only: tab chips, the bars, the stages, paper pages,
 //! the PDF sidebar's thumbnails, the start screen's cards, the picture's arrows.
 

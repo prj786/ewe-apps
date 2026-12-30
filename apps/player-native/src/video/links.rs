@@ -18,7 +18,7 @@
 //!   broken load — asked again once, then "The connection broke while it was loading."
 //!   GStreamer's HTTP source gives up by itself after 15 s; that counts as the same
 //!   broken connection ([`Player::link_error_code`]).
-//! - **Try again** forgets the answer and asks afresh; **Open in ewe Web** runs
+//! - **Try again** forgets the answer and asks afresh; **Open in Web** runs
 //!   `ewe-web` (decision 88), else `xdg-open`; **Open in mpv** (only
 //!   when mpv is on PATH) hands mpv the page and pauses here.
 //!
@@ -323,11 +323,11 @@ impl Player {
         }
     }
 
-    /// "Open in ewe Web": the page in ewe Web or the default browser.
+    /// "Open in Web": the page in Web or the default browser.
     pub(super) fn open_link_in_browser(&self, url: String) -> Task<Message> {
         ewe::desktop::blocking(move || links::open_in_browser(&url)).map(|r| match r {
             Ok(()) => Message::Nothing,
-            Err(e) => Message::ToastDanger(format!("Could not open ewe Web: {e}")),
+            Err(e) => Message::ToastDanger(format!("Could not open Web: {e}")),
         })
     }
 

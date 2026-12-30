@@ -1,9 +1,9 @@
-//! ewe Viewer on libewe (`ewe-viewer`). `--version` prints
+//! Viewer on libewe (`ewe-viewer`). `--version` prints
 //! JSON; the launch flags and the `--shot=` scenes: docs/VIEWER-LIBEWE.md.
 
 fn main() -> ewe::iced::Result {
     ewe_app_core::trace::mark("main");
-    // The software renderer unless the environment chose one (ewe Files measured
+    // The software renderer unless the environment chose one (Files measured
     // it: docs/FILES-LIBEWE.md "Renderer"); `ICED_BACKEND=wgpu` turns the GPU on.
     if std::env::var_os("ICED_BACKEND").is_none() {
         // SAFETY: the first thing main does, before any thread exists.

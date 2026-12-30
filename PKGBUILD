@@ -1,6 +1,6 @@
 # Maintainer: scubba
 #
-# ewe-apps — ewe Files, ewe Player and ewe Viewer: the first-party apps of the
+# ewe-apps — Files, Player and Viewer: the first-party apps of the
 # ewe desktop (one repo, one package, three binaries). All three are native
 # Rust apps on libewe (ewe's iced toolkit; Files since 0.8.0, Player and Viewer
 # since 0.9.0), built with plain cargo. No privileged helper: everything the
@@ -14,10 +14,10 @@ pkgname=ewe-apps
 # extracts to <repo>-<tag without the leading v>, so the source URL and
 # the directory below follow _tag, never pkgver. The release workflow
 # rewrites both.
-_tag=v0.10.0-beta
-pkgver=0.10.0beta
+_tag=v0.11.0-beta
+pkgver=0.11.0beta
 pkgrel=1
-pkgdesc="ewe Files, ewe Player and ewe Viewer — files, video + music, documents + pictures on the ewe desktop"
+pkgdesc="Files, Player and Viewer — files, video + music, documents + pictures on the ewe desktop"
 arch=('x86_64' 'aarch64')
 url="https://github.com/prj786/ewe-apps"
 license=('GPL-3.0-only')
@@ -30,38 +30,38 @@ depends=(
   'fontconfig'
   # GIO for launching, content types, default apps, volumes and mounts
   'glib2'
-  # PDF pages (ewe Viewer, ewe Files' quick look and preview) through poppler-glib +
+  # PDF pages (Viewer, Files' quick look and preview) through poppler-glib +
   # cairo, opened with dlopen on first use
   'poppler-glib'
   'cairo'
-  # video and sound through GStreamer: ewe Player (playbin3 → waylandsink on a
-  # sub-surface) and ewe Files' quick look (playbin → appsink); every codec once
+  # video and sound through GStreamer: Player (playbin3 → waylandsink on a
+  # sub-surface) and Files' quick look (playbin → appsink); every codec once
   # gst-libav is in, hardware decoding through VA-API
   'gstreamer'               # libgstreamer
   'gst-plugins-base-libs'   # libgstapp + libgstvideo; playbin3, appsink, videoconvertscale
   'gst-plugins-base'        # ogg, vorbis, opus, theora, alsa
   'gst-plugins-good'        # souphttpsrc, adaptivedemux2 (HLS, DASH), videocrop, audiofx
-  'gst-plugins-bad-libs'    # waylandsink + libgstwayland (ewe Player links it)
+  'gst-plugins-bad-libs'    # waylandsink + libgstwayland (Player links it)
   'gst-plugins-bad'
   'gst-plugins-ugly'
   'gst-libav'
   'gst-plugin-va'           # the VA decoders
-  # ewe Player reads 0.8.1's prefs once from WebKit's localStorage (SQLite, read-only)
+  # Player reads 0.8.1's prefs once from WebKit's localStorage (SQLite, read-only)
   'sqlite'
-  # ewe Player plays the video on a web page (YouTube, Twitch, news sites…): yt-dlp
+  # Player plays the video on a web page (YouTube, Twitch, news sites…): yt-dlp
   # finds the stream (it pulls yt-dlp-ejs + deno, which YouTube's challenge needs);
   # ffmpeg (ffprobe, frames) comes with the GStreamer plugins, curl with base
   'yt-dlp'
   'ffmpegthumbnailer'       # video thumbnails into the freedesktop cache
   'libheif'                 # heif-dec: iPhone HEIC/HEIF pictures and AVIF thumbnails
-  'libarchive'              # bsdtar: archives in ewe Files, comic books in ewe Viewer
+  'libarchive'              # bsdtar: archives in Files, comic books in Viewer
   '7zip'                    # 7z archives and CB7 comics
 )
 optdepends=(
   'ewe: the desktop these are the apps of (theme-tokens.json, ewe-conf)'
-  'mpv: "Open in mpv" when ewe Player cannot stream a site'
-  'plocate: "Search everywhere" in ewe Files'
-  'kdeconnect: a paired phone as a device in ewe Files (pair it in ewe Mobile)'
+  'mpv: "Open in mpv" when Player cannot stream a site'
+  'plocate: "Search everywhere" in Files'
+  'kdeconnect: a paired phone as a device in Files (pair it in Mobile)'
   'sshfs: KDE Connect mounts the phone with it'
   'unarchiver: RAR archives and CBR comics bsdtar cannot open (unar, lsar)'
 )
@@ -77,7 +77,7 @@ sha256sums=('SKIP')
 build() {
   cd "$srcdir/$pkgname-${_tag#v}"
   # plain cargo for all three; libewe comes from git at the rev Cargo.lock pins,
-  # and --locked keeps it there. ewe Viewer (Blitz + Stylo) is the longest crate.
+  # and --locked keeps it there. Viewer (Blitz + Stylo) is the longest crate.
   cargo build --release --locked -p ewe-files-app -p ewe-player -p ewe-viewer
 }
 

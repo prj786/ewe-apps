@@ -1,5 +1,5 @@
 //! The pictures the start screen and the playlist show: a recent video's freedesktop
-//! thumbnail (the cache first — Nemo's, ewe Files' and 0.8.1's media server's — else made
+//! thumbnail (the cache first — Nemo's, Files' and 0.8.1's media server's — else made
 //! with ffmpegthumbnailer and stored, through `ewe-app-core::thumbs` as 0.8.1's
 //! `thumbUrl(…, 256)` did) and a link's picture from its site (`curl`, as the page's
 //! `<img src>` fetched it). One worker thread makes and decodes them, one at a time; the

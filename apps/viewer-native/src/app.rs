@@ -383,7 +383,7 @@ impl Viewer {
                             &ewe_app_core::recent::xbel_path(),
                             &path,
                             mime.as_deref(),
-                            "ewe Viewer",
+                            "Viewer",
                             "ewe-viewer",
                             chrono::Utc::now(),
                         );
@@ -629,7 +629,7 @@ fn key_event(e: ewe::iced::Event, status: event::Status, _w: window::Id) -> Opti
 impl App for Viewer {
     type Message = Message;
     const ID: &'static str = "ewe-viewer";
-    const NAME: &'static str = "ewe Viewer";
+    const NAME: &'static str = "Viewer";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     fn settings() -> WindowSettings {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ewe Player's playback cost, measured the spike's way (docs/SPIKE-PLAYER.md): headless
+# Player's playback cost, measured the spike's way (docs/SPIKE-PLAYER.md): headless
 # cage on the GPU (wlroots gles2: linux-dmabuf, so VA frames reach the compositor with
 # no copy), its own runtime dir and session bus, no audio server, every audio sink
 # ranked out (nothing is heard), HOME = the fixture.

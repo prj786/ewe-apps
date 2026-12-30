@@ -1,4 +1,4 @@
-//! eep's side of ewe Files (`eep/docs/CARD.md`): what eep is installing right now (its
+//! eep's side of Files (`eep/docs/CARD.md`): what eep is installing right now (its
 //! activity file, followed), what a card is before its app is installed (`eep card`),
 //! Install (`eep add`: the card goes into Applications and its app is fetched), Make an
 //! app (`eep add <archive>`, eep 0.6: the app in an archive becomes an installed app)

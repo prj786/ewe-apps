@@ -233,7 +233,7 @@ pub fn unmount(files: &mut Files, id: String, eject: bool) -> Task<Message> {
 }
 
 /// A place that is offline with a mount of its own (Nextcloud, Google Drive)
-/// connects in ewe Sync; one without opens like any place.
+/// connects in Sync; one without opens like any place.
 pub fn connect_place(files: &mut Files, id: String) -> Task<Message> {
     let Some(place) = files.places.iter().find(|p| p.id == id).cloned() else {
         return Task::none();

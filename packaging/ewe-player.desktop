@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ewe Player
+Name=Player
 GenericName=Media Player
 Comment=Play videos and music
 Exec=ewe-player %U

@@ -7,16 +7,16 @@
 #   scripts/perf.sh <binary> <theme-dir|-> [app args…]
 #
 #   PERF_RUNS   how many launches (default 5; the first is the cold one)
-#   PERF_MARK   the mark that ends a run (default: painted or ready; ewe Player: first-frame)
+#   PERF_MARK   the mark that ends a run (default: painted or ready; Player: first-frame)
 #   PERF_LIMIT  seconds to wait for it (default 20)
 #
-# HOME is the caller's: run it as `HOME=<fixture> scripts/perf.sh …`. ewe Player plays
+# HOME is the caller's: run it as `HOME=<fixture> scripts/perf.sh …`. Player plays
 # sound unless told not to — pass EWE_PLAYER_AUDIO=fake (and GST_PLUGIN_FEATURE_RANK with
-# every audio sink at NONE): both reach the app. ewe Player's mark: first-frame.
+# every audio sink at NONE): both reach the app. Player's mark: first-frame.
 #
-# Marks: ewe Files — main, window, listed, painted (the first folder is in, and drawn);
-# ewe Viewer — main, window, ready (the first page's, picture's or grid's pixels are in);
-# ewe Player — main, window, first-frame. The Tauri builds (tag tauri-final) marked
+# Marks: Files — main, window, listed, painted (the first folder is in, and drawn);
+# Viewer — main, window, ready (the first page's, picture's or grid's pixels are in);
+# Player — main, window, first-frame. The Tauri builds (tag tauri-final) marked
 # page:ready. The numbers are for comparing one build with another on the same machine:
 # cage draws with pixman here.
 set -euo pipefail

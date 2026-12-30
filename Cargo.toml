@@ -16,7 +16,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.10.0-beta"
+version = "0.11.0-beta"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/prj786/ewe-apps"
@@ -41,16 +41,16 @@ serde_json = "1"
 # way until iced ships the fixes. The rev is the one every libewe dependency here pins
 # (apps/files, apps/viewer-native, apps/player-native, crates/look).
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
 # softbuffer 0.4.8 with its Wayland buffers in ARGB8888 (libewe's third_party/softbuffer,
-# README.ewe.md there): ewe Player's window is see-through where the video sub-surface
-# below it shows. Opaque windows (ewe Files) are unchanged — every pixel's alpha is 255.
-softbuffer = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7" }
+# README.ewe.md there): Player's window is see-through where the video sub-surface
+# below it shows. Opaque windows (Files) are unchanged — every pixel's alpha is 255.
+softbuffer = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
 # clipboard_wayland 0.2.2 with set_backend (libewe's third_party/clipboard_wayland,
 # README.ewe.md there): iced's text clipboard is served by libewe's transfer worker, so
 # an app has ONE wl_data_device — Hyprland offers drags and the selection to a client's
 # first data device only. libewe calls set_backend: without this line nothing builds.
-clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "eeb1e7c2d3dda2b9e6a61655f9ae5e46daafbbe7" }
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
 
 [profile.release]
 codegen-units = 1
@@ -58,7 +58,7 @@ lto = true
 opt-level = "s"
 strip = true
 # unwind, not abort: a reader that panics on a crafted file is caught where it runs
-# (ewe Viewer's crate::work, its workers; ewe-look's decoder) and costs that tab or
+# (Viewer's crate::work, its workers; ewe-look's decoder) and costs that tab or
 # picture — with abort, a 1.1 KB workbook took every tab with it (security review)
 panic = "unwind"
 
